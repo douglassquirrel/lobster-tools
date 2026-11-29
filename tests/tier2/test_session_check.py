@@ -577,7 +577,7 @@ def test_help_names_both_moments_and_the_session(env, capsys):
     assert exit_.value.code == 0
     out = capsys.readouterr().out
     assert "usage: session-check" in out
-    assert "{start,end}" in out and "--session {mac,device}" in out
+    assert "{start,end,model}" in out and "--session {mac,device}" in out
 
 
 @pytest.mark.parametrize("argv, words", [

@@ -11,7 +11,7 @@ import subprocess
 import sys
 from collections import namedtuple
 
-from lobstertools import config, mail, message
+from lobstertools import config, mail, message, model
 
 Finding = namedtuple("Finding", "kind text")     # kind: first, problem, cannot, fact
 
@@ -444,11 +444,13 @@ def build_parser():
                     "connected folders, leftovers, _to_delete/, the diary's length, what waits. "
                     "Reads only; asks nothing; changes nothing. Exit 0: nothing to tell; 1: "
                     "something to tell the person you work for; 2: a wrong argument; 3: "
-                    "something cannot be told.")
-    parser.add_argument("when", choices=["start", "end"],
+                    "something cannot be told. For model, 0: passes; 1: lower; 3: cannot tell.")
+    parser.add_argument("when", choices=["start", "end", "model"],
                         help="start: the checks at a session's start; end: the same, with each "
                              "commit not pushed, an uncommitted diary, and its length for the "
-                             "handover")
+                             "handover; model: which model and effort this session is running, "
+                             "from its own transcript, against MODEL and EFFORT in lobster.conf "
+                             "(needs no --session and no mail root, and ignores them)")
     parser.add_argument("--session", choices=["mac", "device"],
                         default=os.environ.get("LOBSTER_MAIL_SESSION") or None,
                         help="where this session runs: mac (Claude Code on the Mac) or device "
@@ -456,6 +458,9 @@ def build_parser():
                              "LOBSTER_MAIL_SESSION)")
     parser.add_argument("--project", metavar="DIR",
                         help="the project's folder (default: the working folder)")
+    parser.add_argument("--conf", metavar="FILE",
+                        help="model only: the settings file to read MODEL and EFFORT from "
+                             "(default: lobster.conf in the project's folder)")
     parser.add_argument("--root", metavar="DIR", help=mail.ROOT_HELP)
     parser.add_argument("--as", dest="me", metavar="NAME",
                         help="the project's mailbox (default: SELF in lobster.conf, else the "
@@ -463,9 +468,23 @@ def build_parser():
     return parser
 
 
+def model_line(args):
+    project = os.path.abspath(args.project or os.getcwd())
+    if not os.path.isdir(project):
+        print("session-check: the project folder %s does not exist" % project, file=sys.stderr)
+        return EXIT_USAGE
+    line, result = model.judge(project, args.conf)
+    print(line)
+    return {"passes": EXIT_OK, "lower": EXIT_TELL, "cannot tell": EXIT_CANNOT}[result]
+
+
 def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.when == "model":
+        return model_line(args)
+    if args.conf is not None:
+        parser.error("--conf is for session-check model only")
     if args.session not in ("mac", "device"):
         parser.error("--session mac or --session device is required (or set "
                      "LOBSTER_MAIL_SESSION)")

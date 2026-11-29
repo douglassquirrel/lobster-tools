@@ -16,7 +16,8 @@ The second is **`session-check`**, the facts a project's session checks by hand 
 its end, in one command run from the project's folder: what is uncommitted and not pushed, which
 folders the session cannot reach, leftover `__pycache__` and lock folders, what is in
 `_to_delete/`, the diary's length against what the last handover said, and what waits in `inbox/`
-and `dreams/`. It reads only: it runs `git` with reading commands alone and writes nothing.
+and `dreams/`. It reads only: it runs `git` with reading commands alone and writes nothing. Its
+third verb, `model`, says which model and effort the session is running.
 
 The third is **`prepare-venv`**, for a tools project that is allowed third-party packages and is run
 from the Linux virtual machine on the Mac, where its Mac `.venv` cannot be used and no venv may sit
@@ -742,6 +743,7 @@ turn.
 
 ```
 session-check start|end --session mac|device [--project DIR] [--root DIR] [--as NAME]
+session-check model [--project DIR] [--conf FILE]
 session-check --help
 ```
 
@@ -872,6 +874,45 @@ mail root is found at `~/mnt/mail`. Use `end` in place of `start` before the han
 | 1 | Something to tell the person: files uncommitted, commits not pushed, an upstream gone or missing, a folder missing, `__pycache__` not ignored, locks not empty, the diary shorter than the last handover said, a stash, and at the end `DIARY.md` not committed |
 | 2 | A wrong argument: no `start` or `end`, no `--session` (or `LOBSTER_MAIL_SESSION`), a project folder that does not exist |
 | 3 | Something cannot be told, every other fact still printed: no `lobster.conf` or one that cannot be read, the project folder not a git repository, `git` not found or not answering within a minute, git status or git stash list failing, no mail root or no such mailbox |
+
+#### `session-check model`: which model and effort this session is running
+
+```
+session-check model [--project DIR] [--conf FILE]
+```
+
+For a Claude Code session that has no tool for reading its own record in the app (one started with
+`claude --bg`, say) and must not go by which model it believes itself to be. It finds this session's
+transcript by `CLAUDE_CODE_SESSION_ID`, in whichever folder of `~/.claude/projects/` holds it (never
+the newest one there), takes the newest reply of the main conversation, and compares its model and
+effort with `MODEL` and `EFFORT` in the project's `lobster.conf` (`--project`, default the working
+folder; `--conf` names another file). Models from lowest: haiku, sonnet, opus, fable, by the one word
+in the id. Efforts from lowest: low, medium, high, xhigh, max. The same or better, in both, passes.
+It writes nothing, and prints nothing of the transcript but the model and the effort, and those only
+if they are plain words. `--session`, `--root` and `--as` are not needed and are ignored.
+
+Real output, 29 November 2026, in a session running claude-opus-5-5 at high, the second against a
+settings file that asks for more, the third with no session id:
+
+```
+$ session-check model
+The transcript shows claude-opus-5-5 at high; lobster.conf asks for opus at high: passes.      [exit 0]
+$ session-check model --conf high.conf
+The transcript shows claude-opus-5-5 at high; lobster.conf asks for fable at max: lower.      [exit 1]
+$ env -u CLAUDE_CODE_SESSION_ID session-check model
+Cannot tell: CLAUDE_CODE_SESSION_ID is not set, so this session's transcript cannot be found.      [exit 3]
+```
+
+| Code | Meaning |
+|------|---------|
+| 0 | Passes |
+| 1 | Lower: the model, the effort or both |
+| 2 | A wrong argument: a project folder that does not exist, `--conf` with `start` or `end` |
+| 3 | Cannot tell, never a pass, with the reason: no session id or one of an unknown form; no transcript, or more than one; one that cannot be read, is empty or has no reply yet; any line of it that is not JSON (a last line cut short, for one); a reply with no model, effort or `isSidechain`, or of another session; a model or effort that cannot be ranked; no `lobster.conf`, or one that cannot be read or has no MODEL or EFFORT |
+
+The form of a transcript is Claude Code's own and not documented, so it can change with a version:
+then the answer is "cannot tell". The effort is the one written in the transcript. Not checked: a
+Cowork session.
 
 ### `prepare-venv`: a project's venv for the Linux device shell
 
@@ -1636,7 +1677,7 @@ was changed after it was sent, so ask the sender.
 ```bash
 cd lobster-tools
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/pytest                # 1088 tests, 99% coverage, about 46-54 seconds (28 November 2026)
+.venv/bin/pytest                # 1197 tests, 99% coverage, about 50 seconds (29 November 2026)
 .venv/bin/ruff check .          # lint
 ```
 
@@ -1896,6 +1937,9 @@ started under a pseudo-terminal, where coverage does not follow.
   refuses loops, `sleep` and interpreters in a ganglion and inline programs in a claw, and logs each
   refusal to `.script-guard/PROJECT.log` under the mail root; see "`script-guard`" for the lines to
   put in `.claude/settings.json`. Nothing changes in a project until the hook is put in its settings.
+- 29 November 2026: a third verb of `session-check`, `model`, says which model and effort this session
+  is running, from its own transcript, against `lobster.conf`: exit 0 passes, 1 lower, 3 cannot tell;
+  see "`session-check model`". `start` and `end` change nothing.
 
 ## Contributing
 
