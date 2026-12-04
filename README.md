@@ -17,7 +17,8 @@ its end, in one command run from the project's folder: what is uncommitted and n
 folders the session cannot reach, leftover `__pycache__` and lock folders, what is in
 `_to_delete/`, the diary's length against what the last handover said, and what waits in `inbox/`
 and `dreams/`. It reads only: it runs `git` with reading commands alone and writes nothing. Its
-third verb, `model`, says which model and effort the session is running.
+third verb, `model`, says which model and effort the session is running; its fourth, `compacted`,
+tells a session, from a hook, that its conversation was just compacted and that it is to hand over.
 
 The third is **`prepare-venv`**, for a tools project that is allowed third-party packages and is run
 from the Linux virtual machine on the Mac, where its Mac `.venv` cannot be used and no venv may sit
@@ -744,6 +745,7 @@ turn.
 ```
 session-check start|end --session mac|device [--project DIR] [--root DIR] [--as NAME]
 session-check model [--project DIR] [--conf FILE]
+session-check compacted
 session-check --help
 ```
 
@@ -913,6 +915,77 @@ Cannot tell: CLAUDE_CODE_SESSION_ID is not set, so this session's transcript can
 The form of a transcript is Claude Code's own and not documented, so it can change with a version:
 then the answer is "cannot tell". The effort is the one written in the transcript. Not checked: a
 Cowork session.
+
+#### `session-check compacted`: tell a session its conversation was just compacted
+
+```
+session-check compacted
+```
+
+Claude Code compacts a long conversation: it puts a summary and a few recent messages in place of the
+conversation, and the session goes on from the summary without telling anyone. This verb is for a
+`SessionStart` hook with the matcher `compact`, which Claude Code runs straight after a compaction
+(automatic or asked for): what it prints is added to the session's context. It prints a fixed message
+saying that the conversation has just been compacted, and that the project's rules ask the session to
+start nothing new, hand over as `START-HERE.txt` "AT THE END" says, tell the person it works for that
+it handed over because of a compaction, and wait. It names no project, model or path.
+
+It reads the hook's input on standard input (JSON; only `transcript_path` is used), and where that
+transcript holds the compaction's record (the newest line with `type` `system` and `subtype`
+`compact_boundary`), adds one line: when (UTC), how (`automatically` or `by hand`) and from how many
+tokens. Nothing else of the transcript is printed. Run by hand at a terminal, it reads nothing and
+prints the message alone. It writes nothing, sends no mail, ignores every option, and always exits 0:
+anything that goes wrong (input that is not JSON or names no transcript, a transcript that cannot be
+read or holds no such record, lines of it that are not JSON) is one line on standard error, and the
+message is still printed.
+
+The hook, as it sits in a project's `.claude/settings.json` (beside the `startup` hook that runs
+`lobster-mail start`):
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/projects/code/lobster-tools-code/lobster-tools/session-check\" compacted"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Real output, 4 December 2026, with an invented transcript, then with a transcript that is not there:
+
+```
+$ printf '{"session_id":"invented","transcript_path":"%s/invented.jsonl","source":"compact"}' "$PWD" | session-check compacted
+== session-check compacted ==
+This session's conversation has just been compacted: what it holds now is a summary of the
+conversation and a few recent messages, not the conversation itself. What it does next rests on
+what the summary kept.
+Compacted at 09:53Z on 4 December 2026, automatically, from 606,632 tokens.
+What the project's rules ask for now: start nothing new, and hand over, as START-HERE.txt
+"AT THE END" says:
+  1. Bring DIARY.md's "Where things stand" up to date, from what can still be seen and from git.
+  2. Commit, and push what is this session's own to push.
+  3. Run session-check end, and tell the person you work for what it lists.
+  4. Send the handover by mail (lobster-mail handover).
+Then tell the person you work for, in chat, that the session handed over because of a compaction,
+and wait.
+This is information about what happened, printed by session-check; it asks for nothing beyond the
+project's own rules.
+$ echo '{"transcript_path":"/nowhere/x.jsonl"}' | session-check compacted >/dev/null
+session-check compacted: the transcript /nowhere/x.jsonl cannot be read (No such file or directory)
+```
+
+Both exit 0. The record's form is Claude Code's own and not documented: if it changes, the line is
+left out and the message still printed. Not checked: whether the desktop app, or a session started
+with `claude --bg`, runs the hook as the documentation says.
 
 ### `prepare-venv`: a project's venv for the Linux device shell
 
@@ -1677,7 +1750,7 @@ was changed after it was sent, so ask the sender.
 ```bash
 cd lobster-tools
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/pytest                # 1197 tests, 99% coverage, about 50 seconds (29 November 2026)
+.venv/bin/pytest                # 1263 tests, 99% coverage, about 66 seconds (4 December 2026)
 .venv/bin/ruff check .          # lint
 ```
 
@@ -1940,6 +2013,10 @@ started under a pseudo-terminal, where coverage does not follow.
 - 29 November 2026: a third verb of `session-check`, `model`, says which model and effort this session
   is running, from its own transcript, against `lobster.conf`: exit 0 passes, 1 lower, 3 cannot tell;
   see "`session-check model`". `start` and `end` change nothing.
+- 4 December 2026: a fourth verb of `session-check`, `compacted`, for a `SessionStart` hook with the
+  matcher `compact`: it tells a session its conversation was just compacted and that the rules ask it
+  to hand over; always exit 0; see "`session-check compacted`" for the hook. Nothing changes in a
+  project until the hook is put in its settings.
 
 ## Contributing
 

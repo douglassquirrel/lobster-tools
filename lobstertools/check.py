@@ -11,7 +11,7 @@ import subprocess
 import sys
 from collections import namedtuple
 
-from lobstertools import config, mail, message, model
+from lobstertools import compacted, config, mail, message, model
 
 Finding = namedtuple("Finding", "kind text")     # kind: first, problem, cannot, fact
 
@@ -444,13 +444,17 @@ def build_parser():
                     "connected folders, leftovers, _to_delete/, the diary's length, what waits. "
                     "Reads only; asks nothing; changes nothing. Exit 0: nothing to tell; 1: "
                     "something to tell the person you work for; 2: a wrong argument; 3: "
-                    "something cannot be told. For model, 0: passes; 1: lower; 3: cannot tell.")
-    parser.add_argument("when", choices=["start", "end", "model"],
+                    "something cannot be told. For model, 0: passes; 1: lower; 3: cannot tell. "
+                    "For compacted, always 0.")
+    parser.add_argument("when", choices=["start", "end", "model", "compacted"],
                         help="start: the checks at a session's start; end: the same, with each "
                              "commit not pushed, an uncommitted diary, and its length for the "
                              "handover; model: which model and effort this session is running, "
                              "from its own transcript, against MODEL and EFFORT in lobster.conf "
-                             "(needs no --session and no mail root, and ignores them)")
+                             "(needs no --session and no mail root, and ignores them); compacted: "
+                             "the message for a session whose conversation has just been "
+                             "compacted, run as a SessionStart hook with the matcher compact "
+                             "(reads the hook's input; ignores every option)")
     parser.add_argument("--session", choices=["mac", "device"],
                         default=os.environ.get("LOBSTER_MAIL_SESSION") or None,
                         help="where this session runs: mac (Claude Code on the Mac) or device "
@@ -481,6 +485,8 @@ def model_line(args):
 def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.when == "compacted":
+        return compacted.run(sys.stdin, sys.stdout, sys.stderr)
     if args.when == "model":
         return model_line(args)
     if args.conf is not None:

@@ -308,7 +308,7 @@ def test_conf_is_for_model_only(desk):
 def test_the_help_names_the_verb_and_its_exit_codes(desk):
     code, out, _ = desk.run("--help")
     assert code == 0
-    assert "{start,end,model}" in out
+    assert "{start,end,model,compacted}" in out
     assert "--conf FILE" in out
     flat = " ".join(out.split())
     assert "0: passes; 1: lower; 3: cannot tell" in flat
