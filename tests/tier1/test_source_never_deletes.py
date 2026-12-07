@@ -7,6 +7,8 @@ and its import check, from run_program in prepare.py and nowhere else ("Settled"
 mail messages and does not bear on it ("Settled" 63, 64). secrets runs the command a person gives
 `secrets run`, from run_command in secrets.py and nowhere else ("Settled" 73). each runs the
 command a person gives it once per item, from run_item in each.py and nowhere else ("Settled" 85).
+battery runs `pmset -g batt`, which only reads, from run_pmset in battery.py and nowhere else, and
+run_pmset takes no argument list from outside ("Settled" 91).
 Pinned by reading the
 source, before any test runs it."""
 import pathlib
@@ -16,7 +18,7 @@ PACKAGE = pathlib.Path(__file__).resolve().parents[2]
 SOURCES = (sorted((PACKAGE / "lobstertools").glob("*.py"))
            + [PACKAGE / "lobster-mail", PACKAGE / "session-check", PACKAGE / "prepare-venv", PACKAGE / "fetch-deb",
               PACKAGE / "request", PACKAGE / "job", PACKAGE / "wait-for-file", PACKAGE / "secrets",
-              PACKAGE / "each", PACKAGE / "script-guard"])
+              PACKAGE / "each", PACKAGE / "script-guard", PACKAGE / "battery"])
 DELETE = re.compile(r"os\.remove\b|os\.unlink\b|shutil\.rmtree\b|\.unlink\(|\brmdir\b")
 RUNS = re.compile(r"\bsubprocess\b|\bos\.system\b|\bos\.popen\b|\bos\.exec|\bos\.spawn")
 
@@ -26,7 +28,7 @@ def lines(path):
 
 
 def test_the_source_names_no_delete():
-    assert len(SOURCES) >= 16, SOURCES
+    assert len(SOURCES) >= 18, SOURCES
     found = ["%s:%d: %s" % (p.name, n, t.strip()) for p in SOURCES for n, t in lines(p)
              if DELETE.search(t)]
     assert found == []
@@ -35,7 +37,7 @@ def test_the_source_names_no_delete():
 def test_nothing_but_check_py_and_prepare_py_names_a_way_to_run_a_program():
     found = ["%s:%d: %s" % (p.name, n, t.strip()) for p in SOURCES
              if p.name not in ("check.py", "prepare.py", "fetchdeb.py", "job.py", "secrets.py",
-                              "each.py")
+                              "each.py", "battery.py")
              for n, t in lines(p) if RUNS.search(t)]
     assert found == []
 
@@ -161,3 +163,20 @@ def test_fetch_deb_runs_only_its_two_argument_lists():
         else:
             raise AssertionError("ran %r" % argv)
 
+
+
+def test_battery_py_runs_a_program_only_inside_run_pmset():
+    assert runs_outside("battery.py", "run_pmset") == []
+    assert "subprocess.run(" in (PACKAGE / "lobstertools" / "battery.py").read_text("utf-8")
+
+
+def test_run_pmset_runs_pmset_g_batt_and_takes_no_argument_list():
+    import inspect
+
+    from lobstertools import battery
+    assert list(inspect.signature(battery.run_pmset).parameters) == []
+    source = inspect.getsource(battery.run_pmset)
+    assert source.count("subprocess.run(") == 1
+    assert 'subprocess.run(["pmset", "-g", "batt"], ' in source
+    assert "shell" not in source and "sudo" not in (
+        PACKAGE / "lobstertools" / "battery.py").read_text("utf-8")

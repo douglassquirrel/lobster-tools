@@ -1,0 +1,18 @@
+#!/bin/sh
+# Stand-in for macOS's pmset, in battery's tests (tests/tier2/test_battery*.py). Linked onto a
+# test's PATH as pmset; never written by a test. Each run is numbered N from 1: writes its arguments,
+# each followed by a NUL, to $PMSTUB_DIR/argv-N, the LC_ALL it was given to lc-N and what it read on
+# standard input to stdin-N. Then prints err (if there) on stderr, and answer-N if there, else
+# answer if there, on stdout; exits with the number in exit, else 0. Every output it prints is
+# invented by the test that wrote it.
+d=$PMSTUB_DIR
+echo x >> "$d/count"
+n=$(wc -l < "$d/count" | tr -d ' ')
+: > "$d/argv-$n"
+for arg in "$@"; do printf '%s\0' "$arg" >> "$d/argv-$n"; done
+printf '%s' "$LC_ALL" > "$d/lc-$n"
+cat > "$d/stdin-$n"
+if [ -f "$d/err" ]; then cat "$d/err" >&2; fi
+if [ -f "$d/answer-$n" ]; then cat "$d/answer-$n"; elif [ -f "$d/answer" ]; then cat "$d/answer"; fi
+if [ -f "$d/exit" ]; then exit "$(cat "$d/exit")"; fi
+exit 0

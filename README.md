@@ -65,6 +65,12 @@ scripts; in a claw, inline programs and scripts run from a temporary folder. It 
 the shell would, so a commit message or a heredoc written to a file is never taken for a loop, and
 every refusal is logged where the conductor can read it.
 
+The eleventh is **`battery`**, for a session on a Mac that is running on its battery: `battery
+status` says in one line how the battery stands, and `battery wait --below 30`, run in the
+background as `lobster-mail wait` is, returns when the Mac is on its battery with the charge under
+30 per cent, so the session can say so before the Mac runs down. It only reads (`pmset -g batt`),
+and does nothing about a low battery but say so.
+
 ## Requirements
 
 - macOS with the command-line developer tools, which give `/usr/bin/python3` (Python 3.9 or
@@ -739,6 +745,10 @@ platform allows), when:
 Without these, a chain could go on firing after the session has handed over. The pace sets N:
 5 minutes at eager, 15 at normal; at relaxed there is no chain, only a check at the end of each
 turn.
+
+**On a Mac running on its battery**, a Claude Code session can also keep `battery wait --below N`
+running as a background command, to be told when the charge is low: see "`battery`". It is for a
+session on the Mac, not for the desktop app's virtual machine, which cannot read the battery.
 
 ### `session-check`: a session's start and end checks
 
@@ -1701,6 +1711,76 @@ It is a reminder that holds through a long session, a compaction and a helper ag
 a session that means to get round it can (a program written to a file outside the temporary
 folders and then run, say). It judges what is run, never what a script does.
 
+### `battery`: say when the Mac's battery is low
+
+```
+battery status [--json]
+battery wait --below N [--timeout SECONDS] [--every SECONDS]
+battery --help
+```
+
+For a session on a Mac. It only reads: it runs `pmset -g batt` and nothing else, needs no password,
+changes no setting and writes nothing, so it has no `--dry-run`. It does nothing about a low
+battery but say so; what a session does then (tell the person, stop its work) is for that session's
+own rules.
+
+- **`battery status`** prints one line: the charge as a percentage, whether the Mac is on its
+  battery or on mains power, whether it is charging, and, on battery, macOS's own estimate of the
+  time left when it gives one (an estimate only: it moves about). `--json` gives the same facts as
+  fields: `battery` (true or false), `percent`, `power` (`battery` or `mains`), `charging`,
+  `minutes_left` (a number or null). On mains power no time is given. On a Mac with no battery it
+  says so, exit 0, with `"battery": false`.
+- **`battery wait --below N`** returns, exit 0, with the same line, as soon as the Mac is on its
+  battery and the charge is under N per cent (under, not at: at 30 with `--below 30` it waits); at
+  once if that is so when it starts. On mains power it goes on waiting, whatever the charge. N is a
+  whole number from 1 to 99. It looks every 60 seconds, or every `--every SECONDS` (1 or more). At
+  the timeout (`--timeout SECONDS`, 2700 if not given, 0 for never) it exits 5 with nothing on
+  standard output and one plain line on standard error; it always looks once more before giving up.
+- **After the Mac has slept** it looks again within 5 seconds of running, and does not wait out the
+  rest of an interval measured before the sleep: the next look is due at a time on the wall clock,
+  which it reads every 5 seconds at most.
+- **It does not guess.** If the battery cannot be read (a machine that is not a Mac, such as a
+  desktop app session's Linux virtual machine; no `pmset`; `pmset` failing), or `pmset` prints
+  something it does not understand, it exits 4 and says what it read, with no figure. A `wait`
+  stops at the first look that cannot be read rather than waiting on blind, and refuses a Mac with
+  no battery, since it could never return. The battery's own id number, which `pmset` prints, is
+  never shown.
+
+For a Claude session on the Mac: run `battery wait --below N` as a background command, as
+`lobster-mail wait` is run, and when it returns with exit 0 tell the person you work for what it
+printed; when it returns with exit 5, run it again without a word.
+
+From the Tier 3 check (7 December 2026), on a Mac running on its battery:
+
+```
+$ battery status
+Battery 94%, on battery, not charging, about 6 h 48 min left (macOS's estimate).
+[exit 0]
+$ battery status --json
+{"battery": true, "percent": 94, "power": "battery", "charging": false, "minutes_left": 408}
+[exit 0]
+$ battery wait --below 99 --timeout 3 --every 1
+Battery 94%, on battery, not charging, about 6 h 48 min left (macOS's estimate).
+[exit 0]
+$ battery wait --below 1 --timeout 3 --every 1
+battery: nothing to report: in 3 seconds the Mac was never on its battery with the charge under 1%. Run it again to keep watching.
+[exit 5]
+$ battery wait --below 100
+usage: battery wait [-h] --below N [--timeout SECONDS] [--every SECONDS]
+battery wait: error: --below must be a whole number from 1 to 99, not '100'
+[exit 2]
+```
+
+On mains power the line reads `Battery 80%, on mains power, charging.` (from the tests; not yet
+seen on a real Mac: see "Known limitations").
+
+| Code | Meaning |
+|------|---------|
+| 0 | `status`: the line is on standard output. `wait`: the Mac is on its battery with the charge under N; the line is on standard output |
+| 2 | Bad arguments: no verb; `--below` missing or not a whole number from 1 to 99; `--every` under 1; a negative `--timeout` |
+| 4 | The battery cannot be read: not a Mac; `pmset` not found, failing or not answering in 10 seconds; output not understood (shown, without the battery's id). `wait` only: a Mac with no battery |
+| 5 | `wait`: the timeout passed with nothing to report |
+
 ## Errors and exit codes
 
 Every failure is one line on standard error, `lobster-mail <verb>: <what happened> (<what to do>)`,
@@ -1750,7 +1830,7 @@ was changed after it was sent, so ask the sender.
 ```bash
 cd lobster-tools
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/pytest                # 1263 tests, 99% coverage, about 66 seconds (4 December 2026)
+.venv/bin/pytest                # 1348 tests (one skipped on a Mac), 99% coverage, about 60 seconds (7 December 2026)
 .venv/bin/ruff check .          # lint
 ```
 
@@ -1769,7 +1849,10 @@ with every name and value invented; each's tests link the stand-in `tests/stubs/
 demand) onto `PATH` as `archive-ask`, and start `each` as a program in a few; script-guard's
 judge the pure `judge()` on bernstein's examples and many more (from a fixed working folder that
 is not a temporary one), and call the hook in-process with invented projects, invented
-`lobster.conf` files and a scratch mail root; and wait-for-file's and job wait's replace the clock and the sleep. Tests pin the
+`lobster.conf` files and a scratch mail root; and wait-for-file's and job wait's replace the clock and the sleep;
+battery's link the stand-in `tests/stubs/pmset` (a `/bin/sh` script that prints the invented output a
+test wrote for that look and records its arguments) onto `PATH`, replace the wall clock and the
+sleep, and start `battery` as a program in two. Tests pin the
 architectural line: the source names no delete, and no way of running a program but `subprocess`
 inside `run_git` in `check.py`, which takes only reading git verbs (`stash` only as `stash list`),
 and inside `run_program` in `prepare.py`, which takes only `python3 -m venv
@@ -1779,7 +1862,8 @@ and inside `run_program` in `fetchdeb.py`, which takes only `apt-get download PA
 never through a shell (and no signal sent but from `alive` and `stop_job` there), and inside
 `run_command` in `secrets.py`, which starts the command a person gives `secrets run`, never through
 a shell, and inside `run_item` in `each.py`, which starts the command a person gives `each`, never
-through a shell;
+through a shell, and inside `run_pmset` in `battery.py`, which runs `pmset -g batt` and takes no
+argument from outside;
 every verb leaves the same set
 of message files (bytes and names) or adds exactly the two it says; session-check leaves the
 project and the mail root byte for byte the same and gives git only reading verbs; a hostile body
@@ -1850,6 +1934,11 @@ its own for SIGTERM, SIGINT, SIGHUP and a command that ignores SIGTERM, and in a
 foreground (`pty.fork`) for `kill -INT` and a real Ctrl-C. Not reached by the measured tests: the
 lines of `in_foreground` that ask the terminal which group is in front, which run only in `secrets`
 started under a pseudo-terminal, where coverage does not follow.
+And (7 December 2026) `battery` on a Mac running on its battery, with the real `pmset` and the real
+clock: `status` and `status --json`; `wait` returning at once under a level above the charge; `wait`
+giving up after 3 real seconds, exit 5; the refusals of a bad `--below` and `--every`. The output is
+in "`battery`" above. Not checked: the Mac on mains power (charging, full, not charging), a real
+sleep of the Mac during a `wait`, a Mac with no battery, and a `wait` left running for hours.
 
 ## Known limitations and non-goals
 
@@ -1881,6 +1970,13 @@ started under a pseudo-terminal, where coverage does not follow.
   script does, and a session that means to get round it can. It does not read `case`, and allows
   a command with one; it does not know `parallel`, `sudo` or `ssh HOST COMMAND` as wrappers. It
   works only where hooks run (Claude Code), not in a Cowork session.
+- `battery` knows the forms of `pmset -g batt` listed in `lobstertools/battery.py`. Only the form
+  for a Mac on its battery has been seen on a real Mac; the forms for mains power (charging,
+  charged, not charging, finishing its charge) and "no estimate" are written from what is generally
+  known of `pmset`. If a Mac prints another, `battery` exits 4 and shows it rather than guess. It has
+  no flag for the charger being plugged in or unplugged, does not report Low Power Mode, and has no
+  daemon: nothing watches unless a `battery wait` is running. Not checked: whether a background
+  `battery wait` outlives the Claude Code session that started it.
 
 ## Notes for users
 
@@ -2017,6 +2113,10 @@ started under a pseudo-terminal, where coverage does not follow.
   matcher `compact`: it tells a session its conversation was just compacted and that the rules ask it
   to hand over; always exit 0; see "`session-check compacted`" for the hook. Nothing changes in a
   project until the hook is put in its settings.
+- 7 December 2026: an eleventh command, `battery`, for a session on the Mac: `battery status` says
+  how the battery stands, and `battery wait --below N`, run in the background, returns when the Mac
+  is on its battery with the charge under N per cent (exit 5 at the timeout, 4 when the battery
+  cannot be read); see "`battery`". It only reads. Nothing that exists changes.
 
 ## Contributing
 
