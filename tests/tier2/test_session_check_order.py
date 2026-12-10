@@ -57,7 +57,6 @@ def order_calls(env):
 
 # In order, and out of order
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_code_after_its_tests_is_counted_in_order_and_nothing_is_told(env):
     env.handover("DIARY.md is 10 lines.\n")
     history(env, entry("a", "Tests: the kiln (waiting for the code)", [TESTS])
@@ -68,7 +67,6 @@ def test_code_after_its_tests_is_counted_in_order_and_nothing_is_told(env):
         in facts(out)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_code_with_its_test_in_one_commit_is_told_but_the_exit_code_is_unchanged(env):
     env.handover("DIARY.md is 10 lines.\n")
     history(env, entry("a", "Tests: the kiln", [TESTS])
@@ -86,7 +84,6 @@ def test_code_with_its_test_in_one_commit_is_told_but_the_exit_code_is_unchanged
         in facts(out)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_with_something_else_to_tell_the_exit_code_is_what_that_makes_it(env):
     env.spec["repos"][str(env.project / "garden-tools")]["status"] = branch(paths=["x"])
     env.handover("DIARY.md is 10 lines.\n")
@@ -99,7 +96,6 @@ def test_with_something_else_to_tell_the_exit_code_is_what_that_makes_it(env):
          "before it): bbbbbbb The kiln")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_commits_that_change_neither_code_nor_tests_are_not_counted(env):
     env.handover("DIARY.md is 10 lines.\n")
     history(env, entry("a", "README only", [("README.md", "100644", [], ["x"])])
@@ -111,7 +107,6 @@ def test_commits_that_change_neither_code_nor_tests_are_not_counted(env):
 
 # Where it looks, and from when
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_log_is_read_in_the_checkout_from_the_last_handovers_date_and_comes_last(env):
     env.handover("DIARY.md is 10 lines.\n")
     code, out, _ = env.run("end")
@@ -124,7 +119,6 @@ def test_the_log_is_read_in_the_checkout_from_the_last_handovers_date_and_comes_
         "for the handover: DIARY.md is 10 lines (lobster-mail handover --diary DIARY.md records it)"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_project_whose_own_folder_is_its_repository_is_looked_at_there(env):
     shutil.rmtree(str(env.project / "garden-tools"))
     env.handover("DIARY.md is 10 lines.\n")
@@ -136,7 +130,6 @@ def test_a_project_whose_own_folder_is_its_repository_is_looked_at_there(env):
                           "before it): bbbbbbb The kiln")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_code_first_in_the_run_looks_back_for_a_test_commit_before_the_run(env):
     env.handover("DIARY.md is 10 lines.\n")
     history(env, entry("b", "The kiln", [CODE, TAKE_OFF], parents=["a"]))
@@ -148,7 +141,6 @@ def test_code_first_in_the_run_looks_back_for_a_test_commit_before_the_run(env):
                                        "200", "b" * 40 + "^", "--"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_code_first_in_the_run_after_code_before_it_has_no_test_commit_before_it(env):
     env.handover("DIARY.md is 10 lines.\n")
     history(env, entry("b", "The kiln", [CODE], parents=["a"]))
@@ -159,7 +151,6 @@ def test_code_first_in_the_run_after_code_before_it_has_no_test_commit_before_it
                           "(no test commit before it): bbbbbbb The kiln")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_first_commit_with_no_parent_is_judged_without_looking_back(env):
     env.handover("DIARY.md is 10 lines.\n")
     history(env, entry("b", "The kiln", [CODE], parents=[]))
@@ -169,7 +160,6 @@ def test_a_first_commit_with_no_parent_is_judged_without_looking_back(env):
                           "(no test commit before it): bbbbbbb The kiln")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_tests_first_in_the_run_need_no_look_back(env):
     env.handover("DIARY.md is 10 lines.\n")
     history(env, entry("a", "Tests: the kiln", [TESTS], parents=["9"])
@@ -178,7 +168,6 @@ def test_tests_first_in_the_run_need_no_look_back(env):
     assert len(order_calls(env)) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_with_no_handover_where_the_session_began_cannot_be_told_and_since_is_named(env):
     history(env, entry("b", "The kiln", [CODE]))
     code, out, _ = env.run("end")
@@ -188,7 +177,6 @@ def test_with_no_handover_where_the_session_began_cannot_be_told_and_since_is_na
     assert order_calls(env) == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_since_reads_from_the_commit_given_and_looks_back_from_it(env):
     history(env, entry("b", "The kiln", [CODE], parents=["a"]))
     history(env, entry("a", "Tests: the kiln", [TESTS], patch=False), key="earlier")
@@ -200,7 +188,6 @@ def test_since_reads_from_the_commit_given_and_looks_back_from_it(env):
     assert "git, garden-tools-code/garden-tools: 1 code commit in order since v1.0" in facts(out)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_since_that_is_not_a_commit_is_told_and_the_rest_is_printed(env):
     env.spec["repos"][str(env.project / "garden-tools")]["history_fails"] = True
     code, out, _ = env.run("end", "--since", "nothere")
@@ -210,7 +197,6 @@ def test_since_that_is_not_a_commit_is_told_and_the_rest_is_printed(env):
     assert facts(out)[-1].startswith("for the handover: DIARY.md is 10 lines")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_look_back_that_fails_is_told(env):
     env.handover("DIARY.md is 10 lines.\n")
     history(env, entry("b", "The kiln", [CODE], parents=["a"]))
@@ -221,7 +207,6 @@ def test_a_look_back_that_fails_is_told(env):
                           "be told: git log failed: fatal: bad revision 'nothere..HEAD'")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_log_that_gives_no_answer_is_told(env, monkeypatch):
     real = check.run_git
 
@@ -253,7 +238,6 @@ def test_a_project_that_is_not_a_tools_project_has_no_such_part(env, conf):
     assert code == 0
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_since_in_a_project_that_is_not_a_tools_project_says_nothing_is_looked_at(env):
     (env.project / "lobster.conf").write_text("KIND=non-code\nSELF=garden-tools\n",
                                               encoding="utf-8")
@@ -271,7 +255,6 @@ def test_the_start_has_no_such_part(env):
     assert not any("code commit" in line for line in out.splitlines())
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_since_is_refused_at_the_start(env, capsys):
     with pytest.raises(SystemExit) as exit_:
         check.main(["start", "--session", "mac", "--root", str(env.root), "--project",
@@ -280,7 +263,6 @@ def test_since_is_refused_at_the_start(env, capsys):
     assert "--since is for session-check end only" in capsys.readouterr().err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("ref", ["-p", "--output=/tmp/x", ""])
 def test_a_since_that_begins_with_a_dash_or_is_empty_is_refused(env, ref, capsys):
     with pytest.raises(SystemExit) as exit_:
@@ -291,7 +273,6 @@ def test_a_since_that_begins_with_a_dash_or_is_empty_is_refused(env, ref, capsys
     assert order_calls(env) == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_part_reads_only_and_writes_nothing(env):
     env.handover("DIARY.md is 10 lines.\n")
     history(env, entry("b", "The kiln", [CODE], parents=["a"]))
@@ -305,7 +286,6 @@ def test_the_part_reads_only_and_writes_nothing(env):
                                                    "stash"}
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_help_names_since(capsys):
     with pytest.raises(SystemExit):
         check.main(["--help"])
@@ -313,7 +293,6 @@ def test_help_names_since(capsys):
     assert "--since REF" in out and "code committed before its tests" in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_command_run_as_a_program_lists_a_commit_out_of_order(env):
     env.handover("DIARY.md is 10 lines.\n")
     history(env, entry("b", "The kiln", [CODE], parents=[]))

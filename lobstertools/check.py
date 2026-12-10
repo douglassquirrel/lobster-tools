@@ -4,6 +4,7 @@ It reads the project's folder, its lobster.conf and the mailbox's sent/ copies, 
 through run_git, with reading verbs only (PLAN.md "Settled" 43; `stash` only as `stash list`,
 "Settled" 46). It writes one thing: at the start, claws.py records in the project's own claws-seen/
 a copy of each claw's FOR-USERS.md as it was shown ("Settled" 92). Nothing else, anywhere.
+At the end, in a tools project, it lists code committed before its tests (order.py; "Settled" 93).
 """
 import argparse
 import os
@@ -12,9 +13,9 @@ import subprocess
 import sys
 from collections import namedtuple
 
-from lobstertools import claws, compacted, config, mail, message, model
+from lobstertools import claws, compacted, config, mail, message, model, order
 
-Finding = namedtuple("Finding", "kind text")     # kind: first, problem, cannot, fact
+Finding = namedtuple("Finding", "kind text")     # kind: first, problem, cannot, notice, fact
 
 EXIT_OK, EXIT_TELL, EXIT_USAGE, EXIT_CANNOT = 0, 1, 2, 3
 
@@ -118,14 +119,21 @@ def cannot(text):
     return Finding("cannot", text)
 
 
+def notice(text):
+    """Something to tell that never changes the exit code (the order of tests and code)."""
+    return Finding("notice", text)
+
+
 def report(findings):
-    """The lines to print, everything to tell first (a shorter diary first of all), and the exit
-    code: 3 when something cannot be told, else 1 when something is to be told, else 0."""
+    """The lines to print, everything to tell first (a shorter diary first of all, notices last),
+    and the exit code: 3 when something cannot be told, else 1 when something is to be told (a
+    notice apart), else 0."""
     first = [f.text for f in findings if f.kind == "first"]
     tell = first + [f.text for f in findings if f.kind in ("problem", "cannot")]
+    shown = tell + [f.text for f in findings if f.kind == "notice"]
     facts = [f.text for f in findings if f.kind == "fact"]
-    if tell:
-        lines = ["-- To tell the person you work for (%d):" % len(tell)] + tell
+    if shown:
+        lines = ["-- To tell the person you work for (%d):" % len(shown)] + shown
     else:
         lines = ["-- Nothing to tell."]
     lines += ["-- Facts:"] + facts
@@ -416,10 +424,89 @@ class Check:
         self.add(fact("dreams/: %d undecided" % len(undecided) if undecided
                       else "dreams/: nothing undecided"))
 
+    # the order of tests and code (Request 60, "Settled" 93)
+
+    def order(self, conf, me, mail_root, repos):
+        """In a tools project, each code commit since the last handover (or --since REF), and
+        whether a commit of its tests came before it, in the checkout (else the project folder)."""
+        since_ref = self.args.since
+        if conf.get("KIND") != "code":
+            if since_ref is not None:
+                self.add(fact("--since: lobster.conf does not say KIND=code, so the order of "
+                              "tests and code is not looked at"))
+            return
+        if since_ref is not None:
+            start, since = ["%s..HEAD" % since_ref], "since %s" % since_ref
+        else:
+            date, why = handover_date(mail_root, me)
+            if date is None:
+                self.add(fact("the order of tests and code cannot be told: %s (session-check end "
+                              "--since REF looks from REF)" % why))
+                return
+            start, since = ["--since=" + date], "since the last handover (%s)" % date
+        for repo, label in repos[1:] or repos[:1]:
+            if os.path.exists(os.path.join(repo, ".git")):
+                self.order_in(repo, label, start, since)
+
+    def order_in(self, repo, label, start, since):
+        commits = self.order_log(repo, label, order.window_args(start))
+        if commits is None:
+            return
+        tests_before = False
+        if order.needs_earlier(commits):
+            base = self.args.since
+            if base is None and commits[0].parents:
+                base = commits[0].hash + "^"
+            if base is not None:
+                earlier = self.order_log(repo, label, order.earlier_args(base))
+                if earlier is None:
+                    return
+                tests_before = order.tests_came_last(earlier)
+        tell, line = order.part(label, order.judge(commits, tests_before), since)
+        for text in tell:
+            self.add(notice(text))
+        self.add(fact(line))
+
+    def order_log(self, repo, label, args):
+        """The commits git log gives for ARGS, or None, told, when it gives none."""
+        what = "git, %s: the order of tests and code cannot be told: " % label
+        try:
+            answer = self.git(repo, args)
+        except GitSilent:
+            self.add(notice(what + "git log gave no answer in %s seconds" % GIT_TIMEOUT))
+            return None
+        if answer is None:
+            return None
+        if answer[0] != 0:
+            self.add(notice(what + "git log failed: %s" % answer[2]))
+            return None
+        return order.parse_log(answer[1])
+
+
+def handover_date(mail_root, me):
+    """(the newest handover's Date, None), or (None, why there is none)."""
+    try:
+        if mail_root is None:
+            raise mail.Failure(mail.EXIT_USAGE, "no mail root")
+        newest = last_handover(mail_root, me)
+    except mail.Failure as failure:
+        return None, "the mailbox %s could not be read (%s)" % (me, failure)
+    if newest is None:
+        return None, "no handover in the mailbox to start from"
+    return newest.headers["Date"], None
+
 
 def last_handover_lines(mail_root, me):
     """The diary length the newest handover gave (None if it gave none), or False when there is
-    no handover: the newest message in ME's sent/ addressed to ME."""
+    no handover."""
+    newest = last_handover(mail_root, me)
+    if newest is None:
+        return False
+    return handover_diary_lines(newest.headers, newest.body)
+
+
+def last_handover(mail_root, me):
+    """The newest handover, parsed: the newest message in ME's sent/ addressed to ME; or None."""
     box = mail.mailbox(mail_root, me, "the mailbox")
     newest = None
     folder = box.folder("sent")
@@ -433,9 +520,7 @@ def last_handover_lines(mail_root, me):
             key = (headers["Date"], headers["Id"])
             if newest is None or key > newest[0]:
                 newest = (key, parsed)
-    if newest is None:
-        return False
-    return handover_diary_lines(newest[1].headers, newest[1].body)
+    return None if newest is None else newest[1]
 
 
 def build_parser():
@@ -447,7 +532,11 @@ def build_parser():
                     "names in its lobster.conf. Reads only and asks nothing; the one thing it "
                     "writes is, at the start, a copy of each claw's file as shown, in the "
                     "project's own claws-seen/ (not with --dry-run or --claws-in-full), which "
-                    "never changes the exit code. Exit 0: nothing to tell; 1: "
+                    "never changes the exit code. At the end, in a tools project (KIND=code), "
+                    "each commit since the last handover that changed code is checked for a "
+                    "commit of its tests before it, and each one that has none is listed as "
+                    "code committed before its tests, which never changes the exit code either. "
+                    "Exit 0: nothing to tell; 1: "
                     "something to tell the person you work for; 2: a wrong argument; 3: "
                     "something cannot be told. For model, 0: passes; 1: lower; 3: cannot tell. "
                     "For compacted, always 0.")
@@ -485,6 +574,11 @@ def build_parser():
     parser.add_argument("--dry-run", action="store_true",
                         help="start only: show what is new from the claws but do not record it "
                              "in claws-seen/, so the next start shows it again")
+    parser.add_argument("--since", metavar="REF",
+                        help="end only, in a tools project: look at the commits after REF (a "
+                             "commit's hash, a branch or a tag) for code committed before its "
+                             "tests, not at those since the last handover; for an audit of a "
+                             "whole project's history (reads only)")
     return parser
 
 
@@ -513,6 +607,12 @@ def main(argv=None):
                             ("--dry-run", args.dry_run)):
             if given:
                 parser.error("%s is for session-check start only" % flag)
+    if args.since is not None:
+        if args.when != "end":
+            parser.error("--since is for session-check end only")
+        if not args.since or args.since.startswith("-"):
+            parser.error("--since takes a commit (a hash, a branch or a tag), not %r"
+                         % args.since)
     if args.session not in ("mac", "device"):
         parser.error("--session mac or --session device is required (or set "
                      "LOBSTER_MAIL_SESSION)")
@@ -536,6 +636,8 @@ def main(argv=None):
     run.to_delete()
     lines = run.diary(me, mail_root)
     run.waiting()
+    if args.when == "end":
+        run.order(conf, me, mail_root, repos)
     if args.when == "end" and lines is not None:
         run.add(fact("for the handover: DIARY.md is %d lines (lobster-mail handover --diary "
                      "DIARY.md records it)" % lines))

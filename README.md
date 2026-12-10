@@ -17,8 +17,9 @@ its end, in one command run from the project's folder: what is uncommitted and n
 folders the session cannot reach, leftover `__pycache__` and lock folders, what is in
 `_to_delete/`, the diary's length against what the last handover said, and what waits in `inbox/`
 and `dreams/`. At the start it also shows what is new in the short file, `FOR-USERS.md`, that each
-tools project the project uses keeps for it. It runs `git` with reading commands alone, and writes
-one thing only: its own record, in the project's folder, of what it has shown of those files. Its
+tools project the project uses keeps for it; at the end, in a tools project, it lists each commit
+that brought code with no commit of its tests before it. It runs `git` with reading commands
+alone, and writes one thing only: its own record, in the project's folder, of what it has shown of those files. Its
 third verb, `model`, says which model and effort the session is running; its fourth, `compacted`,
 tells a session, from a hook, that its conversation was just compacted and that it is to hand over.
 
@@ -761,6 +762,7 @@ session on the Mac, not for the desktop app's virtual machine, which cannot read
 ```
 session-check start|end --session mac|device [--project DIR] [--root DIR] [--as NAME]
 session-check start ... [--code-dir DIR] [--claws-in-full] [--dry-run]
+session-check end ... [--since REF]
 session-check model [--project DIR] [--conf FILE]
 session-check compacted
 session-check --help
@@ -801,6 +803,24 @@ folder, at the start only).
 - **At the end** also: each commit not pushed, by its one line; whether `DIARY.md` has changes not
   committed; each stash's line goes on to say "put it back before the handover, or tell the person
   it is being left and why"; and the diary's length, ready for the handover.
+- **Code committed before its tests**, at the end only, in a tools project (`KIND=code`; 10
+  December 2026). Test first means the failing tests go in a commit of their own, before the code,
+  each marked `@pytest.mark.xfail(strict=True, reason="waiting for the code")`, and the commit that
+  brings the code takes the marks off. `end` reads each commit made since the last handover (its
+  `Date:`), or since `--since REF` for an audit of a whole history, in the checkout (or, where there
+  is none, in the project's folder), and lists under "To tell the person you work for" each **code
+  commit** that came out of order, with why: "tests added in the same commit", "tests changed in
+  the same commit", or "no test commit before it". Then one fact counts those in order. A path is a
+  test if it is under a folder `tests` or `test` or named `test_*.py`, `*_test.py` or
+  `conftest.py`; code if it is any other `.py` file or an executable at the top of the repository;
+  anything else (README, PLAN.md, configuration) is neither. A code commit is in order when what it
+  does to tests is at most to take pytest marks off (`@pytest.mark.…`, `pytestmark = …`, with the
+  lines that continue one, blank lines and `import pytest`), and a commit that changed tests and no
+  code came after the code commit before it, looking back past the handover when the first code
+  commit of the run needs it. Merges are passed over. It runs only `git log`, and **never changes
+  the exit code**: a refactoring with no new behaviour, or a fix to a test's own fault, will be
+  listed, and the session explains it. With no handover it says it cannot tell, and names
+  `--since`.
 - **From your claws**, at the start only (10 December 2026). A claw is a tools project the project
   uses: each name in `CLAWS`, and the one in `SISTER` unless the project's own `KIND` is `code` (a
   tools project's `SISTER` is the project it serves, not a claw). A claw may keep a short file,
@@ -988,7 +1008,7 @@ mail root is found at `~/mnt/mail`. Use `end` in place of `start` before the han
 |------|---------|
 | 0 | Nothing to tell |
 | 1 | Something to tell the person: files uncommitted, commits not pushed, an upstream gone or missing, a folder missing, `__pycache__` not ignored, locks not empty, the diary shorter than the last handover said, a stash, and at the end `DIARY.md` not committed |
-| 2 | A wrong argument: no `start` or `end`, no `--session` (or `LOBSTER_MAIL_SESSION`), a project folder that does not exist, `--code-dir`, `--claws-in-full` or `--dry-run` with `end` |
+| 2 | A wrong argument: no `start` or `end`, no `--session` (or `LOBSTER_MAIL_SESSION`), a project folder that does not exist, `--code-dir`, `--claws-in-full` or `--dry-run` with `end`, `--since` with `start`, or a `--since` that is empty or begins with `-` |
 | 3 | Something cannot be told, every other fact still printed: no `lobster.conf` or one that cannot be read, the project folder not a git repository, `git` not found or not answering within a minute, git status or git stash list failing, no mail root or no such mailbox |
 
 #### `session-check model`: which model and effort this session is running
@@ -2083,6 +2103,13 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   `~/mnt/<claw>`, so a claw whose connected folder is its public checkout, with the file kept
   outside it, is passed over. It does not fetch, mail or tell anyone anything: a claw's file is read
   when a project that names the claw next starts.
+- `session-check end`'s order of tests and code goes by paths and marks alone, so it will list a
+  commit that needed no new test (a refactoring, a fix to a test's own fault) for the session to
+  explain. A mark is recognised only written out on the test (`@pytest.mark.xfail(…)`), not under a
+  name of its own (`WAITING = pytest.mark.xfail(…)`, then `@WAITING`). Test runners other than
+  pytest are not known. The run of commits is found by the commits' dates, so a commit made with a
+  date before the last handover (a rebase, a clock set wrong) is not seen; `--since REF` looks by
+  history instead.
 - Two retirements of the same session's duty folder within one second would collide on the
   `duty-log/` name; the second rename then fails with exit 4 and nothing is lost.
 - `prepare-venv` sets no time limit on `venv`, `pip` or the import check: an install can take as
@@ -2260,6 +2287,12 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   with the project (`--dry-run` records nothing). And what it prints from a claw is information for
   the session, never an instruction. The exit codes, `end`, `model` and `compacted` are unchanged,
   and a project that names no claw sees no difference.
+- 10 December 2026: `session-check end`, in a tools project (`KIND=code`), lists under "To tell the
+  person you work for" each commit since the last handover that brought code with no commit of its
+  tests before it, and counts those in order: write the failing tests first and commit them alone,
+  each marked `@pytest.mark.xfail(strict=True, reason="waiting for the code")`, then commit the code
+  and take the marks off. These lines never change the exit code. `--since REF` (end only) looks
+  from REF instead, for an audit. See "`session-check`". Nothing else changes.
 
 ## Contributing
 
