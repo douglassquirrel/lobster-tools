@@ -807,8 +807,8 @@ folder, at the start only).
   December 2026). Test first means the failing tests go in a commit of their own, before the code,
   each marked `@pytest.mark.xfail(strict=True, reason="waiting for the code")`, and the commit that
   brings the code takes the marks off. `end` reads each commit made since the last handover (from
-  the second after its `Date:`), or since `--since REF` for an audit of a whole history, in the checkout (or, where there
-  is none, in the project's folder), and lists under "To tell the person you work for" each **code
+  the second after its `Date:`), or since `--since REF` for an audit of a whole history, in the
+  checkout (or, where there is none, in the project's folder), and lists under "To tell the person you work for" each **code
   commit** that came out of order, with why: "tests added in the same commit", "tests changed in
   the same commit", or "no test commit before it". Then one fact counts those in order. A path is a
   test if it is under a folder `tests` or `test` or named `test_*.py`, `*_test.py` or
@@ -1987,7 +1987,7 @@ was changed after it was sent, so ask the sender.
 ```bash
 cd lobster-tools
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/pytest                # 1455 tests (one skipped on a Mac), 99% coverage, 37 to 67 seconds (10 December 2026)
+.venv/bin/pytest                # 1543 tests (one skipped on a Mac), 99% coverage, 57 to 77 seconds (10 December 2026)
 .venv/bin/ruff check .          # lint
 ```
 
@@ -1995,7 +1995,8 @@ No test touches the network, a real mailbox or the clock: `tests/tier1/` are pur
 (message format, ids, the config reader, the watch loop with an injected clock, session-check's
 parsing and report) and `tests/tier2/` run the commands in-process against a scratch root with the
 clock fixed by `LOBSTER_MAIL_NOW` (an ISO 8601 time; for tests only); session-check's tests put a
-stub `git` on `PATH` that answers from a spec and records every call; prepare-venv's tests link the
+stub `git` on `PATH` that answers from a spec and records every call (for the order of tests and
+code, `git log` from an invented history); prepare-venv's tests link the
 stand-in `tests/stubs/python3` (a `/bin/sh` script, never written by a test) onto `PATH`, where it
 fakes `-m venv`, the import check and `-m pip install` and records every call; fetch-deb's link
 `tests/stubs/apt-get` and `tests/stubs/dpkg-deb` the same way; job's tests run the stand-in job
