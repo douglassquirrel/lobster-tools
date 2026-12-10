@@ -323,7 +323,6 @@ def test_without_git_the_order_is_not_looked_at_and_git_missing_is_said_once(env
     assert not any("code commit" in line or "order of tests" in line for line in out.splitlines())
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_with_no_mail_root_where_the_session_began_cannot_be_told(env, capsys):
     (env.tmp / "git-spec.json").write_text(json.dumps(env.spec), encoding="utf-8")
     code = check.main(["end", "--session", "mac", "--project", str(env.project)])
@@ -332,7 +331,6 @@ def test_with_no_mail_root_where_the_session_began_cannot_be_told(env, capsys):
             "read " + NOT_TOLD) in facts(capsys.readouterr().out)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_with_a_mailbox_that_is_not_there_where_the_session_began_cannot_be_told(env):
     code, out, _ = env.run("end", "--as", "nosuch")
     assert code == 3

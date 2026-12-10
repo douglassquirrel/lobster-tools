@@ -484,13 +484,15 @@ class Check:
 
 
 def handover_date(mail_root, me):
-    """(the newest handover's Date, None), or (None, why there is none)."""
+    """(the newest handover's Date, None), or (None, why there is none). Why the mailbox could not
+    be read is already said, by the diary's line."""
+    unread = (None, "the mailbox %s could not be read" % me)
+    if mail_root is None:
+        return unread
     try:
-        if mail_root is None:
-            raise mail.Failure(mail.EXIT_USAGE, "no mail root")
         newest = last_handover(mail_root, me)
-    except mail.Failure as failure:
-        return None, "the mailbox %s could not be read (%s)" % (me, failure)
+    except mail.Failure:
+        return unread
     if newest is None:
         return None, "no handover in the mailbox to start from"
     return newest.headers["Date"], None
