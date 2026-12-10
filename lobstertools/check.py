@@ -1,8 +1,9 @@
-"""session-check: the facts a session checks at its start and its end (Request 16). Reads only.
+"""session-check: the facts a session checks at its start and its end (Request 16).
 
 It reads the project's folder, its lobster.conf and the mailbox's sent/ copies, and runs git only
 through run_git, with reading verbs only (PLAN.md "Settled" 43; `stash` only as `stash list`,
-"Settled" 46). It writes nothing, anywhere.
+"Settled" 46). It writes one thing: at the start, claws.py records in the project's own claws-seen/
+a copy of each claw's FOR-USERS.md as it was shown ("Settled" 92). Nothing else, anywhere.
 """
 import argparse
 import os
@@ -11,7 +12,7 @@ import subprocess
 import sys
 from collections import namedtuple
 
-from lobstertools import compacted, config, mail, message, model
+from lobstertools import claws, compacted, config, mail, message, model
 
 Finding = namedtuple("Finding", "kind text")     # kind: first, problem, cannot, fact
 
@@ -441,8 +442,12 @@ def build_parser():
     parser = argparse.ArgumentParser(
         prog="session-check",
         description="The facts a lobster project's session checks at its start and its end: git, "
-                    "connected folders, leftovers, _to_delete/, the diary's length, what waits. "
-                    "Reads only; asks nothing; changes nothing. Exit 0: nothing to tell; 1: "
+                    "connected folders, leftovers, _to_delete/, the diary's length, what waits; "
+                    "and, at the start, what is new in the FOR-USERS.md of each claw the project "
+                    "names in its lobster.conf. Reads only and asks nothing; the one thing it "
+                    "writes is, at the start, a copy of each claw's file as shown, in the "
+                    "project's own claws-seen/ (not with --dry-run or --claws-in-full), which "
+                    "never changes the exit code. Exit 0: nothing to tell; 1: "
                     "something to tell the person you work for; 2: a wrong argument; 3: "
                     "something cannot be told. For model, 0: passes; 1: lower; 3: cannot tell. "
                     "For compacted, always 0.")
@@ -469,6 +474,17 @@ def build_parser():
     parser.add_argument("--as", dest="me", metavar="NAME",
                         help="the project's mailbox (default: SELF in lobster.conf, else the "
                              "folder's name less -code)")
+    parser.add_argument("--code-dir", metavar="DIR",
+                        help="start only, on the Mac: the folder that holds the tools projects, "
+                             "in which each claw this project names (CLAWS, and SISTER unless "
+                             "KIND=code) is found by the SELF in its lobster.conf (or "
+                             "LOBSTER_CODE_DIR, or CODE_DIR in ~/.lobster-tools.conf)")
+    parser.add_argument("--claws-in-full", action="store_true",
+                        help="start only: show the whole of each claw's FOR-USERS.md, not only "
+                             "the lines that are new, and record nothing")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="start only: show what is new from the claws but do not record it "
+                             "in claws-seen/, so the next start shows it again")
     return parser
 
 
@@ -491,6 +507,12 @@ def main(argv=None):
         return model_line(args)
     if args.conf is not None:
         parser.error("--conf is for session-check model only")
+    if args.when == "end":
+        for flag, given in (("--claws-in-full", args.claws_in_full),
+                            ("--code-dir", args.code_dir is not None),
+                            ("--dry-run", args.dry_run)):
+            if given:
+                parser.error("%s is for session-check start only" % flag)
     if args.session not in ("mac", "device"):
         parser.error("--session mac or --session device is required (or set "
                      "LOBSTER_MAIL_SESSION)")
@@ -520,5 +542,8 @@ def main(argv=None):
     print("== session-check %s for %s (%s), %s ==" % (args.when, me, args.session,
                                                        message.format_date(mail.clock())))
     text, code = report(run.findings)
+    if args.when == "start":
+        text += claws.part(conf, run.project, args.session, run.home, code_dir=args.code_dir,
+                           in_full=args.claws_in_full, keep=not args.dry_run)
     print("\n".join(text))
     return code

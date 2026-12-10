@@ -13,3 +13,9 @@
 # holding env.sh (mode 600). Never inside a git repository. In the Linux device shell, the mounted
 # path, e.g. ~/mnt/secrets.
 #SECRETS_ROOT=~/projects/secrets
+#
+# The folder that holds the tools projects (session-check start). A project's claws, the tools
+# projects its lobster.conf names in CLAWS (and SISTER), are found in it, at most three folders
+# down, by the SELF in each one's own lobster.conf, so that what each has written for the projects
+# that use it (FOR-USERS.md, beside that lobster.conf) can be shown. For a session on the Mac only.
+#CODE_DIR=~/projects/code
