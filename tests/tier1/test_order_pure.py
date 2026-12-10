@@ -341,7 +341,6 @@ def test_the_log_is_asked_for_with_reading_arguments_only():
         "1a2b3c4^", "--"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("date, later", [
     ("2026-12-10T18:35:05Z", "2026-12-10T18:35:06Z"),
     ("2026-12-31T23:59:59Z", "2027-01-01T00:00:00Z"),

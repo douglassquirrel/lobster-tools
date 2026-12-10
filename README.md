@@ -806,8 +806,8 @@ folder, at the start only).
 - **Code committed before its tests**, at the end only, in a tools project (`KIND=code`; 10
   December 2026). Test first means the failing tests go in a commit of their own, before the code,
   each marked `@pytest.mark.xfail(strict=True, reason="waiting for the code")`, and the commit that
-  brings the code takes the marks off. `end` reads each commit made since the last handover (its
-  `Date:`), or since `--since REF` for an audit of a whole history, in the checkout (or, where there
+  brings the code takes the marks off. `end` reads each commit made since the last handover (from
+  the second after its `Date:`), or since `--since REF` for an audit of a whole history, in the checkout (or, where there
   is none, in the project's folder), and lists under "To tell the person you work for" each **code
   commit** that came out of order, with why: "tests added in the same commit", "tests changed in
   the same commit", or "no test commit before it". Then one fact counts those in order. A path is a
@@ -909,6 +909,31 @@ git, garden-tools-code/garden-tools: stash@{0}: On main: try the test without th
 ```
 
 The time is when the stash was made, as git gives it, with the offset of the machine that made it.
+
+**Code committed before its tests.** Real output, 10 December 2026, on an invented tools project in
+a scratch folder (`kept-scripts` holds the script). Before the last handover: `The kiln fires`, then
+`Tests: glaze (waiting for the code)`. Since it, oldest first: `Glaze` (the code, taking the mark
+off), `The wheel, with its test` (a command and its test in one commit), `Cool the kiln` (code with
+no test commit before it), `README`, `Tests: the naïve kiln (waiting for the code)` (a mark over two
+lines) and `The naïve kiln`. Exit 0:
+
+```
+$ ~/projects/code/lobster-tools-code/lobster-tools/session-check end --session mac
+== session-check end for kiln-tools (mac), 2026-12-10T22:48:33Z ==
+-- To tell the person you work for (2):
+git, kiln-tools-code/kiln-tools: code committed before its tests (tests added in the same commit): ab41e89 The wheel, with its test
+git, kiln-tools-code/kiln-tools: code committed before its tests (no test commit before it): 2a56822 Cool the kiln
+-- Facts:
+...
+dreams/: nothing undecided
+git, kiln-tools-code/kiln-tools: 2 code commits in order since the last handover (2026-12-10T22:48:32Z)
+for the handover: DIARY.md is 10 lines (lobster-mail handover --diary DIARY.md records it)
+```
+
+`Glaze` is in order because the commit before it, from before the handover, was its tests; `The
+kiln fires` is not looked at. With `--since 359c857` (the first commit) the same two are listed and
+"2 code commits in order since 359c857"; with a REF that is not there, one line to tell, "the order
+of tests and code cannot be told: git log failed: fatal: bad revision 'nothere..HEAD'", still exit 0.
 
 **What a project's claws have written for it.** A tools project that has something every project
 using it should know (a new command that replaces an old way, how to see whether a shared machine

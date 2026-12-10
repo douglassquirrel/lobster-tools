@@ -107,7 +107,6 @@ def test_commits_that_change_neither_code_nor_tests_are_not_counted(env):
 
 # Where it looks, and from when
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_log_is_read_in_the_checkout_from_the_second_after_the_last_handover(env):
     """Not from the handover's own second: git log --since keeps a commit made in it, and the
     last session's last commits can share that second (seen with real git, 10 December 2026)."""

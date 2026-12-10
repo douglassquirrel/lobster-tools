@@ -5,7 +5,9 @@ The pure part: what `git log` printed, read into commits; what each path is (a t
 neither); what a code commit did to its tests; and which code commits came after a commit of their
 tests. It runs nothing: check.py asks git, through run_git, with the arguments made here.
 """
+import calendar
 import re
+import time
 from collections import namedtuple
 
 Change = namedtuple("Change", "path mode removed added")     # one file of a commit
@@ -22,6 +24,16 @@ HUNK = re.compile(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 TEST_BEGINS = re.compile(r"\s*(?:(?:async\s+)?def\s+test_|class\s+Test)")
 MARK_BEGINS = ("@pytest.mark.", "pytestmark")
 ESCAPES = {"a": 7, "b": 8, "t": 9, "n": 10, "v": 11, "f": 12, "r": 13, '"': 34, "\\": 92}
+
+
+def after(date):
+    """The second after DATE (a handover's `Date:`, 2026-12-10T18:35:05Z): git log --since keeps a
+    commit made in the very second it is given. A date not in that form is given back as it is."""
+    try:
+        seconds = calendar.timegm(time.strptime(date, "%Y-%m-%dT%H:%M:%SZ"))
+    except ValueError:
+        return date
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds + 1))
 
 
 def window_args(start):

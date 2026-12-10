@@ -443,7 +443,7 @@ class Check:
                 self.add(fact("the order of tests and code cannot be told: %s (session-check end "
                               "--since REF looks from REF)" % why))
                 return
-            start, since = ["--since=" + date], "since the last handover (%s)" % date
+            start, since = ["--since=" + order.after(date)], "since the last handover (%s)" % date
         for repo, label in repos[1:] or repos[:1]:
             if os.path.exists(os.path.join(repo, ".git")):
                 self.order_in(repo, label, start, since)
