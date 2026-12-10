@@ -1875,8 +1875,16 @@ battery wait: error: --below must be a whole number from 1 to 99, not '100'
 [exit 2]
 ```
 
-On mains power the line reads `Battery 80%, on mains power, charging.` (from the tests; not yet
-seen on a real Mac: see "Known limitations").
+On mains power, charging, on a real Mac (10 December 2026):
+
+```
+$ battery status
+Battery 46%, on mains power, charging.
+$ battery status --json
+{"battery": true, "percent": 46, "power": "mains", "charging": true, "minutes_left": null}
+$ battery wait --below 99 --timeout 3 --every 1
+battery: nothing to report: in 3 seconds the Mac was never on its battery with the charge under 99%. Run it again to keep watching.
+```
 
 | Code | Meaning |
 |------|---------|
@@ -2043,8 +2051,11 @@ started under a pseudo-terminal, where coverage does not follow.
 And (7 December 2026) `battery` on a Mac running on its battery, with the real `pmset` and the real
 clock: `status` and `status --json`; `wait` returning at once under a level above the charge; `wait`
 giving up after 3 real seconds, exit 5; the refusals of a bad `--below` and `--every`. The output is
-in "`battery`" above. Not checked: the Mac on mains power (charging, full, not charging), a real
-sleep of the Mac during a `wait`, a Mac with no battery, and a `wait` left running for hours.
+in "`battery`" above. And (10 December 2026) the same on mains power, charging at 46%: `status`
+and `--json` said so, with no time left given, and a `wait` under a level above the charge went on
+waiting to its timeout, exit 5, as it should on mains power. Not checked: the Mac on mains power
+with the battery full or not charging, a real sleep of the Mac during a `wait`, a Mac with no
+battery, and a `wait` left running for hours.
 
 And (10 December 2026) `session-check start`'s part "From your claws", with the real command and
 real git on invented projects in a scratch folder: the first start (both files whole, the copies
@@ -2092,9 +2103,9 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   script does, and a session that means to get round it can. It does not read `case`, and allows
   a command with one; it does not know `parallel`, `sudo` or `ssh HOST COMMAND` as wrappers. It
   works only where hooks run (Claude Code), not in a Cowork session.
-- `battery` knows the forms of `pmset -g batt` listed in `lobstertools/battery.py`. Only the form
-  for a Mac on its battery has been seen on a real Mac; the forms for mains power (charging,
-  charged, not charging, finishing its charge) and "no estimate" are written from what is generally
+- `battery` knows the forms of `pmset -g batt` listed in `lobstertools/battery.py`. Two have been
+  seen on a real Mac: on its battery, and on mains power, charging. The others for mains power
+  (charged, not charging, finishing its charge) and "no estimate" are written from what is generally
   known of `pmset`. If a Mac prints another, `battery` exits 4 and shows it rather than guess. It has
   no flag for the charger being plugged in or unplugged, does not report Low Power Mode, and has no
   daemon: nothing watches unless a `battery wait` is running. Not checked: whether a background
