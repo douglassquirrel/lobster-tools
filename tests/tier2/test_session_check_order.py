@@ -107,12 +107,16 @@ def test_commits_that_change_neither_code_nor_tests_are_not_counted(env):
 
 # Where it looks, and from when
 
-def test_the_log_is_read_in_the_checkout_from_the_last_handovers_date_and_comes_last(env):
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_log_is_read_in_the_checkout_from_the_second_after_the_last_handover(env):
+    """Not from the handover's own second: git log --since keeps a commit made in it, and the
+    last session's last commits can share that second (seen with real git, 10 December 2026)."""
     env.handover("DIARY.md is 10 lines.\n")
     code, out, _ = env.run("end")
     assert code == 0
     assert order_calls(env) == [[
-        "-C", str(env.project / "garden-tools"), "log", "--since=" + STAMP, "--reverse", FORMAT,
+        "-C", str(env.project / "garden-tools"), "log", "--since=2026-10-10T09:00:01Z",
+        "--reverse", FORMAT,
         "--raw", "-p", "--no-renames", "--no-color", "--no-ext-diff", "-U0", "--"]]
     assert facts(out)[-2:] == [
         "git, garden-tools-code/garden-tools: no code commits " + SINCE_HANDOVER,

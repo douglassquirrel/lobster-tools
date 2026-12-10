@@ -339,3 +339,15 @@ def test_the_log_is_asked_for_with_reading_arguments_only():
     assert o.earlier_args("1a2b3c4^") == [
         "log", "--format=%x01%H%x01%P%x01%s", "--raw", "--no-renames", "--no-color", "-n", "200",
         "1a2b3c4^", "--"]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("date, later", [
+    ("2026-12-10T18:35:05Z", "2026-12-10T18:35:06Z"),
+    ("2026-12-31T23:59:59Z", "2027-01-01T00:00:00Z"),
+    ("not a date", "not a date"),
+])
+def test_the_run_begins_the_second_after_the_handover(date, later):
+    """git log --since keeps a commit made in the very second it is given (seen with real git,
+    10 December 2026), so the run is asked for from the second after the handover's Date."""
+    assert order().after(date) == later
