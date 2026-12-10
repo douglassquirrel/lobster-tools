@@ -10,8 +10,6 @@ import importlib
 
 import pytest
 
-WAITING = pytest.mark.xfail(strict=True, reason="waiting for the code")
-
 
 def order():
     return importlib.import_module("lobstertools.order")
@@ -91,7 +89,7 @@ MERGE = "\x01%s\x01%s %s\x01Merge branch 'side'\n" % ("d" * 40, C, B)
 
 # Reading the log
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_each_commit_is_read_with_its_hash_parents_and_subject():
     commits = order().parse_log((GLAZE + WHEEL + MERGE).encode("utf-8"))
     assert [(c.hash, c.parents, c.subject) for c in commits] == [
@@ -100,7 +98,7 @@ def test_each_commit_is_read_with_its_hash_parents_and_subject():
     assert commits[2].changes == []
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_each_file_is_read_with_its_mode_and_the_lines_taken_away_and_added():
     glaze = order().parse_log(GLAZE.encode("utf-8"))[0]
     assert [(c.path, c.mode, c.removed, c.added) for c in glaze.changes] == [
@@ -111,7 +109,7 @@ def test_each_file_is_read_with_its_mode_and_the_lines_taken_away_and_added():
     ]
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_quoted_name_a_name_with_a_space_and_an_executable_are_read_as_git_meant_them():
     wheel = order().parse_log(WHEEL.encode("utf-8"))[0]
     assert [(c.path, c.mode) for c in wheel.changes] == [
@@ -121,14 +119,14 @@ def test_a_quoted_name_a_name_with_a_space_and_an_executable_are_read_as_git_mea
     assert wheel.changes[2].added == ["def test_spin():", "    pass"]
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_line_taken_away_that_begins_with_dashes_is_a_line_not_a_header():
     wheel = order().parse_log(WHEEL.encode("utf-8"))[0]
     assert wheel.changes[1].removed == ["-- a line that begins with dashes"]
     assert wheel.changes[1].added == []
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_deleted_keeps_the_mode_it_had_and_no_newline_markers_are_passed_over():
     text = ("\x01%s\x01%s\x01Drop the kiln\n\n"
             ":100755 000000 82a1499 0000000 D\tkiln-tool\n\n"
@@ -146,7 +144,7 @@ def test_a_file_deleted_keeps_the_mode_it_had_and_no_newline_markers_are_passed_
                                                           ["#!/bin/sh", "echo hot"])
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_empty_log_is_no_commits():
     assert order().parse_log(b"") == []
 
@@ -155,7 +153,7 @@ def test_an_empty_log_is_no_commits():
     ('"a\\tb"', "a\tb"), ('"back\\\\slash"', "back\\slash"), ('"say \\"hi\\""', 'say "hi"'),
     ('"caf\\303\\251"', "café"), ("plain name.py", "plain name.py"), ('"new\\nline"', "new\nline"),
 ])
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_name_git_quoted_is_unquoted(quoted, plain):
     assert order().unquote(quoted) == plain
 
@@ -183,7 +181,7 @@ def test_a_name_git_quoted_is_unquoted(quoted, plain):
     ("contest.py", "100644", "code"),
     ("latest/x.md", "100644", "neither"),
 ])
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_each_path_is_a_test_code_or_neither(path, mode, kind):
     assert order().path_kind(path, mode) == kind
 
@@ -194,14 +192,14 @@ def change(path, removed=(), added=()):
     return order().Change(path, "100644", list(removed), list(added))
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_taking_off_a_waiting_mark_over_two_lines_leaves_the_tests_unchanged():
     assert order().change_to_tests([change("tests/test_k.py", removed=[
         "@pytest.mark.xfail(strict=True,", '                   reason="waiting for the code")'])]) \
         is None
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_taking_off_a_skip_mark_a_pytestmark_list_blank_lines_and_the_import_is_no_change():
     removed = ["import pytest", "",
                "pytestmark = [", "    pytest.mark.skipif(os.environ.get('LMT_MIAO_TESTS') != '1',",
@@ -210,7 +208,7 @@ def test_taking_off_a_skip_mark_a_pytestmark_list_blank_lines_and_the_import_is_
     assert order().change_to_tests([change("tests/test_k.py", removed=removed)]) is None
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_new_test_in_a_code_commit_is_tests_added():
     assert order().change_to_tests([change("tests/test_k.py", added=["def test_hot():", "    pass"])]) \
         == "tests added in the same commit"
@@ -218,32 +216,32 @@ def test_a_new_test_in_a_code_commit_is_tests_added():
 
 @pytest.mark.parametrize("line", ["    def test_hot(self):", "async def test_hot():",
                                   "class TestKiln:"])
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_method_an_async_test_and_a_test_class_are_tests_added(line):
     assert order().change_to_tests([change("tests/test_k.py", added=[line])]) \
         == "tests added in the same commit"
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_another_line_added_to_a_test_is_tests_changed():
     assert order().change_to_tests([change("tests/test_k.py", added=["    assert hot() == 2"])]) \
         == "tests changed in the same commit"
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_line_taken_out_of_a_test_that_is_not_a_mark_is_tests_changed():
     assert order().change_to_tests([change("tests/test_k.py", removed=["    assert hot() == 1"])]) \
         == "tests changed in the same commit"
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_test_added_anywhere_is_said_before_a_test_changed():
     assert order().change_to_tests([
         change("tests/test_a.py", removed=["    assert 1"]),
         change("tests/test_b.py", added=["def test_b():"])]) == "tests added in the same commit"
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_blank_lines_added_and_lines_in_code_or_docs_are_no_change_to_tests():
     assert order().change_to_tests([change("tests/test_k.py", added=["", "   "]),
                                 change("kiln/core.py", removed=["x"], added=["def test_x():"]),
@@ -269,25 +267,25 @@ def judged(commits, tests_before=False):
     return [(c.hash[0], why) for c, why in order().judge(commits, tests_before)]
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_test_commit_then_a_code_commit_taking_the_mark_off_is_in_order():
     off = change("tests/test_k.py", removed=["@pytest.mark.xfail(strict=True)"])
     assert judged([commit("a", kiln_tests()), commit("b", code_only(), off)]) == [("b", None)]
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_code_and_its_new_test_in_one_commit_is_out_of_order():
     both = commit("a", code_only(), change("tests/test_k.py", added=["def test_k():"]))
     assert judged([both], tests_before=True) == [("a", "tests added in the same commit")]
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_two_code_commits_after_one_test_commit_the_second_has_no_test_commit_before_it():
     assert judged([commit("a", kiln_tests()), commit("b", code_only()), commit("c", code_only())]) \
         == [("b", None), ("c", "no test commit before it")]
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_commit_of_neither_between_tests_and_code_changes_nothing():
     readme = commit("r", change("README.md", added=["x"]))
     assert judged([commit("a", kiln_tests()), readme, commit("b", code_only())]) == [("b", None)]
@@ -295,25 +293,25 @@ def test_a_commit_of_neither_between_tests_and_code_changes_nothing():
                   tests_before=True) == [("b", None), ("c", "no test commit before it")]
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_first_code_commit_goes_by_what_came_before_the_run():
     assert judged([commit("a", code_only())], tests_before=True) == [("a", None)]
     assert judged([commit("a", code_only())], tests_before=False) \
         == [("a", "no test commit before it")]
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_merge_is_passed_over():
     merge = commit("m", code_only(), parents=["1", "2"])
     assert judged([commit("a", kiln_tests()), merge, commit("b", code_only())]) == [("b", None)]
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_only_neither_and_test_commits_judge_nothing():
     assert judged([commit("a", kiln_tests()), commit("r", change("PLAN.md"))]) == []
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_history_before_the_run_is_looked_at_only_when_code_comes_before_any_test():
     o = order()
     readme = commit("r", change("README.md", added=["x"]))
@@ -323,7 +321,7 @@ def test_the_history_before_the_run_is_looked_at_only_when_code_comes_before_any
     assert o.needs_earlier([]) is False
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_history_before_the_run_newest_first_says_whether_tests_came_last():
     o = order()
     readme = commit("r", change("README.md", added=["x"]))
@@ -337,7 +335,7 @@ def test_the_history_before_the_run_newest_first_says_whether_tests_came_last():
 
 # What is printed
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_lines_name_each_commit_out_of_order_and_count_those_in_order():
     o = order()
     good, bad = commit("a", code_only()), commit("b", code_only())
@@ -350,7 +348,7 @@ def test_the_lines_name_each_commit_out_of_order_and_count_those_in_order():
                     "(2026-12-10T18:35:05Z)")
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_with_no_code_commits_the_line_says_so_and_two_are_counted_in_the_plural():
     o = order()
     assert o.part("kiln", [], "since 1a2b3c4") == ([], "git, kiln: no code commits since 1a2b3c4")
@@ -360,7 +358,7 @@ def test_with_no_code_commits_the_line_says_so_and_two_are_counted_in_the_plural
     assert o.part("kiln", one_bad, "since x")[1] == "git, kiln: 0 code commits in order since x"
 
 
-@WAITING
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_log_is_asked_for_with_reading_arguments_only():
     o = order()
     assert o.window_args(["--since=2026-12-10T18:35:05Z"]) == [
