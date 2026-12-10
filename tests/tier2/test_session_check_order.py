@@ -336,3 +336,14 @@ def test_with_a_mailbox_that_is_not_there_where_the_session_began_cannot_be_told
     assert code == 3
     assert ("the order of tests and code cannot be told: the mailbox nosuch could not be read "
             + NOT_TOLD) in facts(out)
+
+
+def test_a_project_folder_that_is_not_a_repository_with_no_checkout_is_not_looked_at(env):
+    """Written after the code, and seen to fail against it broken on purpose."""
+    shutil.rmtree(str(env.project / "garden-tools"))
+    shutil.rmtree(str(env.project / ".git"))
+    env.handover("DIARY.md is 10 lines.\n")
+    code, out, _ = env.run("end")
+    assert code == 3
+    assert order_calls(env) == []
+    assert not any("code commit" in line or "order of tests" in line for line in out.splitlines())
