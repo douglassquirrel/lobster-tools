@@ -34,6 +34,12 @@ if verb == "status":
     sys.stdout.write(mine.get("status", "# branch.oid 1\0# branch.head main\0"))
 elif verb == "remote":
     sys.stdout.write(mine.get("remote", ""))
+elif verb == "log" and any(a.startswith("--format=%%x01") for a in rest):
+    key = "earlier" if "-n" in rest else "history"      # the order of tests and code (Request 60)
+    if mine.get(key + "_fails"):
+        sys.stderr.write("fatal: bad revision 'nothere..HEAD'\n")
+        sys.exit(128)
+    sys.stdout.write(mine.get(key, ""))
 elif verb == "log":
     if mine.get("log") is None:
         sys.stderr.write("fatal: ambiguous argument\n")

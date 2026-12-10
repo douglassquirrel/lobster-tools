@@ -1,0 +1,328 @@
+"""session-check end's part on the order of tests and code (Request 60; PLAN.md "`session-check
+end` lists code committed before its tests"; "Settled" 93), through check.main on an invented
+project, with the stub git of test_session_check answering `git log` from an invented history. No
+real git, no network; nothing is written."""
+# ruff: noqa: F811  (every test takes the fixture env by the name it is imported under)
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+
+import pytest
+from test_session_check import STAMP, branch, env, facts, tell, tree  # noqa: F401  (env: fixture)
+
+from lobstertools import check
+
+WAITING = pytest.mark.xfail(strict=True, reason="waiting for the code")
+COMMAND = pathlib.Path(__file__).resolve().parents[2] / "session-check"
+FORMAT = "--format=%x01%H%x01%P%x01%s"
+SINCE_HANDOVER = "since the last handover (%s)" % STAMP
+NOT_TOLD = "(session-check end --since REF looks from REF)"
+
+
+def entry(sha, subject, files, parents=None, patch=True):
+    """One commit as git log prints it with the part's arguments. FILES: (path, mode, removed,
+    added) for each file; PARENTS: hashes, one by default; PATCH: False for the history before
+    the run, which is read without one."""
+    parents = ["0" * 40] if parents is None else parents
+    text = "\x01%s\x01%s\x01%s\n\n" % (sha * 40, " ".join(p * 40 for p in parents), subject)
+    text += "".join(":%s %s 1111111 2222222 M\t%s\n" % (mode, mode, path)
+                    for path, mode, _, _ in files)
+    if not patch:
+        return text
+    text += "\n"
+    for path, _, removed, added in files:
+        text += ("diff --git a/%s b/%s\nindex 1111111..2222222 100644\n--- a/%s\n+++ b/%s\n"
+                 "@@ -1,%d +1,%d @@\n" % (path, path, path, path, len(removed), len(added)))
+        text += "".join("-%s\n" % line for line in removed)
+        text += "".join("+%s\n" % line for line in added)
+    return text
+
+
+MARK = '@pytest.mark.xfail(strict=True, reason="waiting for the code")'
+TESTS = ("tests/tier1/test_kiln.py", "100644", [], [MARK, "def test_kiln():", "    assert hot()"])
+TAKE_OFF = ("tests/tier1/test_kiln.py", "100644", [MARK], [])
+CODE = ("garden/kiln.py", "100644", [], ["def hot():", "    return True"])
+NEW_TEST = ("tests/tier1/test_wheel.py", "100644", [], ["def test_wheel():", "    pass"])
+
+
+def history(env, text, repo=None, key="history"):
+    env.spec["repos"][str(repo or env.project / "garden-tools")][key] = text
+
+
+def order_calls(env):
+    return [c["args"] for c in env.calls() if c["args"][2] == "log" and FORMAT in c["args"]]
+
+
+# In order, and out of order
+
+@WAITING
+def test_code_after_its_tests_is_counted_in_order_and_nothing_is_told(env):
+    env.handover("DIARY.md is 10 lines.\n")
+    history(env, entry("a", "Tests: the kiln (waiting for the code)", [TESTS])
+            + entry("b", "The kiln", [CODE, TAKE_OFF], parents=["a"]))
+    code, out, _ = env.run("end")
+    assert code == 0 and tell(out) == []
+    assert ("git, garden-tools-code/garden-tools: 1 code commit in order " + SINCE_HANDOVER) \
+        in facts(out)
+
+
+@WAITING
+def test_code_with_its_test_in_one_commit_is_told_but_the_exit_code_is_unchanged(env):
+    env.handover("DIARY.md is 10 lines.\n")
+    history(env, entry("a", "Tests: the kiln", [TESTS])
+            + entry("b", "The kiln and the wheel", [CODE, TAKE_OFF, NEW_TEST], parents=["a"])
+            + entry("c", "The kiln again", [CODE], parents=["b"]))
+    code, out, _ = env.run("end")
+    assert code == 0
+    assert "-- To tell the person you work for (2):" in out.splitlines()
+    assert tell(out) == [
+        ("git, garden-tools-code/garden-tools: code committed before its tests (tests added in "
+         "the same commit): bbbbbbb The kiln and the wheel"),
+        ("git, garden-tools-code/garden-tools: code committed before its tests (no test commit "
+         "before it): ccccccc The kiln again")]
+    assert ("git, garden-tools-code/garden-tools: 0 code commits in order " + SINCE_HANDOVER) \
+        in facts(out)
+
+
+@WAITING
+def test_with_something_else_to_tell_the_exit_code_is_what_that_makes_it(env):
+    env.spec["repos"][str(env.project / "garden-tools")]["status"] = branch(paths=["x"])
+    env.handover("DIARY.md is 10 lines.\n")
+    history(env, entry("b", "The kiln", [CODE]))
+    code, out, _ = env.run("end")
+    assert code == 1
+    assert tell(out) == [
+        "git, garden-tools-code/garden-tools: 1 file uncommitted",
+        ("git, garden-tools-code/garden-tools: code committed before its tests (no test commit "
+         "before it): bbbbbbb The kiln")]
+
+
+@WAITING
+def test_commits_that_change_neither_code_nor_tests_are_not_counted(env):
+    env.handover("DIARY.md is 10 lines.\n")
+    history(env, entry("a", "README only", [("README.md", "100644", [], ["x"])])
+            + entry("b", "PLAN only", [("PLAN.md", "100644", ["y"], [])], parents=["a"]))
+    code, out, _ = env.run("end")
+    assert code == 0 and tell(out) == []
+    assert ("git, garden-tools-code/garden-tools: no code commits " + SINCE_HANDOVER) in facts(out)
+
+
+# Where it looks, and from when
+
+@WAITING
+def test_the_log_is_read_in_the_checkout_from_the_last_handovers_date_and_comes_last(env):
+    env.handover("DIARY.md is 10 lines.\n")
+    code, out, _ = env.run("end")
+    assert code == 0
+    assert order_calls(env) == [[
+        "-C", str(env.project / "garden-tools"), "log", "--since=" + STAMP, "--reverse", FORMAT,
+        "--raw", "-p", "--no-renames", "--no-color", "--no-ext-diff", "-U0", "--"]]
+    assert facts(out)[-2:] == [
+        "git, garden-tools-code/garden-tools: no code commits " + SINCE_HANDOVER,
+        "for the handover: DIARY.md is 10 lines (lobster-mail handover --diary DIARY.md records it)"]
+
+
+@WAITING
+def test_a_project_whose_own_folder_is_its_repository_is_looked_at_there(env):
+    shutil.rmtree(str(env.project / "garden-tools"))
+    env.handover("DIARY.md is 10 lines.\n")
+    history(env, entry("b", "The kiln", [CODE]), repo=env.project)
+    code, out, _ = env.run("end")
+    assert code == 0
+    assert [c[1] for c in order_calls(env)] == [str(env.project), str(env.project)]
+    assert tell(out) == [("git, garden-tools-code: code committed before its tests (no test commit "
+                          "before it): bbbbbbb The kiln")]
+
+
+@WAITING
+def test_code_first_in_the_run_looks_back_for_a_test_commit_before_the_run(env):
+    env.handover("DIARY.md is 10 lines.\n")
+    history(env, entry("b", "The kiln", [CODE, TAKE_OFF], parents=["a"]))
+    history(env, entry("r", "README", [("README.md", "100644", [], [])], patch=False)
+            + entry("a", "Tests: the kiln", [TESTS], patch=False), key="earlier")
+    code, out, _ = env.run("end")
+    assert code == 0 and tell(out) == []
+    assert order_calls(env)[1][2:] == ["log", FORMAT, "--raw", "--no-renames", "--no-color", "-n",
+                                       "200", "b" * 40 + "^", "--"]
+
+
+@WAITING
+def test_code_first_in_the_run_after_code_before_it_has_no_test_commit_before_it(env):
+    env.handover("DIARY.md is 10 lines.\n")
+    history(env, entry("b", "The kiln", [CODE], parents=["a"]))
+    history(env, entry("a", "The wheel", [CODE], patch=False)
+            + entry("9", "Tests: the wheel", [TESTS], patch=False), key="earlier")
+    _, out, _ = env.run("end")
+    assert tell(out) == [("git, garden-tools-code/garden-tools: code committed before its tests "
+                          "(no test commit before it): bbbbbbb The kiln")]
+
+
+@WAITING
+def test_a_first_commit_with_no_parent_is_judged_without_looking_back(env):
+    env.handover("DIARY.md is 10 lines.\n")
+    history(env, entry("b", "The kiln", [CODE], parents=[]))
+    _, out, _ = env.run("end")
+    assert len(order_calls(env)) == 1
+    assert tell(out) == [("git, garden-tools-code/garden-tools: code committed before its tests "
+                          "(no test commit before it): bbbbbbb The kiln")]
+
+
+@WAITING
+def test_tests_first_in_the_run_need_no_look_back(env):
+    env.handover("DIARY.md is 10 lines.\n")
+    history(env, entry("a", "Tests: the kiln", [TESTS], parents=["9"])
+            + entry("b", "The kiln", [CODE, TAKE_OFF], parents=["a"]))
+    env.run("end")
+    assert len(order_calls(env)) == 1
+
+
+@WAITING
+def test_with_no_handover_where_the_session_began_cannot_be_told_and_since_is_named(env):
+    history(env, entry("b", "The kiln", [CODE]))
+    code, out, _ = env.run("end")
+    assert code == 0 and tell(out) == []
+    assert ("the order of tests and code cannot be told: no handover in the mailbox to start "
+            "from " + NOT_TOLD) in facts(out)
+    assert order_calls(env) == []
+
+
+@WAITING
+def test_since_reads_from_the_commit_given_and_looks_back_from_it(env):
+    history(env, entry("b", "The kiln", [CODE], parents=["a"]))
+    history(env, entry("a", "Tests: the kiln", [TESTS], patch=False), key="earlier")
+    code, out, _ = env.run("end", "--since", "v1.0")
+    calls = order_calls(env)
+    assert calls[0][3:5] == ["v1.0..HEAD", "--reverse"]
+    assert calls[1][-2:] == ["v1.0", "--"]
+    assert code == 0
+    assert "git, garden-tools-code/garden-tools: 1 code commit in order since v1.0" in facts(out)
+
+
+@WAITING
+def test_since_that_is_not_a_commit_is_told_and_the_rest_is_printed(env):
+    env.spec["repos"][str(env.project / "garden-tools")]["history_fails"] = True
+    code, out, _ = env.run("end", "--since", "nothere")
+    assert code == 0
+    assert tell(out) == [("git, garden-tools-code/garden-tools: the order of tests and code cannot "
+                          "be told: git log failed: fatal: bad revision 'nothere..HEAD'")]
+    assert facts(out)[-1].startswith("for the handover: DIARY.md is 10 lines")
+
+
+@WAITING
+def test_a_look_back_that_fails_is_told(env):
+    env.handover("DIARY.md is 10 lines.\n")
+    history(env, entry("b", "The kiln", [CODE], parents=["a"]))
+    env.spec["repos"][str(env.project / "garden-tools")]["earlier_fails"] = True
+    code, out, _ = env.run("end")
+    assert code == 0
+    assert tell(out) == [("git, garden-tools-code/garden-tools: the order of tests and code cannot "
+                          "be told: git log failed: fatal: bad revision 'nothere..HEAD'")]
+
+
+@WAITING
+def test_a_log_that_gives_no_answer_is_told(env, monkeypatch):
+    real = check.run_git
+
+    def silent_log(repo, args):
+        if args[0] == "log" and FORMAT in args:
+            raise check.GitSilent()
+        return real(repo, args)
+
+    monkeypatch.setattr(check, "run_git", silent_log)
+    env.handover("DIARY.md is 10 lines.\n")
+    code, out, _ = env.run("end")
+    assert code == 0
+    assert tell(out) == [("git, garden-tools-code/garden-tools: the order of tests and code cannot "
+                          "be told: git log gave no answer in 60 seconds")]
+
+
+# Only at the end, only in a tools project. These two pin what must not happen, and passed before
+# the part was written: they are not marked as waiting.
+
+@pytest.mark.parametrize("conf", ["KIND=non-code\nSELF=garden-tools\n", "SELF=garden-tools\n",
+                                  "KIND=conductor\nSELF=garden-tools\n"])
+def test_a_project_that_is_not_a_tools_project_has_no_such_part(env, conf):
+    (env.project / "lobster.conf").write_text(conf, encoding="utf-8")
+    env.handover("DIARY.md is 10 lines.\n")
+    history(env, entry("b", "The kiln", [CODE]))
+    code, out, _ = env.run("end")
+    assert order_calls(env) == []
+    assert not any("code commit" in line or "order of tests" in line for line in out.splitlines())
+    assert code == 0
+
+
+@WAITING
+def test_since_in_a_project_that_is_not_a_tools_project_says_nothing_is_looked_at(env):
+    (env.project / "lobster.conf").write_text("KIND=non-code\nSELF=garden-tools\n",
+                                              encoding="utf-8")
+    code, out, _ = env.run("end", "--since", "v1.0")
+    assert code == 0 and order_calls(env) == []
+    assert ("--since: lobster.conf does not say KIND=code, so the order of tests and code is not "
+            "looked at") in facts(out)
+
+
+def test_the_start_has_no_such_part(env):
+    env.handover("DIARY.md is 10 lines.\n")
+    history(env, entry("b", "The kiln", [CODE]))
+    _, out, _ = env.run("start")
+    assert order_calls(env) == []
+    assert not any("code commit" in line for line in out.splitlines())
+
+
+@WAITING
+def test_since_is_refused_at_the_start(env, capsys):
+    with pytest.raises(SystemExit) as exit_:
+        check.main(["start", "--session", "mac", "--root", str(env.root), "--project",
+                    str(env.project), "--since", "v1.0"])
+    assert exit_.value.code == 2
+    assert "--since is for session-check end only" in capsys.readouterr().err
+
+
+@WAITING
+@pytest.mark.parametrize("ref", ["-p", "--output=/tmp/x", ""])
+def test_a_since_that_begins_with_a_dash_or_is_empty_is_refused(env, ref, capsys):
+    with pytest.raises(SystemExit) as exit_:
+        check.main(["end", "--session", "mac", "--root", str(env.root), "--project",
+                    str(env.project), "--since=" + ref])
+    assert exit_.value.code == 2
+    assert "--since takes a commit" in capsys.readouterr().err
+    assert order_calls(env) == []
+
+
+@WAITING
+def test_the_part_reads_only_and_writes_nothing(env):
+    env.handover("DIARY.md is 10 lines.\n")
+    history(env, entry("b", "The kiln", [CODE], parents=["a"]))
+    history(env, entry("a", "Tests: the kiln", [TESTS], patch=False), key="earlier")
+    before = (tree(env.project), tree(env.root))
+    env.run("end")
+    env.run("end", "--since", "v1.0")
+    assert (tree(env.project), tree(env.root)) == before
+    assert len(order_calls(env)) == 4           # each run read the run and looked back
+    assert {c["args"][2] for c in env.calls()} <= {"status", "remote", "log", "check-ignore",
+                                                   "stash"}
+
+
+@WAITING
+def test_help_names_since(capsys):
+    with pytest.raises(SystemExit):
+        check.main(["--help"])
+    out = " ".join(capsys.readouterr().out.split())
+    assert "--since REF" in out and "code committed before its tests" in out
+
+
+@WAITING
+def test_the_command_run_as_a_program_lists_a_commit_out_of_order(env):
+    env.handover("DIARY.md is 10 lines.\n")
+    history(env, entry("b", "The kiln", [CODE], parents=[]))
+    (env.tmp / "git-spec.json").write_text(json.dumps(env.spec), encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, str(COMMAND), "end", "--session", "mac", "--root", str(env.root),
+         "--project", str(env.project)], check=False, capture_output=True, text=True,
+        env=dict(os.environ), timeout=60)
+    assert (done.returncode, done.stderr) == (0, "")
+    assert ("git, garden-tools-code/garden-tools: code committed before its tests (no test commit "
+            "before it): bbbbbbb The kiln") in done.stdout
