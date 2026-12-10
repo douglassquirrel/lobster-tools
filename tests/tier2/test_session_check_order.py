@@ -307,3 +307,34 @@ def test_the_command_run_as_a_program_lists_a_commit_out_of_order(env):
     assert (done.returncode, done.stderr) == (0, "")
     assert ("git, garden-tools-code/garden-tools: code committed before its tests (no test commit "
             "before it): bbbbbbb The kiln") in done.stdout
+
+
+# Written after the code (10 December 2026): three paths the first tests left out. The first is
+# characterised (each seen to fail against code broken on purpose); the other two change the line.
+
+def test_without_git_the_order_is_not_looked_at_and_git_missing_is_said_once(env, monkeypatch):
+    empty = env.tmp / "empty-bin"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    env.handover("DIARY.md is 10 lines.\n")
+    code, out, _ = env.run("end")
+    assert code == 3
+    assert tell(out) == ["git was not found on PATH, so nothing about commits can be told"]
+    assert not any("code commit" in line or "order of tests" in line for line in out.splitlines())
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_with_no_mail_root_where_the_session_began_cannot_be_told(env, capsys):
+    (env.tmp / "git-spec.json").write_text(json.dumps(env.spec), encoding="utf-8")
+    code = check.main(["end", "--session", "mac", "--project", str(env.project)])
+    assert code == 3
+    assert ("the order of tests and code cannot be told: the mailbox garden-tools could not be "
+            "read " + NOT_TOLD) in facts(capsys.readouterr().out)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_with_a_mailbox_that_is_not_there_where_the_session_began_cannot_be_told(env):
+    code, out, _ = env.run("end", "--as", "nosuch")
+    assert code == 3
+    assert ("the order of tests and code cannot be told: the mailbox nosuch could not be read "
+            + NOT_TOLD) in facts(out)

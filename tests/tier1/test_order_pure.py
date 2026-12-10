@@ -350,3 +350,27 @@ def test_the_run_begins_the_second_after_the_handover(date, later):
     """git log --since keeps a commit made in the very second it is given (seen with real git,
     10 December 2026), so the run is asked for from the second after the handover's Date."""
     assert order().after(date) == later
+
+
+# Written after the code (10 December 2026), and each seen to fail against code broken on purpose:
+# two guards against a patch git would not print.
+
+def test_a_hunk_shorter_than_its_header_said_ends_where_the_next_line_is_not_its_own():
+    text = ("\x01%s\x01%s\x01Short\n\n"
+            ":100644 100644 1111111 2222222 M\ttests/test_k.py\n\n"
+            "diff --git a/tests/test_k.py b/tests/test_k.py\n"
+            "@@ -1,3 +1,0 @@\n"
+            "-one\n"
+            "\x01%s\x01%s\x01Next\n") % (B, A, C, B)
+    commits = order().parse_log(text.encode("utf-8"))
+    assert [c.subject for c in commits] == ["Short", "Next"]
+    assert commits[0].changes[0].removed == ["one"]
+
+
+def test_a_hunk_header_not_understood_is_passed_over():
+    text = ("\x01%s\x01%s\x01Odd\n\n"
+            ":100644 100644 1111111 2222222 M\ttests/test_k.py\n\n"
+            "diff --git a/tests/test_k.py b/tests/test_k.py\n"
+            "@@ something else @@\n"
+            "-one\n") % (B, A)
+    assert order().parse_log(text.encode("utf-8"))[0].changes[0].removed == []
