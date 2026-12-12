@@ -20,7 +20,8 @@ EXIT_OK, EXIT_USAGE, EXIT_CANNOT, EXIT_TIMEOUT = 0, 2, 4, 5
 LIMIT = 10   # seconds pmset is given to answer
 LEVEL = re.compile(r"[1-9][0-9]?\Z", re.ASCII)
 
-Reading = collections.namedtuple("Reading", "battery percent power charging minutes_left")
+Reading = collections.namedtuple("Reading", "battery percent power charging minutes_left warning",
+                                 defaults=(None,))
 
 SOURCES = {"Battery Power": "battery", "AC Power": "mains"}
 CHARGING = {"discharging": False, "charging": True, "finishing charge": True, "charged": False,
@@ -29,6 +30,9 @@ FIRST = re.compile(r"Now drawing from '([^']*)'\Z")
 BATTERY = re.compile(r"\s*-InternalBattery-\d+ \(id=\d+\)\t(\d{1,3})%; (.+) present: true\Z")
 LEFT = re.compile(r"(.+); (?:(\d+):([0-5]\d) remaining|\(no estimate\))\Z")
 ID = re.compile(r"\bid=\d+")
+WARNING = re.compile(r"\s*Battery Warning:\s*(\S.*?)\s*\Z")      # Request 70: "Early", "Final"
+ANOTHER_BATTERY = re.compile(r"\s*-InternalBattery-")
+PASSED_OVER = "pmset printed a line battery does not know, passed over: %s"
 PIECE = 5   # seconds: the longest it sleeps before reading the wall clock again
 
 
@@ -36,13 +40,23 @@ class NotUnderstood(Exception):
     """pmset printed something this command does not know how to read."""
 
 
-def read(text):
-    """The Reading in what `pmset -g batt` printed; NotUnderstood rather than a guess."""
+def lines_of(text):
     lines = [line.rstrip("\r") for line in text.split("\n")]
-    lines = [line for line in lines if line.strip()]
+    return [line for line in lines if line.strip()]
+
+
+def read(text):
+    """The Reading in what `pmset -g batt` printed; NotUnderstood rather than a guess. After the
+    battery's own line, macOS's `Battery Warning: …` is read, a second battery is not understood,
+    and any other line is passed over (passed_over names them; "Settled" 96)."""
+    lines = lines_of(text)
     first = FIRST.match(lines[0]) if lines else None
-    if not first or first.group(1) not in SOURCES or len(lines) > 2:
+    if not first or first.group(1) not in SOURCES:
         raise NotUnderstood()
+    after = lines[2:]
+    if any(ANOTHER_BATTERY.match(extra) for extra in after):
+        raise NotUnderstood()
+    warnings = [WARNING.match(extra).group(1) for extra in after if WARNING.match(extra)]
     power = SOURCES[first.group(1)]
     if len(lines) == 1:
         if power != "mains":
@@ -60,7 +74,16 @@ def read(text):
     if state not in CHARGING:
         raise NotUnderstood()
     return Reading(True, int(found.group(1)), power, CHARGING[state],
-                   minutes if power == "battery" else None)
+                   minutes if power == "battery" else None, warnings[0] if warnings else None)
+
+
+def passed_over(text):
+    """The lines after the battery's own line that read() passes over, each trimmed and with the
+    battery's id masked."""
+    lines = lines_of(text)
+    if len(lines) < 2 or not BATTERY.match(lines[1]):
+        return []
+    return [masked(extra.strip()) for extra in lines[2:] if not WARNING.match(extra)]
 
 
 def line(reading):
@@ -70,13 +93,15 @@ def line(reading):
     text = "Battery %d%%, on %s, %s" % (
         reading.percent, "battery" if reading.power == "battery" else "mains power",
         "charging" if reading.charging else "not charging")
-    if reading.power != "battery":
-        return text + "."
-    if reading.minutes_left is None:
-        return text + ", no estimate of the time left yet."
-    hours, minutes = divmod(reading.minutes_left, 60)
-    left = "%d h %d min" % (hours, minutes) if hours else "%d min" % minutes
-    return text + ", about %s left (macOS's estimate)." % left
+    if reading.power == "battery" and reading.minutes_left is None:
+        text += ", no estimate of the time left yet"
+    elif reading.power == "battery":
+        hours, minutes = divmod(reading.minutes_left, 60)
+        left = "%d h %d min" % (hours, minutes) if hours else "%d min" % minutes
+        text += ", about %s left (macOS's estimate)" % left
+    if reading.warning:
+        text += "; macOS's battery warning: %s" % reading.warning
+    return text + "."
 
 
 def facts(reading):
@@ -147,15 +172,22 @@ def run_pmset():
     return done.stdout.decode("utf-8", "replace")
 
 
-def look():
-    """One look at the battery: a Reading, or Cannot."""
+def look(told=None):
+    """One look at the battery: a Reading, or Cannot. Each line passed over is named on standard
+    error unless it is in TOLD, the lines already named in this run, to which it is added."""
     if platform != "darwin":
         raise Cannot("this command is for a session on the Mac: it reads the battery with macOS's "
                      "pmset, and this machine is not a Mac (it is %s). Run it from a session on "
                      "the Mac." % platform)
     text = run_pmset()
+    told = set() if told is None else told
     try:
-        return read(text)
+        reading = read(text)
+        for extra in passed_over(text):
+            if extra not in told:
+                told.add(extra)
+                sys.stderr.write("%s: %s\n" % (PROG, PASSED_OVER % extra))
+        return reading
     except NotUnderstood:
         shown = [line for line in masked(text).splitlines() if line.strip()] or ["(nothing)"]
         raise Cannot("could not understand what `pmset -g batt` printed, so no figure is given. "
@@ -228,11 +260,11 @@ def main(argv=None):
             return fail(problem)
         print(json.dumps(facts(reading)) if args.json else line(reading))
         return EXIT_OK
-    looks = []
+    looks, told = [], set()
 
     def counted():
         looks.append(None)
-        reading = look()
+        reading = look(told)
         if not reading.battery:
             raise Cannot("this Mac has no battery, so `wait` could never return. `battery status` "
                          "says what it runs on.")
