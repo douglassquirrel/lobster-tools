@@ -394,7 +394,6 @@ def take_off(path, n=1):
     return change(path, removed=[WAIT] * n)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_three_test_commits_then_four_code_commits_each_taking_marks_off_are_all_in_order():
     run = [commit("1", put_on("tests/test_a.py", 2)), commit("2", put_on("tests/test_b.py")),
            commit("3", put_on("tests/test_c.py")),
@@ -405,7 +404,6 @@ def test_three_test_commits_then_four_code_commits_each_taking_marks_off_are_all
     assert judged(run) == [("a", None), ("b", None), ("c", None), ("d", None)]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_mark_that_came_in_with_code_is_not_matched():
     run = [commit("a", code_only(), put_on("tests/test_a.py")),
            commit("b", code_only(), take_off("tests/test_a.py"))]
@@ -422,7 +420,6 @@ def test_taking_a_matched_mark_off_while_adding_a_test_is_still_tests_added():
     assert judged(run) == [("a", None), ("b", "tests added in the same commit")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_code_after_code_that_takes_no_mark_off_keeps_the_rule_of_a_test_commit_before_it():
     o = order()
     run = [commit("1", put_on("tests/test_a.py")), commit("a", code_only()),
@@ -431,7 +428,6 @@ def test_code_after_code_that_takes_no_mark_off_keeps_the_rule_of_a_test_commit_
     assert o.wants_marks(o.judge(run, False)) is False
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_marks_put_on_before_the_run_are_matched_when_given():
     o = order()
     run = [commit("a", code_only()), commit("b", code_only(), take_off("tests/test_a.py"))]
@@ -463,7 +459,6 @@ def test_a_commit_taking_off_more_marks_than_were_put_on_is_listed():
     assert judged(run) == [("a", None), ("b", "no test commit before it")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_mark_over_two_lines_is_matched_by_its_first_line():
     first, second = "@pytest.mark.xfail(strict=True,", '                   reason="waiting")'
     run = [commit("1", change("tests/test_a.py", added=[first, second, "def test_a():"])),
@@ -472,7 +467,6 @@ def test_a_mark_over_two_lines_is_matched_by_its_first_line():
     assert judged(run) == [("a", None), ("b", None)]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_marks_left_before_the_run_are_counted_from_the_history_newest_first():
     o = order()
     earlier = [commit("c", code_only(), take_off("tests/test_a.py")),
@@ -483,7 +477,6 @@ def test_the_marks_left_before_the_run_are_counted_from_the_history_newest_first
     assert o.marks_left([]) == {}
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_history_before_the_run_is_read_with_its_lines_only_when_asked():
     assert order().earlier_args("1a2b3c4^", lines=True) == [
         "log", "--format=%x01%H%x01%P%x01%s", "--raw", "-p", "--no-renames", "--no-color",

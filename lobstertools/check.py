@@ -452,17 +452,21 @@ class Check:
         commits = self.order_log(repo, label, order.window_args(start))
         if commits is None:
             return
-        tests_before = False
-        if order.needs_earlier(commits):
-            base = self.args.since
-            if base is None and commits[0].parents:
-                base = commits[0].hash + "^"
-            if base is not None:
-                earlier = self.order_log(repo, label, order.earlier_args(base))
-                if earlier is None:
-                    return
-                tests_before = order.tests_came_last(earlier)
-        tell, line = order.part(label, order.judge(commits, tests_before), since)
+        tests_before, base = False, self.args.since
+        if base is None and commits and commits[0].parents:
+            base = commits[0].hash + "^"
+        if order.needs_earlier(commits) and base is not None:
+            earlier = self.order_log(repo, label, order.earlier_args(base))
+            if earlier is None:
+                return
+            tests_before = order.tests_came_last(earlier)
+        judged = order.judge(commits, tests_before)
+        if order.wants_marks(judged) and base is not None:     # Request 62, "Settled" 94
+            earlier = self.order_log(repo, label, order.earlier_args(base, lines=True))
+            if earlier is None:
+                return
+            judged = order.judge(commits, tests_before, order.marks_left(earlier))
+        tell, line = order.part(label, judged, since)
         for text in tell:
             self.add(notice(text))
         self.add(fact(line))

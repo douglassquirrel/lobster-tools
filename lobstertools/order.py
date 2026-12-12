@@ -3,12 +3,13 @@ lists code committed before its tests"; "Settled" 93).
 
 The pure part: what `git log` printed, read into commits; what each path is (a test, code, or
 neither); what a code commit did to its tests; and which code commits came after a commit of their
-tests. It runs nothing: check.py asks git, through run_git, with the arguments made here.
+tests, or took off only marks that earlier commits of their tests put on (Request 62; "Settled" 94).
+It runs nothing: check.py asks git, through run_git, with the arguments made here.
 """
 import calendar
 import re
 import time
-from collections import namedtuple
+from collections import Counter, namedtuple
 
 Change = namedtuple("Change", "path mode removed added")     # one file of a commit
 Commit = namedtuple("Commit", "hash parents subject changes")
@@ -42,9 +43,12 @@ def window_args(start):
                                      "--no-color", "--no-ext-diff", "-U0", "--"])
 
 
-def earlier_args(base):
-    """`git log` for the commits before the run, newest first, files only."""
-    return ["log", LOG_FORMAT, "--raw", "--no-renames", "--no-color", "-n", LOOK_BACK, base, "--"]
+def earlier_args(base, lines=False):
+    """`git log` for the commits before the run, newest first: files only, or with their lines
+    when the marks put on before the run are to be counted (Request 62)."""
+    shown = (["-p", "--no-renames", "--no-color", "--no-ext-diff", "-U0"] if lines
+             else ["--no-renames", "--no-color"])
+    return ["log", LOG_FORMAT, "--raw"] + shown + ["-n", LOOK_BACK, base, "--"]
 
 
 def unquote(path):
@@ -153,21 +157,55 @@ def kinds(commit):
     return {path_kind(c.path, c.mode) for c in commit.changes}
 
 
-def judge(commits, tests_before):
+def marks(commit, side):
+    """The marks COMMIT puts on (SIDE "added") or takes off ("removed") in its tests, counted by
+    (path, the mark's first line stripped): open question 129."""
+    return Counter((c.path, line.strip()) for c in commit.changes
+                   if path_kind(c.path, c.mode) == "test"
+                   for line in getattr(c, side) if line.strip().startswith(MARK_BEGINS))
+
+
+def judge(commits, tests_before, left=None):
     """(commit, why or None) for each code commit in COMMITS, oldest first. TESTS_BEFORE: whether
-    a test commit came after the last code commit before the run. Merges are passed over."""
-    found, tests = [], tests_before
+    a test commit came after the last code commit before the run; LEFT: the marks put on by test
+    commits before the run and not yet taken off (marks_left). A code commit that takes off only
+    marks a test commit put on is in order, however much code came between. Merges are passed
+    over."""
+    found, tests, left = [], tests_before, Counter(left or {})
     for commit in commits:
         if len(commit.parents) > 1:
             continue
-        here = kinds(commit)
+        here, off = kinds(commit), marks(commit, "removed")
         if "code" in here:
-            found.append((commit, change_to_tests(commit.changes)
-                          or (None if tests else NO_TESTS)))
+            why = change_to_tests(commit.changes)
+            if why is None and not tests and not (off and not off - left):
+                why = NO_TESTS
+            found.append((commit, why))
             tests = False
         elif "test" in here:
+            left += marks(commit, "added")
             tests = True
+        left -= off
     return found
+
+
+def marks_left(earlier):
+    """The marks put on by test commits in EARLIER (the history before the run, newest first) and
+    not taken off since."""
+    left = Counter()
+    for commit in reversed(earlier):
+        if len(commit.parents) > 1:
+            continue
+        if kinds(commit) & {"code", "test"} == {"test"}:
+            left += marks(commit, "added")
+        left -= marks(commit, "removed")
+    return left
+
+
+def wants_marks(judged):
+    """Whether a code commit listed for want of a test commit before it took marks off, so that
+    the marks put on before the run are worth reading (open question 130)."""
+    return any(why == NO_TESTS and marks(commit, "removed") for commit, why in judged)
 
 
 def first_that_counts(commits):

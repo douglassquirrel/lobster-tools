@@ -365,7 +365,6 @@ def code(name):
     return ("garden/%s.py" % name, "100644", [], ["def %s():" % name, "    return True"])
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_three_test_commits_then_four_code_commits_taking_their_marks_off_are_all_in_order(env):
     env.handover("DIARY.md is 10 lines.\n")
     history(env, entry("1", "Tests: kiln and glaze (waiting for the code)",
@@ -385,7 +384,6 @@ def test_three_test_commits_then_four_code_commits_taking_their_marks_off_are_al
     assert len(order_calls(env)) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_marks_put_on_before_the_handover_and_taken_off_after_it_are_in_order(env):
     env.handover("DIARY.md is 10 lines.\n")
     history(env, entry("a", "The kiln", [code("kiln"), off("kiln")], parents=["1"])
@@ -405,7 +403,6 @@ def test_marks_put_on_before_the_handover_and_taken_off_after_it_are_in_order(en
                             "--no-ext-diff", "-U0", "-n", "200", "a" * 40 + "^", "--"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_since_looks_for_marks_before_the_commit_given(env):
     history(env, entry("a", "The kiln", [code("kiln")], parents=["1"])
             + entry("b", "The wheel", [code("wheel"), off("wheel")], parents=["a"]))
@@ -446,7 +443,6 @@ def test_code_after_code_that_takes_no_mark_off_does_not_read_the_lines_before_t
     assert len(order_calls(env)) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_look_back_for_marks_that_fails_is_told(env):
     env.handover("DIARY.md is 10 lines.\n")
     history(env, entry("a", "The kiln", [code("kiln"), off("kiln")], parents=["1"]))
