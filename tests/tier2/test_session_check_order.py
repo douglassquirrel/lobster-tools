@@ -347,3 +347,113 @@ def test_a_project_folder_that_is_not_a_repository_with_no_checkout_is_not_looke
     assert code == 3
     assert order_calls(env) == []
     assert not any("code commit" in line or "order of tests" in line for line in out.splitlines())
+
+
+# Request 62 ("Settled" 94): a code commit that only takes off marks put on by earlier tests-only
+# commits is in order, however many code commits lie between.
+
+def waiting_tests(name):
+    return ("tests/tier1/test_%s.py" % name, "100644", [],
+            [MARK, "def test_%s():" % name, "    assert %s()" % name])
+
+
+def off(name):
+    return ("tests/tier1/test_%s.py" % name, "100644", [MARK], [])
+
+
+def code(name):
+    return ("garden/%s.py" % name, "100644", [], ["def %s():" % name, "    return True"])
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_three_test_commits_then_four_code_commits_taking_their_marks_off_are_all_in_order(env):
+    env.handover("DIARY.md is 10 lines.\n")
+    history(env, entry("1", "Tests: kiln and glaze (waiting for the code)",
+                       [waiting_tests("kiln"), waiting_tests("glaze")])
+            + entry("2", "Tests: the wheel (waiting for the code)", [waiting_tests("wheel")],
+                    parents=["1"])
+            + entry("3", "Tests: the clay (waiting for the code)", [waiting_tests("clay")],
+                    parents=["2"])
+            + entry("a", "The kiln", [code("kiln"), off("kiln")], parents=["3"])
+            + entry("b", "The glaze", [code("glaze"), off("glaze")], parents=["a"])
+            + entry("c", "The wheel", [code("wheel"), off("wheel")], parents=["b"])
+            + entry("d", "The clay", [code("clay"), off("clay")], parents=["c"]))
+    code_, out, _ = env.run("end")
+    assert code_ == 0 and tell(out) == []
+    assert ("git, garden-tools-code/garden-tools: 4 code commits in order " + SINCE_HANDOVER) \
+        in facts(out)
+    assert len(order_calls(env)) == 1
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_marks_put_on_before_the_handover_and_taken_off_after_it_are_in_order(env):
+    env.handover("DIARY.md is 10 lines.\n")
+    history(env, entry("a", "The kiln", [code("kiln"), off("kiln")], parents=["1"])
+            + entry("b", "The wheel", [code("wheel"), off("wheel")], parents=["a"]))
+    put_on = entry("1", "Tests: kiln and wheel", [waiting_tests("kiln"), waiting_tests("wheel")],
+                   parents=["0"], patch=False)
+    history(env, put_on, key="earlier")
+    history(env, entry("1", "Tests: kiln and wheel", [waiting_tests("kiln"), waiting_tests("wheel")],
+                       parents=["0"]), key="earlier_lines")
+    code_, out, _ = env.run("end")
+    assert code_ == 0 and tell(out) == []
+    assert ("git, garden-tools-code/garden-tools: 2 code commits in order " + SINCE_HANDOVER) \
+        in facts(out)
+    calls = order_calls(env)
+    assert len(calls) == 3
+    assert calls[2][2:] == ["log", FORMAT, "--raw", "-p", "--no-renames", "--no-color",
+                            "--no-ext-diff", "-U0", "-n", "200", "a" * 40 + "^", "--"]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_since_looks_for_marks_before_the_commit_given(env):
+    history(env, entry("a", "The kiln", [code("kiln")], parents=["1"])
+            + entry("b", "The wheel", [code("wheel"), off("wheel")], parents=["a"]))
+    history(env, entry("1", "Tests: the wheel", [waiting_tests("wheel")], patch=False), key="earlier")
+    history(env, entry("1", "Tests: the wheel", [waiting_tests("wheel")]), key="earlier_lines")
+    code_, out, _ = env.run("end", "--since", "v1.0")
+    assert code_ == 0 and tell(out) == []
+    assert order_calls(env)[2][-2:] == ["v1.0", "--"]
+    assert "git, garden-tools-code/garden-tools: 2 code commits in order since v1.0" in facts(out)
+
+
+# Guard: passed before the code (today's rule gives the same answer), so not marked as waiting.
+def test_a_mark_that_came_in_with_code_is_still_listed(env):
+    env.handover("DIARY.md is 10 lines.\n")
+    history(env, entry("a", "Tests: the wheel", [waiting_tests("wheel")], parents=["0"])
+            + entry("b", "The kiln, with its test", [code("kiln"), waiting_tests("kiln")],
+                    parents=["a"])
+            + entry("c", "The kiln's mark off", [code("kiln"), off("kiln")], parents=["b"]))
+    history(env, "", key="earlier_lines")
+    _, out, _ = env.run("end")
+    assert tell(out) == [
+        ("git, garden-tools-code/garden-tools: code committed before its tests (tests added in "
+         "the same commit): bbbbbbb The kiln, with its test"),
+        ("git, garden-tools-code/garden-tools: code committed before its tests (no test commit "
+         "before it): ccccccc The kiln's mark off")]
+
+
+# Guard: passed before the code, so not marked as waiting.
+def test_code_after_code_that_takes_no_mark_off_does_not_read_the_lines_before_the_run(env):
+    env.handover("DIARY.md is 10 lines.\n")
+    history(env, entry("a", "Tests: the kiln", [waiting_tests("kiln")], parents=["0"])
+            + entry("b", "The kiln", [code("kiln"), off("kiln")], parents=["a"])
+            + entry("c", "The kiln again", [code("kiln")], parents=["b"]))
+    _, out, _ = env.run("end")
+    assert tell(out) == [("git, garden-tools-code/garden-tools: code committed before its tests "
+                          "(no test commit before it): ccccccc The kiln again")]
+    assert not any("-p" in c and "-n" in c for c in order_calls(env))
+    assert len(order_calls(env)) == 1
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_look_back_for_marks_that_fails_is_told(env):
+    env.handover("DIARY.md is 10 lines.\n")
+    history(env, entry("a", "The kiln", [code("kiln"), off("kiln")], parents=["1"]))
+    history(env, entry("1", "README", [("README.md", "100644", [], [])], patch=False),
+            key="earlier")
+    env.spec["repos"][str(env.project / "garden-tools")]["earlier_lines_fails"] = True
+    code_, out, _ = env.run("end")
+    assert code_ == 0
+    assert tell(out) == [("git, garden-tools-code/garden-tools: the order of tests and code cannot "
+                          "be told: git log failed: fatal: bad revision 'nothere..HEAD'")]

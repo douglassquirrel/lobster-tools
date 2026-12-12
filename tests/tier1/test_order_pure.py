@@ -374,3 +374,117 @@ def test_a_hunk_header_not_understood_is_passed_over():
             "@@ something else @@\n"
             "-one\n") % (B, A)
     assert order().parse_log(text.encode("utf-8"))[0].changes[0].removed == []
+
+
+# Request 62 ("Settled" 94): a code commit that only takes off marks put on by earlier tests-only
+# commits is in order, however many code commits lie between. A mark is matched by its file and
+# the text of its first line, counted (open question 129).
+
+WAIT = '@pytest.mark.xfail(strict=True, reason="waiting for the code")'
+
+
+def put_on(path, n=1):
+    lines = []
+    for i in range(n):
+        lines += [WAIT, "def test_%d():" % i]
+    return change(path, added=lines)
+
+
+def take_off(path, n=1):
+    return change(path, removed=[WAIT] * n)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_three_test_commits_then_four_code_commits_each_taking_marks_off_are_all_in_order():
+    run = [commit("1", put_on("tests/test_a.py", 2)), commit("2", put_on("tests/test_b.py")),
+           commit("3", put_on("tests/test_c.py")),
+           commit("a", code_only(), take_off("tests/test_a.py")),
+           commit("b", code_only(), take_off("tests/test_a.py")),
+           commit("c", code_only(), take_off("tests/test_b.py")),
+           commit("d", code_only(), take_off("tests/test_c.py"))]
+    assert judged(run) == [("a", None), ("b", None), ("c", None), ("d", None)]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_mark_that_came_in_with_code_is_not_matched():
+    run = [commit("a", code_only(), put_on("tests/test_a.py")),
+           commit("b", code_only(), take_off("tests/test_a.py"))]
+    assert judged(run, tests_before=True) == [("a", "tests added in the same commit"),
+                                              ("b", "no test commit before it")]
+    assert order().wants_marks(order().judge(run, True)) is True
+
+
+# Guard: passed before the code (today's rule gives the same answer), so not marked as waiting.
+def test_taking_a_matched_mark_off_while_adding_a_test_is_still_tests_added():
+    run = [commit("1", put_on("tests/test_a.py")), commit("a", code_only()),
+           commit("b", code_only(), take_off("tests/test_a.py"),
+                  change("tests/test_b.py", added=["def test_b():"]))]
+    assert judged(run) == [("a", None), ("b", "tests added in the same commit")]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_code_after_code_that_takes_no_mark_off_keeps_the_rule_of_a_test_commit_before_it():
+    o = order()
+    run = [commit("1", put_on("tests/test_a.py")), commit("a", code_only()),
+           commit("b", code_only())]
+    assert judged(run) == [("a", None), ("b", "no test commit before it")]
+    assert o.wants_marks(o.judge(run, False)) is False
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_marks_put_on_before_the_run_are_matched_when_given():
+    o = order()
+    run = [commit("a", code_only()), commit("b", code_only(), take_off("tests/test_a.py"))]
+    left = {("tests/test_a.py", WAIT): 1}
+    assert [(c.hash[0], why) for c, why in o.judge(run, True, left)] == [("a", None), ("b", None)]
+    assert [(c.hash[0], why) for c, why in o.judge(run, True)] == [
+        ("a", None), ("b", "no test commit before it")]
+
+
+# Guard: passed before the code, so not marked as waiting.
+def test_a_mark_already_taken_off_by_a_test_commit_is_not_matched_again():
+    run = [commit("1", put_on("tests/test_a.py")), commit("2", take_off("tests/test_a.py")),
+           commit("a", code_only()), commit("b", code_only(), take_off("tests/test_a.py"))]
+    assert judged(run) == [("a", None), ("b", "no test commit before it")]
+
+
+# Guard: passed before the code, so not marked as waiting.
+def test_a_mark_put_on_in_one_file_does_not_match_one_taken_off_in_another():
+    run = [commit("1", put_on("tests/test_a.py")), commit("a", code_only()),
+           commit("b", code_only(), take_off("tests/test_b.py"))]
+    assert judged(run) == [("a", None), ("b", "no test commit before it")]
+
+
+# Guard: passed before the code, so not marked as waiting.
+def test_a_commit_taking_off_more_marks_than_were_put_on_is_listed():
+    """Open question 131: every mark it takes off must be matched."""
+    run = [commit("1", put_on("tests/test_a.py")), commit("a", code_only()),
+           commit("b", code_only(), take_off("tests/test_a.py", 2))]
+    assert judged(run) == [("a", None), ("b", "no test commit before it")]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_mark_over_two_lines_is_matched_by_its_first_line():
+    first, second = "@pytest.mark.xfail(strict=True,", '                   reason="waiting")'
+    run = [commit("1", change("tests/test_a.py", added=[first, second, "def test_a():"])),
+           commit("a", code_only()),
+           commit("b", code_only(), change("tests/test_a.py", removed=[first, second]))]
+    assert judged(run) == [("a", None), ("b", None)]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_marks_left_before_the_run_are_counted_from_the_history_newest_first():
+    o = order()
+    earlier = [commit("c", code_only(), take_off("tests/test_a.py")),
+               commit("b", code_only(), put_on("tests/test_b.py")),
+               commit("a", put_on("tests/test_a.py", 2)),
+               commit("m", put_on("tests/test_m.py"), parents=["1", "2"])]
+    assert o.marks_left(earlier) == {("tests/test_a.py", WAIT): 1}
+    assert o.marks_left([]) == {}
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_history_before_the_run_is_read_with_its_lines_only_when_asked():
+    assert order().earlier_args("1a2b3c4^", lines=True) == [
+        "log", "--format=%x01%H%x01%P%x01%s", "--raw", "-p", "--no-renames", "--no-color",
+        "--no-ext-diff", "-U0", "-n", "200", "1a2b3c4^", "--"]

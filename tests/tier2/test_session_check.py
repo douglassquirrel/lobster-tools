@@ -36,6 +36,8 @@ elif verb == "remote":
     sys.stdout.write(mine.get("remote", ""))
 elif verb == "log" and any(a.startswith("--format=%%x01") for a in rest):
     key = "earlier" if "-n" in rest else "history"      # the order of tests and code (Request 60)
+    if key == "earlier" and "-p" in rest:
+        key = "earlier_lines"                           # read with its lines (Request 62)
     if mine.get(key + "_fails"):
         sys.stderr.write("fatal: bad revision 'nothere..HEAD'\n")
         sys.exit(128)
