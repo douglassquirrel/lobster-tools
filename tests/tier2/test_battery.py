@@ -112,23 +112,27 @@ def test_status_runs_pmset_once_with_g_batt_and_nothing_else(mac):
     assert (mac.stub / "stdin-1").read_bytes() == b""
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_status_json_gives_the_same_facts_as_fields_on_one_line(mac):
+    """Changed for Request 70: the facts gain "warning", null when macOS gives none."""
     mac.says(on_battery(73, "4:41 remaining"))
     code, out, err = mac.run("status", "--json")
     assert (code, err) == (0, "") and out.count("\n") == 1
     assert json.loads(out) == {"battery": True, "percent": 73, "power": "battery",
-                               "charging": False, "minutes_left": 281}
+                               "charging": False, "minutes_left": 281, "warning": None}
     mac.says(on_battery(64, "(no estimate)"))
     assert json.loads(mac.run("status", "--json")[1])["minutes_left"] is None
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_status_on_a_mac_with_no_battery_says_so_and_exits_0(mac):
+    """Changed for Request 70: the facts gain "warning"."""
     mac.says(HEAD_MAINS)
     assert mac.run("status") == (0, "No battery: this Mac runs on mains power only.\n", "")
     code, out, err = mac.run("status", "--json")
     assert (code, err) == (0, "")
     assert json.loads(out) == {"battery": False, "percent": None, "power": "mains",
-                               "charging": False, "minutes_left": None}
+                               "charging": False, "minutes_left": None, "warning": None}
 
 
 NOT_UNDERSTOOD = ("battery: could not understand what `pmset -g batt` printed, so no figure is "
@@ -391,3 +395,69 @@ def test_runs_as_a_program_on_a_mac(mac):
 def test_the_program_refuses_on_a_machine_that_is_not_a_mac(mac):
     code, out, err = program(mac, "status")
     assert (code, out) == (4, "") and "for a session on the Mac" in err
+
+
+# Request 70 ("Settled" 96): macOS's Battery Warning line, and lines battery does not know after the
+# battery's own line.
+
+WARNING = "\tBattery Warning: Early\n"
+PASSED_OVER = "battery: pmset printed a line battery does not know, passed over: %s\n"
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_status_with_the_warning_says_it_and_exits_0(mac):
+    mac.says(on_battery(9, "0:45 remaining") + WARNING)
+    assert mac.run("status") == (0, ("Battery 9%, on battery, not charging, about 45 min left "
+                                     "(macOS's estimate); macOS's battery warning: Early.\n"), "")
+    code, out, err = mac.run("status", "--json")
+    assert (code, err) == (0, "")
+    assert json.loads(out) == {"battery": True, "percent": 9, "power": "battery",
+                               "charging": False, "minutes_left": 45, "warning": "Early"}
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_status_with_a_final_warning(mac):
+    mac.says(on_battery(3, "0:08 remaining") + "\tBattery Warning: Final\n")
+    code, out, err = mac.run("status")
+    assert (code, err) == (0, "") and out.endswith("; macOS's battery warning: Final.\n")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_status_with_a_line_it_does_not_know_reads_the_figure_and_names_the_line_once(mac):
+    mac.says(on_battery(73, "4:41 remaining") + "\tSomething new (id=4242424)\n")
+    code, out, err = mac.run("status")
+    assert code == 0
+    assert out == ("Battery 73%, on battery, not charging, about 4 h 41 min left (macOS's "
+                   "estimate).\n")
+    assert err == PASSED_OVER % "Something new (id=…)"
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_wait_returns_at_9_with_the_warning_after_11(mac):
+    mac.says(on_battery(11, "1:00 remaining"), look=1)
+    mac.says(on_battery(9, "0:45 remaining") + WARNING)
+    code, out, err = mac.run("wait", "--below", "10")
+    assert (code, err) == (0, "")
+    assert out == ("Battery 9%, on battery, not charging, about 45 min left (macOS's estimate); "
+                   "macOS's battery warning: Early.\n")
+    assert mac.looks() == 2
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_warning_alone_does_not_make_wait_return(mac):
+    mac.says(on_battery(11, "1:00 remaining") + WARNING)
+    code, out, err = mac.run("wait", "--below", "10", "--timeout", "90")
+    assert (code, out) == (5, "") and err.startswith("battery: nothing to report")
+    assert mac.looks() == 3
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_wait_names_a_line_it_does_not_know_once_however_many_looks_see_it(mac):
+    odd = "\tSomething new\n"
+    mac.says(on_battery(50) + odd, look=1)
+    mac.says(on_battery(40) + odd, look=2)
+    mac.says(on_battery(9) + "\tSomething else\n" + odd)
+    code, out, err = mac.run("wait", "--below", "10")
+    assert code == 0 and out.startswith("Battery 9%, on battery")
+    assert err == PASSED_OVER % "Something new" + PASSED_OVER % "Something else"
+    assert mac.looks() == 3

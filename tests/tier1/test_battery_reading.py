@@ -72,16 +72,20 @@ def test_a_final_newline_or_none_and_windows_line_ends_read_the_same():
     assert battery.read(ON_BATTERY.replace("\n", "\r\n")) == battery.read(ON_BATTERY)
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_facts_for_json_say_what_the_line_says():
+    """Changed for Request 70: the facts gain "warning", null when macOS gives none."""
     assert battery.facts(battery.read(ON_BATTERY)) == {
-        "battery": True, "percent": 73, "power": "battery", "charging": False, "minutes_left": 281}
+        "battery": True, "percent": 73, "power": "battery", "charging": False, "minutes_left": 281,
+        "warning": None}
     assert battery.facts(battery.read(CHARGING)) == {
-        "battery": True, "percent": 80, "power": "mains", "charging": True, "minutes_left": None}
+        "battery": True, "percent": 80, "power": "mains", "charging": True, "minutes_left": None,
+        "warning": None}
     assert battery.facts(battery.read(NO_BATTERY)) == {
         "battery": False, "percent": None, "power": "mains", "charging": False,
-        "minutes_left": None}
+        "minutes_left": None, "warning": None}
     assert list(battery.facts(battery.read(ON_BATTERY))) == [
-        "battery", "percent", "power", "charging", "minutes_left"]
+        "battery", "percent", "power", "charging", "minutes_left", "warning"]
     json.dumps(battery.facts(battery.read(ON_BATTERY)))
 
 
@@ -121,3 +125,81 @@ def test_the_battery_id_is_masked_wherever_the_output_is_shown():
     assert "4242424" not in battery.masked(NOT_UNDERSTOOD["two battery lines"])
     assert "5353535" not in battery.masked(NOT_UNDERSTOOD["two battery lines"])
     assert battery.masked("no id here\n") == "no id here\n"
+
+
+# Request 70 ("Settled" 96): macOS's Battery Warning line, and lines battery does not know after the
+# battery's own line.
+
+WARNED = ("Now drawing from 'Battery Power'\n"
+          " -InternalBattery-0 (id=4242424)\t9%; discharging; 0:45 remaining present: true\n"
+          "\tBattery Warning: Early\n")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_battery_warning_is_read_and_ends_the_line():
+    reading = battery.read(WARNED)
+    assert reading == battery.Reading(True, 9, "battery", False, 45, "Early")
+    assert battery.line(reading) == ("Battery 9%, on battery, not charging, about 45 min left "
+                                     "(macOS's estimate); macOS's battery warning: Early.")
+    assert battery.passed_over(WARNED) == []
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_final_warning_and_its_spaces_trimmed():
+    reading = battery.read(WARNED.replace("Warning: Early", "Warning:   Final  "))
+    assert reading.warning == "Final"
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_warning_follows_no_estimate_and_mains_power_too():
+    no_estimate = WARNED.replace("0:45 remaining", "(no estimate)")
+    assert battery.line(battery.read(no_estimate)) == (
+        "Battery 9%, on battery, not charging, no estimate of the time left yet; macOS's battery "
+        "warning: Early.")
+    mains = WARNED.replace("Battery Power", "AC Power").replace("discharging", "charging")
+    assert battery.line(battery.read(mains)) == ("Battery 9%, on mains power, charging; macOS's "
+                                                 "battery warning: Early.")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_facts_for_json_give_the_warning_or_null():
+    assert battery.facts(battery.read(WARNED)) == {
+        "battery": True, "percent": 9, "power": "battery", "charging": False, "minutes_left": 45,
+        "warning": "Early"}
+    assert battery.facts(battery.read(ON_BATTERY))["warning"] is None
+    assert battery.facts(battery.read(NO_BATTERY))["warning"] is None
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_line_it_does_not_know_after_the_battery_line_is_passed_over_and_given_back_masked():
+    text = ON_BATTERY + "\tCharge held at 80% (id=777)  \n" + "\tBattery Warning: Early\n"
+    reading = battery.read(text)
+    assert reading == battery.Reading(True, 73, "battery", False, 281, "Early")
+    assert battery.passed_over(text) == ["Charge held at 80% (id=…)"]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_warning_line_with_no_word_is_a_line_it_does_not_know():
+    text = ON_BATTERY + "\tBattery Warning:\n"
+    assert battery.read(text).warning is None
+    assert battery.passed_over(text) == ["Battery Warning:"]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_nothing_is_passed_over_in_output_it_reads_as_before():
+    assert battery.passed_over(ON_BATTERY) == []
+    assert battery.passed_over(NO_BATTERY) == []
+    assert battery.passed_over("") == []
+
+
+# Guards: refused before the change and still refused after it (open question 135), so not marked.
+
+@pytest.mark.parametrize("text", [
+    ("Now drawing from 'Battery Power'\n\tBattery Warning: Early\n"
+     " -InternalBattery-0 (id=4242424)\t9%; discharging; 0:45 remaining present: true\n"),
+    "Now drawing from 'Battery Power'\n\tBattery Warning: Early\n",
+    "Now drawing from 'AC Power'\nSomething new from macOS\n\tBattery Warning: Early\n",
+])
+def test_an_unknown_line_before_the_battery_line_or_no_battery_line_is_still_refused(text):
+    with pytest.raises(battery.NotUnderstood):
+        battery.read(text)
