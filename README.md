@@ -1900,8 +1900,16 @@ own rules.
   battery or on mains power, whether it is charging, and, on battery, macOS's own estimate of the
   time left when it gives one (an estimate only: it moves about). `--json` gives the same facts as
   fields: `battery` (true or false), `percent`, `power` (`battery` or `mains`), `charging`,
-  `minutes_left` (a number or null). On mains power no time is given. On a Mac with no battery it
+  `minutes_left` (a number or null), `warning` (macOS's battery warning, such as `"Early"` or
+  `"Final"`, or null). On mains power no time is given. On a Mac with no battery it
   says so, exit 0, with `"battery": false`.
+- **macOS's battery warning** (12 December 2026). When the charge is low, `pmset -g batt` adds a line
+  `Battery Warning: Early` (and, it seems, `Final` later). The line then ends with it, in place of its
+  last full stop: `…, about 45 min left (macOS's estimate); macOS's battery warning: Early.` Any
+  other line `pmset` prints after the battery's own line is passed over: the figure is still given,
+  and the line is named once on standard error (`battery: pmset printed a line battery does not
+  know, passed over: …`, the id masked), once in all for a `wait` that sees it at every look. The
+  warning alone does not make `wait` return.
 - **`battery wait --below N`** returns, exit 0, with the same line, as soon as the Mac is on its
   battery and the charge is under N per cent (under, not at: at 30 with `--below 30` it waits); at
   once if that is so when it starts. On mains power it goes on waiting, whatever the charge. N is a
@@ -1913,7 +1921,8 @@ own rules.
   which it reads every 5 seconds at most.
 - **It does not guess.** If the battery cannot be read (a machine that is not a Mac, such as a
   desktop app session's Linux virtual machine; no `pmset`; `pmset` failing), or `pmset` prints
-  something it does not understand, it exits 4 and says what it read, with no figure. A `wait`
+  something it does not understand (an unknown first line, a battery line it cannot read, a second
+  battery, a line it does not know before the battery's own), it exits 4 and says what it read, with no figure. A `wait`
   stops at the first look that cannot be read rather than waiting on blind, and refuses a Mac with
   no battery, since it could never return. The battery's own id number, which `pmset` prints, is
   never shown.
@@ -1941,6 +1950,22 @@ $ battery wait --below 100
 usage: battery wait [-h] --below N [--timeout SECONDS] [--every SECONDS]
 battery wait: error: --below must be a whole number from 1 to 99, not '100'
 [exit 2]
+```
+
+(These two samples are from before 12 December 2026: `--json` now also gives `"warning": null`.)
+
+On its battery at 7%, with macOS's warning showing, on a real Mac (12 December 2026, 12:52Z):
+
+```
+$ battery status
+Battery 7%, on battery, not charging, about 25 min left (macOS's estimate); macOS's battery warning: Early.
+[exit 0]
+$ battery status --json
+{"battery": true, "percent": 7, "power": "battery", "charging": false, "minutes_left": 25, "warning": "Early"}
+[exit 0]
+$ battery wait --below 10 --timeout 0
+Battery 7%, on battery, not charging, about 25 min left (macOS's estimate); macOS's battery warning: Early.
+[exit 0]
 ```
 
 On mains power, charging, on a real Mac (10 December 2026):
@@ -2010,7 +2035,7 @@ was changed after it was sent, so ask the sender.
 ```bash
 cd lobster-tools
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/pytest                # 1561 tests (one skipped on a Mac), 99% coverage, 47 to 50 seconds (12 December 2026)
+.venv/bin/pytest                # 1577 tests (one skipped on a Mac), 99% coverage, 47 to 50 seconds (12 December 2026; 85 on its battery in Low Power Mode)
 .venv/bin/ruff check .          # lint
 ```
 
@@ -2347,6 +2372,11 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   task may be committed first and the code then brought in several commits, each taking some marks
   off. Marks put on before the last handover count. A code commit that takes off a mark which came
   in with code, or adds or changes tests, is listed as before. Nothing else changes.
+- 12 December 2026: `battery status` and `battery wait` no longer stop with exit 4 when the charge
+  is low and `pmset -g batt` adds `Battery Warning: Early`: the line now ends `; macOS's battery
+  warning: Early.`, and `--json` has a new field, `warning` (null when there is none). A line
+  `pmset` adds after the battery's own that `battery` does not know is named once on standard error
+  and passed over. A `battery wait` that stopped with exit 4 can be started again.
 
 ## Contributing
 
