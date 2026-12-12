@@ -815,9 +815,14 @@ folder, at the start only).
   `conftest.py`; code if it is any other `.py` file or an executable at the top of the repository;
   anything else (README, PLAN.md, configuration) is neither. A code commit is in order when what it
   does to tests is at most to take pytest marks off (`@pytest.mark.…`, `pytestmark = …`, with the
-  lines that continue one, blank lines and `import pytest`), and a commit that changed tests and no
+  lines that continue one, blank lines and `import pytest`), and either a commit that changed tests and no
   code came after the code commit before it, looking back past the handover when the first code
-  commit of the run needs it. Merges are passed over. It runs only `git log`, and **never changes
+  commit of the run needs it, or (12 December 2026) every mark it takes off was put on by an earlier
+  commit that changed tests and no code and has not been taken off since, however many code commits
+  came between. A mark is matched by its file and the text of its first line, counted; marks put on
+  before the handover count (the 200 commits before the run are read with their lines, only when a
+  code commit would otherwise be listed for want of a test commit before it and takes marks off).
+  Merges are passed over. It runs only `git log`, and **never changes
   the exit code**: a refactoring with no new behaviour, or a fix to a test's own fault, will be
   listed, and the session explains it. With no handover it says it cannot tell, and names
   `--since`.
@@ -934,6 +939,24 @@ for the handover: DIARY.md is 10 lines (lobster-mail handover --diary DIARY.md r
 kiln fires` is not looked at. With `--since 359c857` (the first commit) the same two are listed and
 "2 code commits in order since 359c857"; with a REF that is not there, one line to tell, "the order
 of tests and code cannot be told: git log failed: fatal: bad revision 'nothere..HEAD'", still exit 0.
+
+Real output, 12 December 2026, on another invented project: before the handover, `Tests: kiln and
+glaze (waiting for the code)`; since it, three more "Tests:" commits (the wheel, the clay, the fire
+with its mark over two lines), then `The kiln`, `The glaze`, `The wheel`, `The clay and the fire`,
+each only taking marks off, then `Spin, with its test marked` (code and a marked test in one
+commit), `Spin's mark off` and `Cool the kiln`. Exit 0; the lines of this part only:
+
+```
+$ ~/projects/code/lobster-tools-code/lobster-tools/session-check end --session mac
+-- To tell the person you work for (3):
+git, kiln-tools-code/kiln-tools: code committed before its tests (tests added in the same commit): 2a4640f Spin, with its test marked
+git, kiln-tools-code/kiln-tools: code committed before its tests (no test commit before it): fa38a46 Spin's mark off
+git, kiln-tools-code/kiln-tools: code committed before its tests (no test commit before it): 6a043db Cool the kiln
+git, kiln-tools-code/kiln-tools: 4 code commits in order since the last handover (2026-12-12T08:54:31Z)
+```
+
+`The glaze` is in order because its mark was put on before the handover; `Spin's mark off` is not,
+because its mark came in with code.
 
 **What a project's claws have written for it.** A tools project that has something every project
 using it should know (a new command that replaces an old way, how to see whether a shared machine
@@ -1987,7 +2010,7 @@ was changed after it was sent, so ask the sender.
 ```bash
 cd lobster-tools
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/pytest                # 1543 tests (one skipped on a Mac), 99% coverage, 57 to 77 seconds (10 December 2026)
+.venv/bin/pytest                # 1561 tests (one skipped on a Mac), 99% coverage, 91 to 101 seconds (12 December 2026, a busy Mac)
 .venv/bin/ruff check .          # lint
 ```
 
@@ -2319,6 +2342,11 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   each marked `@pytest.mark.xfail(strict=True, reason="waiting for the code")`, then commit the code
   and take the marks off. These lines never change the exit code. `--since REF` (end only) looks
   from REF instead, for an audit. See "`session-check`". Nothing else changes.
+- 12 December 2026: `session-check end` no longer lists a code commit that only takes off marks put
+  on by earlier test commits, however many code commits came between: all the waiting tests of a
+  task may be committed first and the code then brought in several commits, each taking some marks
+  off. Marks put on before the last handover count. A code commit that takes off a mark which came
+  in with code, or adds or changes tests, is listed as before. Nothing else changes.
 
 ## Contributing
 
