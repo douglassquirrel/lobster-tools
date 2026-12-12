@@ -2010,15 +2010,15 @@ was changed after it was sent, so ask the sender.
 ```bash
 cd lobster-tools
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/pytest                # 1561 tests (one skipped on a Mac), 99% coverage, 91 to 101 seconds (12 December 2026, a busy Mac)
+.venv/bin/pytest                # 1561 tests (one skipped on a Mac), 99% coverage, 47 to 50 seconds (12 December 2026)
 .venv/bin/ruff check .          # lint
 ```
 
 No test touches the network, a real mailbox or the clock: `tests/tier1/` are pure functions
 (message format, ids, the config reader, the watch loop with an injected clock, session-check's
 parsing and report) and `tests/tier2/` run the commands in-process against a scratch root with the
-clock fixed by `LOBSTER_MAIL_NOW` (an ISO 8601 time; for tests only); session-check's tests put a
-stub `git` on `PATH` that answers from a spec and records every call (for the order of tests and
+clock fixed by `LOBSTER_MAIL_NOW` (an ISO 8601 time; for tests only); session-check's tests link the
+stand-in `tests/stubs/gitstub` (Python, never written by a test) onto `PATH` as `git`, where it answers from a spec and records every call (for the order of tests and
 code, `git log` from an invented history); prepare-venv's tests link the
 stand-in `tests/stubs/python3` (a `/bin/sh` script, never written by a test) onto `PATH`, where it
 fakes `-m venv`, the import check and `-m pip install` and records every call; fetch-deb's link

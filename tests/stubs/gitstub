@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+# The stand-in git of the session-check tests (tests/tier2/test_session_check.py, fixture env), linked
+# onto each test's PATH as `git`: a file kept here, never written by a test (the testing rule, "A
+# stand-in program is a file in the repository"; "Settled" 95). It records every call in GIT_STUB_LOG
+# and answers from the spec the test writes to GIT_STUB_SPEC. No real git, no network.
+import json, os, sys, time
+args = sys.argv[1:]
+with open(os.environ["GIT_STUB_LOG"], "a", encoding="utf-8") as log:
+    log.write(json.dumps({"args": args, "locks": os.environ.get("GIT_OPTIONAL_LOCKS")}) + "\n")
+with open(os.environ["GIT_STUB_SPEC"], encoding="utf-8") as handle:
+    spec = json.load(handle)
+if spec.get("hang"):
+    time.sleep(5)
+repo, verb, rest = args[1], args[2], args[3:]
+mine = spec["repos"].get(repo)
+if mine is None:
+    sys.stderr.write("fatal: not a git repository\n")
+    sys.exit(128)
+if verb == "status":
+    sys.stdout.write(mine.get("status", "# branch.oid 1\0# branch.head main\0"))
+elif verb == "remote":
+    sys.stdout.write(mine.get("remote", ""))
+elif verb == "log" and any(a.startswith("--format=%x01") for a in rest):
+    key = "earlier" if "-n" in rest else "history"      # the order of tests and code (Request 60)
+    if key == "earlier" and "-p" in rest:
+        key = "earlier_lines"                           # read with its lines (Request 62)
+    if mine.get(key + "_fails"):
+        sys.stderr.write("fatal: bad revision 'nothere..HEAD'\n")
+        sys.exit(128)
+    sys.stdout.write(mine.get(key, ""))
+elif verb == "log":
+    if mine.get("log") is None:
+        sys.stderr.write("fatal: ambiguous argument\n")
+        sys.exit(128)
+    sys.stdout.write(mine["log"])
+elif verb == "check-ignore":
+    sys.exit(0 if rest[-1] in mine.get("ignored", []) else 1)
+elif verb == "stash" and rest[:1] == ["list"]:
+    if mine.get("stash_hangs"):
+        time.sleep(5)
+    if mine.get("stash_fails"):
+        sys.stderr.write("fatal: stash list went wrong\n")
+        sys.exit(128)
+    sys.stdout.write("".join("\0".join(s) + "\n" for s in mine.get("stashes", [])))
+else:
+    sys.stderr.write("stub git: unexpected verb %s\n" % verb)
+    sys.exit(2)

@@ -16,50 +16,16 @@ from lobstertools import check, mail
 NOW = "2026-10-10T10:00:00+01:00"
 STAMP = "2026-10-10T09:00:00Z"
 
-STUB = r'''#!%s
-import json, os, sys, time
-args = sys.argv[1:]
-with open(os.environ["GIT_STUB_LOG"], "a", encoding="utf-8") as log:
-    log.write(json.dumps({"args": args, "locks": os.environ.get("GIT_OPTIONAL_LOCKS")}) + "\n")
-with open(os.environ["GIT_STUB_SPEC"], encoding="utf-8") as handle:
-    spec = json.load(handle)
-if spec.get("hang"):
-    time.sleep(5)
-repo, verb, rest = args[1], args[2], args[3:]
-mine = spec["repos"].get(repo)
-if mine is None:
-    sys.stderr.write("fatal: not a git repository\n")
-    sys.exit(128)
-if verb == "status":
-    sys.stdout.write(mine.get("status", "# branch.oid 1\0# branch.head main\0"))
-elif verb == "remote":
-    sys.stdout.write(mine.get("remote", ""))
-elif verb == "log" and any(a.startswith("--format=%%x01") for a in rest):
-    key = "earlier" if "-n" in rest else "history"      # the order of tests and code (Request 60)
-    if key == "earlier" and "-p" in rest:
-        key = "earlier_lines"                           # read with its lines (Request 62)
-    if mine.get(key + "_fails"):
-        sys.stderr.write("fatal: bad revision 'nothere..HEAD'\n")
-        sys.exit(128)
-    sys.stdout.write(mine.get(key, ""))
-elif verb == "log":
-    if mine.get("log") is None:
-        sys.stderr.write("fatal: ambiguous argument\n")
-        sys.exit(128)
-    sys.stdout.write(mine["log"])
-elif verb == "check-ignore":
-    sys.exit(0 if rest[-1] in mine.get("ignored", []) else 1)
-elif verb == "stash" and rest[:1] == ["list"]:
-    if mine.get("stash_hangs"):
-        time.sleep(5)
-    if mine.get("stash_fails"):
-        sys.stderr.write("fatal: stash list went wrong\n")
-        sys.exit(128)
-    sys.stdout.write("".join("\0".join(s) + "\n" for s in mine.get("stashes", [])))
-else:
-    sys.stderr.write("stub git: unexpected verb %%s\n" %% verb)
-    sys.exit(2)
-'''
+# The stand-in git, a file in the repository linked onto each test's PATH ("Settled" 95). Its
+# `#!/usr/bin/env python3` finds the Python that runs the tests: its folder is on PATH after the link's.
+STUB = pathlib.Path(__file__).resolve().parents[1] / "stubs" / "gitstub"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def gitstub_is_never_written_over():
+    before = hashlib.sha256(STUB.read_bytes()).hexdigest()
+    yield
+    assert hashlib.sha256(STUB.read_bytes()).hexdigest() == before
 
 
 def branch(upstream="origin/main", ahead=0, paths=()):
@@ -92,9 +58,9 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("LOBSTER_MAIL_NOW", NOW)
     bin_ = tmp_path / "bin"
     bin_.mkdir()
-    (bin_ / "git").write_text(STUB % sys.executable, encoding="utf-8")
-    (bin_ / "git").chmod(0o755)
-    monkeypatch.setenv("PATH", str(bin_) + os.pathsep + os.environ.get("PATH", ""))
+    os.symlink(str(STUB), str(bin_ / "git"))
+    monkeypatch.setenv("PATH", os.pathsep.join([str(bin_), os.path.dirname(sys.executable),
+                                                os.environ.get("PATH", "")]))
     monkeypatch.setenv("GIT_STUB_LOG", str(tmp_path / "git-calls.jsonl"))
     monkeypatch.setenv("GIT_STUB_SPEC", str(tmp_path / "git-spec.json"))
     root = tmp_path / "mail"
