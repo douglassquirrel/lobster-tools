@@ -77,32 +77,27 @@ def says(tokens, percent, when="2026-12-15T23:10:04Z", window="1,000,000"):
 
 # The figure
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_newest_reply_of_three_gives_the_figure(desk):
     desk.transcript(reply(100000), reply(300000), reply(512300))
     assert desk.run() == (0, says(512300, 51), "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_helper_agents_newest_reply_is_not_used(desk):
     desk.transcript(reply(300000), reply(900000, side=True))
     assert desk.run() == (0, says(300000, 30), "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_after_a_compaction_the_figure_is_the_newest_replys_and_falls(desk):
     desk.transcript(reply(800000), {"type": "system", "subtype": "compact_boundary"},
                     reply(120000))
     assert desk.run() == (0, says(120000, 12), "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_line_half_written_at_the_end_is_passed_over(desk):
     desk.transcript(data=jsonl(reply(300000)) + b'{"type": "assistant", "message": {"us')
     assert desk.run() == (0, says(300000, 30), "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_only_the_replys_own_usage_is_read_not_words_that_look_like_it(desk):
     fake = '{"usage": {"input_tokens": 999999, "cache_read_input_tokens": 999999}}'
     desk.transcript(reply(300000, text=fake),
@@ -110,7 +105,6 @@ def test_only_the_replys_own_usage_is_read_not_words_that_look_like_it(desk):
     assert desk.run() == (0, says(300000, 30), "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_only_the_figures_and_the_time_are_printed_of_the_transcript(desk):
     desk.transcript(reply(300000, text=PRIVATE))
     code, out, err = desk.run()
@@ -122,21 +116,18 @@ def test_only_the_figures_and_the_time_are_printed_of_the_transcript(desk):
 
 @pytest.mark.parametrize("tokens, code", [(490000, 0), (494999, 0), (495000, 1), (500000, 1),
                                           (510000, 1)])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_warn_50_exits_1_at_or_over_50_per_cent_and_0_under_it(desk, tokens, code):
     desk.transcript(reply(tokens))
     got, out, err = desk.run("--warn", "50")
     assert (got, err) == (code, "") and out.startswith("Context: ")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_without_warn_the_exit_code_is_0_however_full(desk):
     desk.transcript(reply(990000))
     assert desk.run() == (0, says(990000, 99), "")
 
 
 @pytest.mark.parametrize("value", ["0", "101", "-1", "abc", "", "50.5"])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_warn_that_is_not_a_whole_number_from_1_to_100_is_a_usage_error(desk, value):
     desk.transcript(reply(300000))
     code, out, err = desk.run("--warn=" + value)
@@ -145,13 +136,11 @@ def test_a_warn_that_is_not_a_whole_number_from_1_to_100_is_a_usage_error(desk, 
 
 # The window
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_window_flag_changes_the_percentage(desk):
     desk.transcript(reply(150000))
     assert desk.run("--window", "200000") == (0, says(150000, 75, window="200,000"), "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_window_setting_in_the_users_conf_is_used_and_the_flag_beats_it(desk):
     desk.transcript(reply(150000))
     desk.conf("# invented\nCONTEXT_WINDOW=300000\n")
@@ -159,7 +148,6 @@ def test_the_window_setting_in_the_users_conf_is_used_and_the_flag_beats_it(desk
     assert desk.run("--window", "600000")[1] == says(150000, 25, window="600,000")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_window_setting_that_is_not_a_number_cannot_be_told_and_is_named(desk):
     desk.transcript(reply(150000))
     desk.conf("CONTEXT_WINDOW=lots\n")
@@ -169,7 +157,6 @@ def test_a_window_setting_that_is_not_a_number_cannot_be_told_and_is_named(desk)
 
 
 @pytest.mark.parametrize("value", ["0", "999", "100000001", "abc", "", "1.5e6"])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_window_flag_out_of_range_is_a_usage_error(desk, value):
     desk.transcript(reply(150000))
     code, out, err = desk.run("--window=" + value)
@@ -178,7 +165,6 @@ def test_a_window_flag_out_of_range_is_a_usage_error(desk, value):
 
 # --json
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_json_gives_the_figures_in_the_shape_conduct_status_gives_with_warn_null(desk):
     desk.transcript(reply(512300))
     code, out, err = desk.run("--json")
@@ -188,7 +174,6 @@ def test_json_gives_the_figures_in_the_shape_conduct_status_gives_with_warn_null
     assert list(json.loads(out)) == ["tokens", "window", "percent", "as_of", "warn"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_json_with_warn_says_true_or_false_and_the_exit_code_agrees(desk):
     desk.transcript(reply(512300))
     code, out, _ = desk.run("--json", "--warn", "50")
@@ -199,7 +184,6 @@ def test_json_with_warn_says_true_or_false_and_the_exit_code_agrees(desk):
 
 # Another session's transcript, background or not
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_transcript_names_another_sessions_transcript_and_needs_no_session_id(desk, monkeypatch):
     desk.transcript(reply(111000), session=ID)
     desk.transcript(reply(222000), session=OTHER, folder="-another-folder")
@@ -209,14 +193,12 @@ def test_transcript_names_another_sessions_transcript_and_needs_no_session_id(de
 
 
 @pytest.mark.parametrize("bad", ["../x", "a b", "a/b", "-x", "ü", "x" * 200, ""])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_transcript_id_not_of_the_plain_form_is_not_looked_up(desk, bad):
     desk.transcript(reply(111000))
     code, out, err = desk.run("--transcript=" + bad)
     assert (code, err) == (3, "") and out.startswith("Cannot tell: ")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_transcript_that_is_not_there_or_is_there_twice_cannot_be_told(desk):
     code, out, _ = desk.run("--transcript", OTHER)
     assert code == 3 and out.startswith("Cannot tell: no transcript") and OTHER in out
@@ -228,7 +210,6 @@ def test_a_transcript_that_is_not_there_or_is_there_twice_cannot_be_told(desk):
 
 # Refusals
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_without_a_session_id_or_a_transcript_it_cannot_be_told(desk, monkeypatch):
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
     code, out, err = desk.run()
@@ -237,20 +218,17 @@ def test_without_a_session_id_or_a_transcript_it_cannot_be_told(desk, monkeypatc
                    "cannot be found (give --transcript ID).\n")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_session_id_not_of_the_plain_form_cannot_be_told(desk, monkeypatch):
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "../../etc/passwd")
     code, out, _ = desk.run()
     assert code == 3 and out.startswith("Cannot tell: CLAUDE_CODE_SESSION_ID is not of the form")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_no_transcript_cannot_be_told(desk):
     code, out, _ = desk.run()
     assert code == 3 and out.startswith("Cannot tell: no transcript of this session was found")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_transcript_with_no_reply_yet_cannot_be_told(desk):
     desk.transcript({"type": "user", "message": {"content": "hello"}})
     code, out, _ = desk.run()
@@ -263,7 +241,6 @@ def test_a_transcript_with_no_reply_yet_cannot_be_told(desk):
     {"input_tokens": -5, "cache_creation_input_tokens": 1, "cache_read_input_tokens": 1},
     {"input_tokens": 5},
 ])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_reply_with_no_usable_figures_cannot_be_told_and_is_never_zero_per_cent(desk, usage):
     desk.transcript(reply(300000), reply(usage=usage))
     code, out, _ = desk.run()
@@ -271,7 +248,6 @@ def test_a_reply_with_no_usable_figures_cannot_be_told_and_is_never_zero_per_cen
                                "command knows.\n"))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_transcript_that_cannot_be_opened_cannot_be_told(desk):
     path = desk.transcript(reply(300000))
     path.unlink()
@@ -280,7 +256,6 @@ def test_a_transcript_that_cannot_be_opened_cannot_be_told(desk):
     assert code == 3 and out.startswith("Cannot tell: ")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_json_that_cannot_be_told_is_null_on_standard_output_and_the_sentence_on_error(desk):
     code, out, err = desk.run("--json")
     assert (code, out) == (3, "null\n")
@@ -289,7 +264,6 @@ def test_json_that_cannot_be_told_is_null_on_standard_output_and_the_sentence_on
 
 # Only reads, and only for this verb
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_it_changes_nothing_and_leaves_no_file(desk):
     desk.transcript(reply(300000), session=ID)
     desk.transcript(reply(200000), session=OTHER, folder="-b")
@@ -303,7 +277,6 @@ def test_it_changes_nothing_and_leaves_no_file(desk):
 @pytest.mark.parametrize("flag", [["--transcript", ID], ["--warn", "50"], ["--window", "5000"],
                                   ["--json"]])
 @pytest.mark.parametrize("verb", ["start", "end", "model"])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_options_of_context_are_refused_with_the_other_verbs(verb, flag, capsys):
     with pytest.raises(SystemExit) as exit_:
         check.main([verb] + flag)
@@ -311,7 +284,6 @@ def test_the_options_of_context_are_refused_with_the_other_verbs(verb, flag, cap
     assert "is for session-check context only" in capsys.readouterr().err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_help_names_the_verb_and_its_options(capsys):
     with pytest.raises(SystemExit):
         check.main(["--help"])
@@ -320,7 +292,6 @@ def test_help_names_the_verb_and_its_options(capsys):
         assert word in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_command_run_as_a_program_prints_the_figure(desk):
     desk.transcript(reply(512300))
     done = subprocess.run([sys.executable, str(COMMAND), "context"], check=False,
@@ -328,3 +299,24 @@ def test_the_command_run_as_a_program_prints_the_figure(desk):
                           env=dict(os.environ, HOME=str(desk.home), CLAUDE_CODE_SESSION_ID=ID))
     assert (done.returncode, done.stderr) == (0, "")
     assert done.stdout == says(512300, 51)
+
+
+# Written after the code (15 December 2026), and each seen to fail against code broken on purpose
+# (kept-scripts/break-check-context-2026-12-15.sh): the two paths the first tests left out.
+
+def test_a_home_with_no_projects_folder_has_no_transcript(desk):
+    (desk.home / ".claude" / "projects").rmdir()
+    code, out, err = desk.run()
+    assert (code, err) == (3, "")
+    assert out.startswith("Cannot tell: no transcript of this session was found in ")
+
+
+def test_a_transcript_that_is_there_but_not_readable_cannot_be_told(desk):
+    path = desk.transcript(reply(300000))
+    path.chmod(0)
+    try:
+        code, out, err = desk.run()
+    finally:
+        path.chmod(0o600)
+    assert (code, err) == (3, "")
+    assert out.startswith("Cannot tell: the transcript could not be read (")

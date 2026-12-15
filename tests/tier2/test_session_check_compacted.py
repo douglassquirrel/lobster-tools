@@ -211,7 +211,7 @@ def test_hostile_text_in_the_hook_input_is_never_printed_on_stdout(desk):
 def test_the_help_names_the_verb(desk):
     code, out, _ = desk.run(None, "--help")
     assert code == 0
-    assert "{start,end,model,compacted}" in out
+    assert "{start,end,model,compacted,context}" in out
     flat = " ".join(out.split())
     assert "compacted: the message for a session whose conversation has just been compacted" in flat
     assert "For compacted, always 0" in flat

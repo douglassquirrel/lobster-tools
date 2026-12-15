@@ -7,13 +7,14 @@ a copy of each claw's FOR-USERS.md as it was shown ("Settled" 92). Nothing else,
 At the end, in a tools project, it lists code committed before its tests (order.py; "Settled" 93).
 """
 import argparse
+import json
 import os
 import re
 import subprocess
 import sys
 from collections import namedtuple
 
-from lobstertools import claws, compacted, config, mail, message, model, order
+from lobstertools import claws, compacted, config, context, mail, message, model, order
 
 Finding = namedtuple("Finding", "kind text")     # kind: first, problem, cannot, notice, fact
 
@@ -529,6 +530,21 @@ def last_handover(mail_root, me):
     return None if newest is None else newest[1]
 
 
+def warn_number(text):
+    number = context.whole(text, 1, 100)
+    if number is None:
+        raise argparse.ArgumentTypeError("%r is not a whole number from 1 to 100" % text)
+    return number
+
+
+def window_number(text):
+    number = context.whole(text, context.WINDOW_FROM, context.WINDOW_TO)
+    if number is None:
+        raise argparse.ArgumentTypeError("%r is not a whole number from 1,000 to 100,000,000"
+                                         % text)
+    return number
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="session-check",
@@ -546,7 +562,7 @@ def build_parser():
                     "something to tell the person you work for; 2: a wrong argument; 3: "
                     "something cannot be told. For model, 0: passes; 1: lower; 3: cannot tell. "
                     "For compacted, always 0.")
-    parser.add_argument("when", choices=["start", "end", "model", "compacted"],
+    parser.add_argument("when", choices=["start", "end", "model", "compacted", "context"],
                         help="start: the checks at a session's start; end: the same, with each "
                              "commit not pushed, an uncommitted diary, and its length for the "
                              "handover; model: which model and effort this session is running, "
@@ -554,7 +570,10 @@ def build_parser():
                              "(needs no --session and no mail root, and ignores them); compacted: "
                              "the message for a session whose conversation has just been "
                              "compacted, run as a SessionStart hook with the matcher compact "
-                             "(reads the hook's input; ignores every option)")
+                             "(reads the hook's input; ignores every option); context: how full "
+                             "this session's context window is, from its own transcript, or "
+                             "another session's with --transcript (needs no --session and no mail "
+                             "root, and ignores them)")
     parser.add_argument("--session", choices=["mac", "device"],
                         default=os.environ.get("LOBSTER_MAIL_SESSION") or None,
                         help="where this session runs: mac (Claude Code on the Mac) or device "
@@ -580,6 +599,21 @@ def build_parser():
     parser.add_argument("--dry-run", action="store_true",
                         help="start only: show what is new from the claws but do not record it "
                              "in claws-seen/, so the next start shows it again")
+    parser.add_argument("--transcript", metavar="ID",
+                        help="context only: the id of another session's transcript (a file "
+                             "ID.jsonl under ~/.claude/projects), background or not, in place "
+                             "of this session's own, found by CLAUDE_CODE_SESSION_ID")
+    parser.add_argument("--warn", metavar="PERCENT", type=warn_number,
+                        help="context only: exit 1 when the window is that full or fuller "
+                             "(a whole number from 1 to 100), else 0")
+    parser.add_argument("--window", metavar="TOKENS", type=window_number,
+                        help="context only: the size of the window, a whole number from 1,000 "
+                             "to 100,000,000 (or CONTEXT_WINDOW in ~/.lobster-tools.conf; "
+                             "1,000,000 if neither)")
+    parser.add_argument("--json", action="store_true",
+                        help="context only: one line of JSON: tokens, window, percent, as_of and "
+                             "warn (true or false with --warn, else null); null when it cannot "
+                             "be told")
     parser.add_argument("--since", metavar="REF",
                         help="end only, in a tools project: look at the commits after REF (a "
                              "commit's hash, a branch or a tag) for code committed before its "
@@ -598,11 +632,47 @@ def model_line(args):
     return {"passes": EXIT_OK, "lower": EXIT_TELL, "cannot tell": EXIT_CANNOT}[result]
 
 
+def context_line(args):
+    """session-check context: the figure (a line, or JSON), and the exit code: 1 at or over --warn."""
+    home = os.path.expanduser("~")
+    try:
+        try:
+            conf = {} if args.window is not None else config.read_conf(home)
+            window = context.window_of(args.window, conf)
+        except (ValueError, config.ConfigError, OSError, UnicodeDecodeError) as problem:
+            raise context.CannotTell(str(problem)) from None
+        tokens, as_of = context.read(args.transcript, os.environ, home)
+    except context.CannotTell as reason:
+        sentence = "Cannot tell: %s." % reason
+        if args.json:
+            print("null")
+            print(sentence, file=sys.stderr)
+        else:
+            print(sentence)
+        return EXIT_CANNOT
+    share = context.percent(tokens, window)
+    over = None if args.warn is None else share >= args.warn
+    if args.json:
+        print(json.dumps({"tokens": tokens, "window": window, "percent": share, "as_of": as_of,
+                          "warn": over}))
+    else:
+        print(context.line(tokens, window, share, as_of))
+    return EXIT_TELL if over else EXIT_OK
+
+
 def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.when == "compacted":
         return compacted.run(sys.stdin, sys.stdout, sys.stderr)
+    if args.when != "context":
+        for flag, given in (("--transcript", args.transcript is not None),
+                            ("--warn", args.warn is not None),
+                            ("--window", args.window is not None), ("--json", args.json)):
+            if given:
+                parser.error("%s is for session-check context only" % flag)
+    if args.when == "context":
+        return context_line(args)
     if args.when == "model":
         return model_line(args)
     if args.conf is not None:
