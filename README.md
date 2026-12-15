@@ -765,6 +765,7 @@ session-check start ... [--code-dir DIR] [--claws-in-full] [--dry-run]
 session-check end ... [--since REF]
 session-check model [--project DIR] [--conf FILE]
 session-check compacted
+session-check context [--transcript ID] [--warn PERCENT] [--window TOKENS] [--json]
 session-check --help
 ```
 
@@ -1097,6 +1098,58 @@ Cannot tell: CLAUDE_CODE_SESSION_ID is not set, so this session's transcript can
 The form of a transcript is Claude Code's own and not documented, so it can change with a version:
 then the answer is "cannot tell". The effort is the one written in the transcript. Not checked: a
 Cowork session.
+
+#### `session-check context`: how full a session's context window is
+
+```
+session-check context [--transcript ID] [--warn PERCENT] [--window TOKENS] [--json]
+```
+
+For a Claude Code session that has no tool for reading its own figure in the app (one started with
+`claude --bg`), and for a program that wants any session's figure, such as the conductor's `conduct
+status`. It finds the transcript by `CLAUDE_CODE_SESSION_ID`, or by `--transcript ID` (the id of
+another session's transcript, background or not, the file `ID.jsonl` in whichever folder of
+`~/.claude/projects/` holds it, never the newest one there), takes the newest reply of the main
+conversation (a helper agent's is not one), adds its `input_tokens`, `cache_creation_input_tokens` and
+`cache_read_input_tokens`, and says how much of the window that is: a whole percentage, a half rounded
+up. After the app compacts a session the figure falls, as it should. A line of the transcript that is
+not JSON is passed over (the app may be half-way through writing the last one). The window is
+`--window TOKENS`, else `CONTEXT_WINDOW` in `~/.lobster-tools.conf`, else 1,000,000, a whole number
+from 1,000 to 100,000,000. `--warn PERCENT` (1 to 100) makes the exit code 1 when the figure is at or
+over it. `--json` prints `tokens`, `window`, `percent`, `as_of` and `warn` (true or false with
+`--warn`, else null) on one line, the form `conduct status --json` gives its `context`; when it cannot
+be told it prints `null` and says why on standard error. It writes nothing and prints nothing of the
+transcript but the figures and the time of the reply. `--session`, `--root` and `--as` are not needed
+and are ignored. The reading is the conductor's own (bernstein-tools), taken over on 15 December
+2026, so that the figures agree with `conduct status`.
+
+Real output, 15 December 2026, in a session of this project, the third for a background session's
+transcript (an id from `claude agents --json`), the fourth for an id with no transcript:
+
+```
+$ session-check context
+Context: 385,936 of 1,000,000 tokens (39%), from the reply of 2026-12-15T23:32:17Z      [exit 0]
+$ session-check context --json --warn 50
+{"tokens": 385936, "window": 1000000, "percent": 39, "as_of": "2026-12-15T23:32:17Z", "warn": false}      [exit 0]
+$ session-check context --transcript 7252a35e-d3b8-4fcd-8032-aa533c71c1bc
+Context: 297,588 of 1,000,000 tokens (30%), from the reply of 2026-12-15T23:32:16Z      [exit 0]
+$ session-check context --transcript 00000000-0000-0000-0000-000000000000
+Cannot tell: no transcript named 00000000-0000-0000-0000-000000000000 was found in /Users/claude-test/.claude/projects.      [exit 3]
+```
+
+The first agreed with `conduct status --json` (385,936 tokens, 39%, the same reply) and, to the 137
+tokens of the reply written between the two readings, with the app's own figure (386,073, 39%).
+
+| Code | Meaning |
+|------|---------|
+| 0 | The figure is given (and, with `--warn`, is under it) |
+| 1 | With `--warn`: the window is that full or fuller |
+| 2 | A wrong argument: `--warn` not a whole number from 1 to 100, `--window` not one from 1,000 to 100,000,000, or an option of `context` given to another verb |
+| 3 | Cannot tell, never 0%, with the reason: no session id (and no `--transcript`), or an id of an unknown form; no transcript, or more than one; one that cannot be read or has no reply yet; a newest reply with no usage figures this command knows (all three whole numbers, not all 0); a `CONTEXT_WINDOW` setting that is not a number in range |
+
+The form of a transcript is Claude Code's own and not documented, so it can change with a version:
+then the answer is "cannot tell". A background session's transcript (one, 62 replies, 15 December
+2026) carries the same figures as a desktop session's. Not checked: a Cowork session.
 
 #### `session-check compacted`: tell a session its conversation was just compacted
 
@@ -2035,7 +2088,7 @@ was changed after it was sent, so ask the sender.
 ```bash
 cd lobster-tools
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/pytest                # 1577 tests (one skipped on a Mac), 99% coverage, 47 to 50 seconds (12 December 2026; 85 on its battery in Low Power Mode)
+.venv/bin/pytest                # 1705 tests (one skipped on a Mac), 99% coverage, 46 to 51 seconds (15 December 2026)
 .venv/bin/ruff check .          # lint
 ```
 
@@ -2377,6 +2430,14 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   warning: Early.`, and `--json` has a new field, `warning` (null when there is none). A line
   `pmset` adds after the battery's own that `battery` does not know is named once on standard error
   and passed over. A `battery wait` that stopped with exit 4 can be started again.
+- 15 December 2026: a fifth verb of `session-check`, `context`, says how full a session's context
+  window is, from its transcript: `session-check context [--transcript ID] [--warn PERCENT]
+  [--window TOKENS] [--json]`. It works for a session started with `claude --bg`, which has no tool of
+  the app's to read its own figure, and for any session by the id of its transcript; exit 1 with
+  `--warn` when the window is that full. The window is 1,000,000 tokens unless `--window` or
+  `CONTEXT_WINDOW` in `~/.lobster-tools.conf` says otherwise. Its figures are the conductor's
+  (`conduct status`), whose reading it takes over. `start`, `end`, `model` and `compacted` change
+  nothing. See "`session-check context`".
 
 ## Contributing
 
