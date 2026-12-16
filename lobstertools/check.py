@@ -5,6 +5,8 @@ through run_git, with reading verbs only (PLAN.md "Settled" 43; `stash` only as 
 "Settled" 46). It writes one thing: at the start, claws.py records in the project's own claws-seen/
 a copy of each claw's FOR-USERS.md as it was shown ("Settled" 92). Nothing else, anywhere.
 At the end, in a tools project, it lists code committed before its tests (order.py; "Settled" 93).
+At both, it measures files in git, the history, CLAUDE.md, LOBSTER-RULES.md and the Claude Code memory
+against limits (sizes.py; "Settled" 98, 99).
 """
 import argparse
 import json
@@ -14,7 +16,7 @@ import subprocess
 import sys
 from collections import namedtuple
 
-from lobstertools import claws, compacted, config, context, mail, message, model, order
+from lobstertools import claws, compacted, config, context, mail, message, model, order, sizes
 
 Finding = namedtuple("Finding", "kind text")     # kind: first, problem, cannot, notice, fact
 
@@ -146,14 +148,22 @@ def report(findings):
 
 # Running git: reading verbs only, never a lock, never a prompt ("Settled" 43).
 
-GIT_READING = ("status", "remote", "log", "check-ignore", "stash list")
+GIT_READING = ("status", "remote", "log", "check-ignore", "stash list", "ls-files", "rev-list",
+               "count-objects", "cat-file")
 GIT_TIMEOUT = 60
 STASH_FORMAT = "--format=%gd%x00%ci%x00%gs"     # its name, when it was made, git's words
 STASH_AT_THE_END = ": put it back before the handover, or tell the person it is being left and why"
+BATCH_CHECK = "--batch-check=%(objectname) %(objecttype) %(objectsize)"
+BIG_RULE = '(LOBSTER-RULES.md, "Logs and big files stay out of git")'
 
 
 def reading(args):
-    """Whether ARGS begin with one of the reading verbs (`stash` only as `stash list`)."""
+    """Whether ARGS begin with one of the reading verbs (`stash` only as `stash list`; `cat-file`
+    only with `--batch-all-objects` and `--batch-check`, which give sizes, never contents)."""
+    if list(args[:1]) == ["cat-file"]:
+        rest = list(args[1:])
+        return bool(rest) and all(a == "--batch-all-objects" or a.startswith("--batch-check")
+                                  for a in rest)
     return any(list(args[:len(verb.split())]) == verb.split() for verb in GIT_READING)
 
 
@@ -194,6 +204,9 @@ class Check:
         self.home = os.path.expanduser("~")
         self.findings, self.git_missing, self.root_problem = [], False, None
         self.name = os.path.basename(self.project)
+        self.limits = dict(sizes.DEFAULTS)
+        self.sizes = {"limits": self.limits, "repositories": [], "claude_md": None,
+                      "lobster_rules_md": None, "memory": None}
 
     def add(self, finding):
         self.findings.append(finding)
@@ -262,6 +275,7 @@ class Check:
             self.add(fact("git, %s: nothing uncommitted" % label))
         self.push_facts(repo, label, status)
         self.stash_facts(repo, label)
+        self.git_sizes(repo, label, status)
         if diary and self.args.when == "end" and "DIARY.md" in paths:
             self.add(problem("DIARY.md has changes not committed: commit it before the handover"))
 
@@ -410,6 +424,120 @@ class Check:
         else:
             self.add(fact("DIARY.md: %d lines; the last handover gave %d" % (lines, given)))
         return lines
+
+    # sizes (Requests 86 and 82; "Settled" 98, 99)
+
+    def sized_git(self, repo, label, args):
+        """The output of a reading git call for the sizes, or None, said, when it fails."""
+        try:
+            answer = self.git(repo, args)
+        except GitSilent:
+            self.add(cannot("git, %s: the sizes in git gave no answer in %s seconds"
+                            % (label, GIT_TIMEOUT)))
+            return None
+        if answer is None:
+            return None
+        code, out, error = answer
+        if code != 0:
+            self.add(cannot("git, %s: the sizes in git could not be read: %s" % (label, error)))
+            return None
+        return out
+
+    def git_sizes(self, repo, label, status):
+        """Files in git, or about to be, over GIT_FILE_WARN; blobs in the history over GIT_BLOB_WARN
+        or GitHub's 100 MB; the history's size. One listing of the objects in the common case: the
+        index and the history are listed only when some blob is over the smaller limit."""
+        file_warn, blob_warn = self.limits["GIT_FILE_WARN"], self.limits["GIT_BLOB_WARN"]
+        figures = {"name": label, "history_bytes": 0, "files_over": [], "blobs_over": []}
+        self.sizes["repositories"].append(figures)
+        listing = self.sized_git(repo, label, ["cat-file", "--batch-all-objects", BATCH_CHECK])
+        if listing is None:
+            return
+        blobs, files, big = sizes.parse_objects(listing), {}, []
+        if any(size > min(file_warn, blob_warn) for size in blobs.values()):
+            index = self.sized_git(repo, label, ["ls-files", "-s", "-z"])
+            history = self.sized_git(repo, label, ["rev-list", "--objects", "--all"])
+            if index is None or history is None:
+                return
+            for path, oid in sizes.parse_index(index).items():
+                if blobs.get(oid, 0) > file_warn:
+                    files[path] = blobs[oid]
+            big = sizes.history_blobs(blobs, sizes.parse_paths(history), blob_warn)
+        for path in status["paths"]:
+            size = sizes.file_size(os.path.join(repo, path))
+            if size is not None and size > file_warn:
+                files[path] = max(size, files.get(path, 0))
+        for path in sorted(files):
+            figures["files_over"].append({"path": path, "bytes": files[path]})
+            self.add(problem("git, %s: %s is %s, over %s: keep big files out of git %s"
+                             % (label, path, size_text(files[path]), size_text(file_warn),
+                                BIG_RULE)))
+        for blob in big:
+            commit = self.first_commit(repo, blob.oid)
+            figures["blobs_over"].append({"path": blob.path, "bytes": blob.size,
+                                          "versions": blob.versions, "commit": commit})
+            said = "%s is %s%s (%s in the history)" % (
+                blob.path, size_text(blob.size), " in commit %s" % commit if commit else "",
+                plural(blob.versions, "version"))
+            if blob.size > sizes.GITHUB_REFUSES:
+                self.add(problem("git, %s: GitHub will refuse a push of this history: %s"
+                                 % (label, said)))
+            else:
+                self.add(problem("git, %s: %s, over %s, where GitHub warns"
+                                 % (label, said, size_text(blob_warn))))
+        history = sizes.history_bytes(os.path.join(repo, ".git"))
+        figures["history_bytes"] = history
+        limit = self.limits["GIT_HISTORY_WARN"]
+        if history > limit:
+            self.add(problem("git, %s: the history is %s, over %s: look for big files in it "
+                             "before the next push" % (label, size_text(history),
+                                                       size_text(limit))))
+        self.add(fact("git, %s: history %s (packed and loose)" % (label, size_text(history))))
+
+    def first_commit(self, repo, blob):
+        """The oldest commit that holds BLOB, short, or None when git does not say."""
+        try:
+            answer = self.git(repo, ["log", "--all", "--reverse", "--format=%h",
+                                     "--find-object=" + blob])
+        except GitSilent:
+            return None
+        if answer is None or answer[0] != 0:
+            return None
+        lines = answer[1].decode("utf-8", "replace").split()
+        return lines[0] if lines else None
+
+    def context_sizes(self):
+        """CLAUDE.md with what it names, LOBSTER-RULES.md on its own, the Claude Code memory."""
+        limit = self.limits["CLAUDE_MD_WARN"]
+        size = sizes.claude_md(self.project, self.home)
+        if size is None:
+            self.add(fact("CLAUDE.md: none"))
+        else:
+            self.sizes["claude_md"] = {"bytes": size}
+            if size > limit:
+                self.add(problem("CLAUDE.md is %s bytes with what it names, over %s: move history "
+                                 "out of it before you hand over"
+                                 % (sizes.thousands(size), sizes.thousands(limit))))
+            self.add(fact("CLAUDE.md: %s bytes with what it names" % sizes.thousands(size)))
+        rules = sizes.rules_md(self.project)
+        if rules is not None:
+            self.sizes["lobster_rules_md"] = {"bytes": rules}
+            if rules > limit:
+                self.add(problem("%s is %s bytes, over %s: tell bernstein, whose file it is (it is "
+                                 "never trimmed here)" % (sizes.RULES, sizes.thousands(rules),
+                                                         sizes.thousands(limit))))
+            self.add(fact("%s: %s bytes" % (sizes.RULES, sizes.thousands(rules))))
+        found = sizes.memory(self.home, self.project)
+        if found is None:
+            return
+        self.sizes["memory"] = {"folder": found.folder, "bytes": found.total, "files": found.files}
+        limit, files = self.limits["MEMORY_WARN"], plural(found.files, "file")
+        if found.total > limit:
+            self.add(problem("the Claude Code memory is %s bytes in %s, over %s: merge or trim it "
+                             "before you hand over (%s)" % (sizes.thousands(found.total), files,
+                                                           sizes.thousands(limit), found.folder)))
+        self.add(fact("the Claude Code memory: %s bytes in %s"
+                      % (sizes.thousands(found.total), files)))
 
     # what waits
 
@@ -611,9 +739,11 @@ def build_parser():
                              "to 100,000,000 (or CONTEXT_WINDOW in ~/.lobster-tools.conf; "
                              "1,000,000 if neither)")
     parser.add_argument("--json", action="store_true",
-                        help="context only: one line of JSON: tokens, window, percent, as_of and "
+                        help="context: one line of JSON: tokens, window, percent, as_of and "
                              "warn (true or false with --warn, else null); null when it cannot "
-                             "be told")
+                             "be told. start and end: one line of JSON in place of the report: "
+                             "what to tell, the facts and the sizes, whatever they are (at the "
+                             "start, the claws' notes are neither shown nor recorded)")
     parser.add_argument("--since", metavar="REF",
                         help="end only, in a tools project: look at the commits after REF (a "
                              "commit's hash, a branch or a tag) for code committed before its "
@@ -668,7 +798,8 @@ def main(argv=None):
     if args.when != "context":
         for flag, given in (("--transcript", args.transcript is not None),
                             ("--warn", args.warn is not None),
-                            ("--window", args.window is not None), ("--json", args.json)):
+                            ("--window", args.window is not None),
+                            ("--json", args.json and args.when not in ("start", "end"))):
             if given:
                 parser.error("%s is for session-check context only" % flag)
     if args.when == "context":
@@ -697,6 +828,15 @@ def main(argv=None):
         print("session-check: the project folder %s does not exist" % run.project,
               file=sys.stderr)
         return EXIT_USAGE
+    try:
+        settings = config.read_conf(run.home)
+    except (config.ConfigError, OSError, UnicodeDecodeError):
+        settings = {}           # the limits' defaults; the claws part says what is wrong with it
+    try:
+        run.limits.update(sizes.limits(settings))
+    except sizes.BadLimit as bad:
+        print("session-check: %s" % bad, file=sys.stderr)
+        return EXIT_USAGE
     conf = run.settings()
     me = args.me or conf.get("SELF") or mail.project_name(run.project)
     try:
@@ -712,14 +852,21 @@ def main(argv=None):
     run.to_delete()
     lines = run.diary(me, mail_root)
     run.waiting()
+    run.context_sizes()
     if args.when == "end":
         run.order(conf, me, mail_root, repos)
     if args.when == "end" and lines is not None:
         run.add(fact("for the handover: DIARY.md is %d lines (lobster-mail handover --diary "
                      "DIARY.md records it)" % lines))
+    text, code = report(run.findings)
+    if args.json:
+        cut = text.index("-- Facts:")
+        print(json.dumps({"when": args.when, "project": me, "session": args.session, "exit": code,
+                          "tell": text[1:cut] if text[0].startswith("-- To tell") else [],
+                          "facts": text[cut + 1:], "sizes": run.sizes}, ensure_ascii=False))
+        return code
     print("== session-check %s for %s (%s), %s ==" % (args.when, me, args.session,
                                                        message.format_date(mail.clock())))
-    text, code = report(run.findings)
     if args.when == "start":
         text += claws.part(conf, run.project, args.session, run.home, code_dir=args.code_dir,
                            in_full=args.claws_in_full, keep=not args.dry_run)

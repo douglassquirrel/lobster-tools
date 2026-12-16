@@ -286,7 +286,7 @@ def test_the_part_reads_only_and_writes_nothing(env):
     assert (tree(env.project), tree(env.root)) == before
     assert len(order_calls(env)) == 4           # each run read the run and looked back
     assert {c["args"][2] for c in env.calls()} <= {"status", "remote", "log", "check-ignore",
-                                                   "stash"}
+                                                   "stash", "cat-file"}
 
 
 def test_help_names_since(capsys):

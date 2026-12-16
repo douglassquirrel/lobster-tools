@@ -35,17 +35,16 @@ def verbs(env):
 
 # 1. A tracked or staged file over GIT_FILE_WARN
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
+
 def test_a_staged_file_of_21_mb_is_told_by_name_and_size(env):
     outer(env).update(objects=objects(a1=21 * MB, a2=19 * MB),
-                      ls_files="100644 a1 0\tlogs/big run.log\0100644 a2 0\tdata/ok.bin\0")
+                      ls_files="100644 a1 0\tlogs/big run.log\x00100644 a2 0\tdata/ok.bin\0")
     code, out, err = env.run("start")
     assert tell(out) == ["git, garden-tools-code: logs/big run.log is 21.0 MB, over 20.0 MB: keep big "
                          "files out of git " + BIG_RULE]
     assert (code, err) == (1, "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_changed_in_the_work_tree_is_measured_there_and_19_mb_is_not_told(env):
     (env.project / "notes").mkdir()
     with open(env.project / "notes" / "café $x.log", "wb") as handle:
@@ -61,7 +60,7 @@ def test_a_file_changed_in_the_work_tree_is_measured_there_and_19_mb_is_not_told
 
 # 2. A blob in the history over GIT_BLOB_WARN, or over GitHub's 100 MB
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
+
 def test_a_file_of_120_mb_deleted_later_is_still_a_fault_with_its_commit(env):
     inner(env).update(objects=objects(b1=120 * MB), rev_list="c0\nt0 \nb1 server-log/day.log\n",
                       found={"b1": "abc1234\nfed9876\n"})
@@ -74,7 +73,6 @@ def test_a_file_of_120_mb_deleted_later_is_still_a_fault_with_its_commit(env):
     assert found == [["--all", "--reverse", "--format=%h", "--find-object=b1"]]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_committed_ten_times_growing_past_50_mb_is_said_once(env):
     grown = {"g%d" % i: (i + 1) * 6 * MB for i in range(10)}         # 6 MB up to 60 MB
     inner(env).update(objects=objects(**grown),
@@ -85,7 +83,6 @@ def test_a_file_committed_ten_times_growing_past_50_mb_is_said_once(env):
                          "1234abc (10 versions in the history), over 50.0 MB, where GitHub warns")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_dangling_blob_that_no_push_would_send_is_not_told(env):
     inner(env).update(objects=objects(d1=150 * MB), rev_list="c0\nt0 \n")
     code, out, _ = env.run("start")
@@ -93,7 +90,6 @@ def test_a_dangling_blob_that_no_push_would_send_is_not_told(env):
     assert "rev-list" in verbs(env)          # it was looked for, and not found in the history
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_both_repositories_are_looked_at_and_each_named(env):
     outer(env).update(objects=objects(o1=55 * MB), rev_list="o1 big.bin\n", found={"o1": "aaa1111\n"})
     inner(env).update(objects=objects(i1=56 * MB), rev_list="i1 big.bin\n", found={"i1": "bbb2222\n"})
@@ -106,7 +102,6 @@ def test_both_repositories_are_looked_at_and_each_named(env):
         "history), over 50.0 MB, where GitHub warns")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_when_no_blob_is_over_the_smallest_limit_only_the_one_listing_is_asked_for(env):
     outer(env)["objects"] = objects(s1=19 * MB)
     env.run("start")
@@ -117,7 +112,6 @@ def test_when_no_blob_is_over_the_smallest_limit_only_the_one_listing_is_asked_f
     assert not [c for c in env.calls() if any(a.startswith("--find-object") for a in c["args"])]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_listing_that_fails_cannot_be_told(env):
     inner(env)["objects_fails"] = True
     code, out, _ = env.run("start")
@@ -128,7 +122,7 @@ def test_a_listing_that_fails_cannot_be_told(env):
 
 # 3. The history's size
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
+
 def test_the_history_size_is_always_a_fact_and_told_over_500_mb(env):
     pack = env.project / ".git" / "objects" / "pack"
     pack.mkdir(parents=True)
@@ -143,7 +137,7 @@ def test_the_history_size_is_always_a_fact_and_told_over_500_mb(env):
 
 # The limits
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
+
 def test_the_limits_in_the_config_are_followed(env):
     (env.home / ".lobster-tools.conf").write_text(
         "GIT_FILE_WARN=1,000\nGIT_BLOB_WARN=2000\nGIT_HISTORY_WARN=10\nCLAUDE_MD_WARN=5\n"
@@ -158,7 +152,6 @@ def test_the_limits_in_the_config_are_followed(env):
         "CLAUDE.md is 6 bytes with what it names, over 5: move history out of it before you hand over"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_bad_limit_is_refused_with_a_plain_error_before_anything_is_looked_at(env):
     (env.home / ".lobster-tools.conf").write_text("MEMORY_WARN=a lot\n", encoding="utf-8")
     code, out, err = env.run("end")
@@ -170,7 +163,7 @@ def test_a_bad_limit_is_refused_with_a_plain_error_before_anything_is_looked_at(
 
 # Request 82: CLAUDE.md and the memory
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
+
 @pytest.mark.parametrize("size, told", [(41000, True), (39000, False)])
 def test_claude_md_over_40000_bytes_is_told_and_under_it_is_a_fact(env, size, told):
     (env.project / "CLAUDE.md").write_bytes(b"x" * size)
@@ -181,7 +174,6 @@ def test_claude_md_over_40000_bytes_is_told_and_under_it_is_a_fact(env, size, to
     assert "CLAUDE.md: %s bytes with what it names" % format(size, ",") in facts(out)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_claude_md_counts_what_it_names_and_lobster_rules_is_measured_on_its_own(env):
     (env.project / "CLAUDE.md").write_bytes(b"# x\n@LOBSTER-RULES.md\n@PLAN.md\n")
     (env.project / "LOBSTER-RULES.md").write_bytes(b"r" * 71954)
@@ -203,7 +195,6 @@ def memory_folder(env):
     return env.home / ".claude" / "projects" / sizes.memory_folder_name(str(env.project)) / "memory"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_three_memory_files_over_the_limit_are_told_with_their_sum(env):
     folder = memory_folder(env)
     folder.mkdir(parents=True)
@@ -215,7 +206,6 @@ def test_three_memory_files_over_the_limit_are_told_with_their_sum(env):
     assert "the Claude Code memory: 21,000 bytes in 3 files" in facts(out)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_no_claude_md_and_no_memory_folder_say_nothing_to_tell(env):
     code, out, _ = env.run("start")
     assert (code, tell(out)) == (0, [])
@@ -225,7 +215,7 @@ def test_no_claude_md_and_no_memory_folder_say_nothing_to_tell(env):
 
 # --json
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
+
 def test_json_gives_the_figures_whatever_they_are_and_records_nothing(env):
     (env.project / "CLAUDE.md").write_bytes(b"x" * 10)
     inner(env).update(objects=objects(b1=120 * MB), rev_list="b1 server-log/day.log\n",
@@ -251,7 +241,7 @@ def test_json_gives_the_figures_whatever_they_are_and_records_nothing(env):
 
 # Reading only
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
+
 @pytest.mark.parametrize("args", [["ls-files", "-s", "-z"], ["rev-list", "--objects", "--all"],
                                   ["count-objects", "-v"],
                                   ["cat-file", "--batch-all-objects", "--batch-check=%(objectsize)"]])
@@ -267,10 +257,16 @@ def test_run_git_refuses_cat_file_but_for_sizes_and_any_writing_verb(args):
         check.run_git("/nowhere", args)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_every_git_call_of_a_run_with_a_big_blob_is_a_reading_verb(env):
     inner(env).update(objects=objects(b1=120 * MB), ls_files="100644 b1 0\tx.log\0",
                       rev_list="b1 x.log\n", found={"b1": "abc1234\n"})
     env.run("end")
     assert set(verbs(env)) <= {"status", "remote", "log", "stash", "cat-file", "ls-files", "rev-list"}
     assert {"cat-file", "ls-files", "rev-list"} <= set(verbs(env))
+
+
+def test_a_blob_whose_commit_git_does_not_name_is_said_without_one(env):
+    inner(env).update(objects=objects(b1=120 * MB), rev_list="b1 server-log/day.log\n")
+    _, out, _ = env.run("start")
+    assert tell(out) == [("git, garden-tools-code/garden-tools: GitHub will refuse a push of this "
+                          "history: server-log/day.log is 120.0 MB (1 version in the history)")]

@@ -100,7 +100,7 @@ def test_at_the_first_start_both_claws_files_are_shown_whole(yard):
         "  `count` replaces counting by hand.",
         CLOSING,
     ]
-    assert out.splitlines()[-8] == "dreams/: nothing undecided"
+    assert out.splitlines()[-8] == "CLAUDE.md: none"
 
 
 def test_at_the_next_start_only_the_line_one_claw_added_is_shown(yard):
@@ -159,7 +159,7 @@ def test_claws_that_all_have_no_file_make_no_part_at_all(yard):
     yard.claw("b-tools", "b-tools")
     code, out, _ = yard.start()
     assert code == 0 and part(out) is None
-    assert out.splitlines()[-1] == "dreams/: nothing undecided"
+    assert out.splitlines()[-1] == "CLAUDE.md: none"
 
 
 def test_a_claw_that_cannot_be_found_is_one_line_and_the_check_goes_on(yard):
@@ -475,7 +475,7 @@ def test_only_claws_seen_is_written_and_nothing_under_the_code_folder_or_the_mai
     assert (tree(yard.code), tree(yard.root), tree(yard.home)) == before[1:]
     assert (yard.seen / "a-tools.md").read_text(encoding="utf-8") == A_TEXT
     assert (yard.seen / "b-tools.md").read_text(encoding="utf-8") == B_TEXT
-    assert set(yard.git_verbs) == {"status", "remote", "stash"}
+    assert set(yard.git_verbs) == {"status", "remote", "stash", "cat-file"}
 
 
 def test_a_copy_that_already_matches_is_not_written_again(yard):

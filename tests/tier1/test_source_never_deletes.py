@@ -105,7 +105,8 @@ def test_prepare_py_runs_a_program_only_inside_run_program():
 
 def test_run_git_keeps_to_the_reading_verbs():
     from lobstertools import check
-    assert check.GIT_READING == ("status", "remote", "log", "check-ignore", "stash list")
+    assert check.GIT_READING == ("status", "remote", "log", "check-ignore", "stash list", "ls-files",
+                                 "rev-list", "count-objects", "cat-file")       # "Settled" 98
 
 
 ALLOWED = [["/usr/bin/python3", "-m", "venv", "--system-site-packages", "/v"],

@@ -274,9 +274,10 @@ def test_it_changes_nothing_and_leaves_no_file(desk):
     assert desk.files() == before
 
 
-@pytest.mark.parametrize("flag", [["--transcript", ID], ["--warn", "50"], ["--window", "5000"],
-                                  ["--json"]])
-@pytest.mark.parametrize("verb", ["start", "end", "model"])
+@pytest.mark.parametrize("verb, flag", [
+    (verb, flag) for verb in ("start", "end", "model")
+    for flag in (["--transcript", ID], ["--warn", "50"], ["--window", "5000"], ["--json"])
+    if not (flag == ["--json"] and verb != "model")])     # start and end take --json ("Settled" 98)
 def test_the_options_of_context_are_refused_with_the_other_verbs(verb, flag, capsys):
     with pytest.raises(SystemExit) as exit_:
         check.main([verb] + flag)

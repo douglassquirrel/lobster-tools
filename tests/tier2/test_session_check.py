@@ -129,7 +129,6 @@ def facts(out):
 
 # A clean project
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_clean_project_prints_every_fact_and_exits_0(env):
     env.handover("Stopped. DIARY.md is 10 lines.\n")
     code, out, err = env.run("start")
@@ -519,8 +518,9 @@ def test_the_project_and_the_mail_are_byte_for_byte_the_same_and_git_only_read(e
     env.run("end")
     assert (tree(env.project), tree(env.root)) == before
     verbs = {c["args"][2] for c in env.calls()}
-    assert verbs <= {"status", "remote", "log", "check-ignore", "stash"}
-    assert verbs == {"status", "remote", "log", "check-ignore", "stash"}
+    assert verbs <= {"status", "remote", "log", "check-ignore", "stash", "cat-file",
+                     "ls-files", "rev-list", "count-objects"}
+    assert verbs == {"status", "remote", "log", "check-ignore", "stash", "cat-file"}
     stash_calls = {tuple(c["args"][3:]) for c in env.calls() if c["args"][2] == "stash"}
     assert stash_calls == {("list", "--format=%gd%x00%ci%x00%gs")}
     assert {c["locks"] for c in env.calls()} == {"0"}
