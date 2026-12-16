@@ -959,6 +959,61 @@ git, kiln-tools-code/kiln-tools: 4 code commits in order since the last handover
 `The glaze` is in order because its mark was put on before the handover; `Spin's mark off` is not,
 because its mark came in with code.
 
+**Sizes: big files in git, a big history, a big CLAUDE.md or memory.** At `start` and at `end` alike,
+`session-check` measures, and says under "To tell" what is over a limit:
+
+- in each repository it looks at, a file tracked, staged or not yet committed over `GIT_FILE_WARN`;
+- a file anywhere in the history over `GIT_BLOB_WARN`, or over 100 MB, which GitHub refuses to take in
+  a push, even if a later commit deleted it: each path once, with its largest size, the commit that
+  first held it and how many versions the history holds (`--all`: every branch, tag and stash);
+- the history's size, `.git/objects` added up, always as a fact, and under "To tell" over
+  `GIT_HISTORY_WARN`;
+- `CLAUDE.md`, with every file it names on a line of its own as `@PATH`, but `LOBSTER-RULES.md`, over
+  `CLAUDE_MD_WARN`; `LOBSTER-RULES.md` on its own, against the same limit (it is bernstein's file, so
+  its line says to tell bernstein); the Claude Code memory folder of the project
+  (`~/.claude/projects/NAME/memory/`, NAME being the folder's path with every character but a letter
+  or a digit made `-`), every file in it added up, over `MEMORY_WARN`.
+
+The limits are whole numbers of bytes in `~/.lobster-tools.conf` (commas or underscores allowed):
+
+| Setting | Default | |
+|---|---|---|
+| `GIT_FILE_WARN` | 20,000,000 | a file in the work tree or the index |
+| `GIT_BLOB_WARN` | 50,000,000 | a file in the history; GitHub warns at 50 MB (100 MB, GitHub's refusal, is fixed) |
+| `GIT_HISTORY_WARN` | 500,000,000 | the history's size |
+| `CLAUDE_MD_WARN` | 40,000 | `CLAUDE.md` with what it names, and `LOBSTER-RULES.md` on its own |
+| `MEMORY_WARN` | 20,000 | the Claude Code memory |
+
+A setting that is not such a number stops `session-check` before it looks at anything: exit 2 with
+`session-check: MEMORY_WARN in ~/.lobster-tools.conf is "a lot": give a whole number of bytes, such as
+20000000`. It reads only: one `git cat-file --batch-all-objects --batch-check` (sizes, never contents)
+for each repository, and, only when a file is over the smaller of the two git limits, `git ls-files`,
+`git rev-list --objects --all` and `git log --find-object`. It changes no exit code's meaning: a line
+under "To tell" is exit 1, as every such line is. Real output, 16 December 2026, on an invented project
+in a scratch folder (3,012 commits, 352 MB; the lines on folders and the mail left out), in 0.16 s:
+
+```
+-- To tell the person you work for (8):
+git, soup-tools-code: 5 files uncommitted
+git, soup-tools-code: big.dat is 21.0 MB, over 20.0 MB: keep big files out of git (LOBSTER-RULES.md, "Logs and big files stay out of git")
+git, soup-tools-code: grow.bin is 60.0 MB, over 20.0 MB: keep big files out of git (LOBSTER-RULES.md, "Logs and big files stay out of git")
+git, soup-tools-code: GitHub will refuse a push of this history: server.log is 120.0 MB in commit f919037 (1 version in the history)
+git, soup-tools-code: grow.bin is 60.0 MB in commit eaba6cd (10 versions in the history), over 50.0 MB, where GitHub warns
+LOBSTER-RULES.md is 45,000 bytes, over 40,000: tell bernstein, whose file it is (it is never trimmed here)
+the Claude Code memory is 25,000 bytes in 1 file, over 20,000: merge or trim it before you hand over (…/memory)
+-- Facts:
+git, soup-tools-code: history 352.4 MB (packed and loose)
+CLAUDE.md: 30,034 bytes with what it names
+LOBSTER-RULES.md: 45,000 bytes
+the Claude Code memory: 25,000 bytes in 1 file
+```
+
+`--json` with `start` or `end` prints one line of JSON in place of the report: `when`, `project`,
+`session`, `exit`, `tell`, `facts` and `sizes` (the limits; for each repository `name`,
+`history_bytes`, `files_over` and `blobs_over` with `path`, `bytes`, `versions` and `commit`;
+`claude_md`, `lobster_rules_md` and `memory`, each null when there is none), whatever the figures are.
+At the start, the claws' notes are then neither shown nor recorded.
+
 **What a project's claws have written for it.** A tools project that has something every project
 using it should know (a new command that replaces an old way, how to see whether a shared machine
 is up) writes it in `FOR-USERS.md`, beside its `lobster.conf`: a few plain lines, changed when
@@ -2088,7 +2143,7 @@ was changed after it was sent, so ask the sender.
 ```bash
 cd lobster-tools
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/pytest                # 1705 tests (one skipped on a Mac), 99% coverage, 46 to 51 seconds (15 December 2026)
+.venv/bin/pytest                # 1756 tests (one skipped on a Mac), 99% coverage, 64 seconds (16 December 2026)
 .venv/bin/ruff check .          # lint
 ```
 
@@ -2438,6 +2493,14 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   `CONTEXT_WINDOW` in `~/.lobster-tools.conf` says otherwise. Its figures are the conductor's
   (`conduct status`), whose reading it takes over. `start`, `end`, `model` and `compacted` change
   nothing. See "`session-check context`".
+- 16 December 2026: `session-check start` and `end` now measure sizes and say what is over a limit: a
+  file in git (or about to be) over 20 MB; a file anywhere in the history over 50 MB, or over the
+  100 MB GitHub refuses, even one deleted since; a history over 500 MB; `CLAUDE.md` with the files it
+  names by `@` over 40,000 bytes, and `LOBSTER-RULES.md` on its own over the same; the Claude Code
+  memory folder over 20,000 bytes. New facts list the history's size and CLAUDE.md's. The limits are
+  settings in `~/.lobster-tools.conf` (`GIT_FILE_WARN`, `GIT_BLOB_WARN`, `GIT_HISTORY_WARN`,
+  `CLAUDE_MD_WARN`, `MEMORY_WARN`); a bad one stops it with exit 2. `--json` now works with `start`
+  and `end`. See "Sizes" under "`session-check`".
 
 ## Contributing
 
