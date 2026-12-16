@@ -129,6 +129,7 @@ def facts(out):
 
 # A clean project
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_clean_project_prints_every_fact_and_exits_0(env):
     env.handover("Stopped. DIARY.md is 10 lines.\n")
     code, out, err = env.run("start")
@@ -141,15 +142,18 @@ def test_a_clean_project_prints_every_fact_and_exits_0(env):
         "git, garden-tools-code: nothing uncommitted",
         "git, garden-tools-code: no remote (local only)",
         "git, garden-tools-code: no stash",
+        "git, garden-tools-code: history 0 bytes (packed and loose)",
         "git, garden-tools-code/garden-tools: nothing uncommitted",
         "git, garden-tools-code/garden-tools: level with origin/main (as last fetched)",
         "git, garden-tools-code/garden-tools: no stash",
+        "git, garden-tools-code/garden-tools: history 0 bytes (packed and loose)",
         "folder reachable: the mail root (%s)" % env.root,
         "__pycache__: none",
         "_to_delete/: none",
         "DIARY.md: 10 lines; the last handover gave 10",
         "inbox/: nothing new",
         "dreams/: nothing undecided",
+        "CLAUDE.md: none",
     ]
     assert p.exists()
 
