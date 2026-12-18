@@ -8,6 +8,7 @@ Request 04 asks it to); until it does, the two copies must give the same figures
 here: finding the transcript by its id under ~/.claude/projects, the window setting, the line and
 the refusals. Nothing of the transcript is printed but the figures and the time of the reply.
 """
+import collections
 import datetime
 import json
 import os
@@ -21,6 +22,10 @@ FIGURES = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_toke
 WINDOW = 1000000
 WINDOW_FROM, WINDOW_TO = 1000, 100000000
 NUMBER = re.compile(r"[0-9]+", re.ASCII)
+
+# --measures (bernstein-tools' Request 02; "Settled" 100): what a whole transcript says of its session.
+Measures = collections.namedtuple("Measures", "requests startup latest growth read")
+MEASURE_KEYS = Measures._fields
 
 
 class CannotTell(Exception):
@@ -69,17 +74,78 @@ def stamp(when):
     return None
 
 
-def figures_of(row):
-    """(tokens in use, the time they are true for) from a reply, or None when it is not the shape expected."""
+def total_of(usage):
+    """The tokens a request took in: the three input fields of its USAGE added up, or None when it is
+    not the shape expected (a field missing, not a whole number, negative, or all of them 0)."""
     try:
-        usage, when = row["message"]["usage"], row["timestamp"]
         counts = [usage[key] for key in FIGURES]
     except (KeyError, TypeError):
         return None
     if any(isinstance(n, bool) or not isinstance(n, int) or n < 0 for n in counts) or sum(counts) == 0:
         return None
-    made = stamp(when)
-    return None if made is None else (sum(counts), made)
+    return sum(counts)
+
+
+def figures_of(row):
+    """(tokens in use, the time they are true for) from a reply, or None when it is not the shape expected."""
+    try:
+        usage, when = row["message"]["usage"], row["timestamp"]
+    except (KeyError, TypeError):
+        return None
+    total, made = total_of(usage), stamp(when)
+    return None if total is None or made is None else (total, made)
+
+
+def tally(lines):
+    """The Measures of a transcript given as its lines (bytes), or None when no request has usage
+    figures this command knows. A helper agent's replies (isSidechain) are left out. One request's
+    usage is repeated in each block of its reply, so a request is counted once by its message id, with
+    the last usage seen for it, and its stop_reason is the last one given (the final block holds it).
+    A reply with no id is a request of its own. Requests are taken in the order they first appear.
+    startup is the total of the first request that ended its turn; growth is latest less startup, and
+    may be negative after a compaction. A line that is not JSON is passed over, as in newest_reply."""
+    totals, stops, order = {}, {}, []
+    for number, text in enumerate(lines):
+        if b"assistant" not in text:
+            continue
+        try:
+            row = json.loads(text)
+        except ValueError:
+            continue
+        if not isinstance(row, dict) or row.get("type") != "assistant" or row.get("isSidechain"):
+            continue
+        message = row.get("message")
+        if not isinstance(message, dict):
+            continue
+        total = total_of(message.get("usage"))
+        if total is None:
+            continue
+        key = message["id"] if isinstance(message.get("id"), str) and message["id"] else ("row", number)
+        if key not in totals:
+            order.append(key)
+        totals[key] = total
+        if isinstance(message.get("stop_reason"), str):
+            stops[key] = message["stop_reason"]
+    if not order:
+        return None
+    startup = next((totals[key] for key in order if stops.get(key) == "end_turn"), None)
+    latest = totals[order[-1]]
+    return Measures(len(order), startup, latest, None if startup is None else latest - startup,
+                    sum(totals.values()))
+
+
+def measures_dict(found):
+    """The five figures as the keys they are given under in JSON, in order."""
+    return dict(zip(MEASURE_KEYS, found))
+
+
+def measures_line(found):
+    """The one line of text with the five figures; what is null is "not known"."""
+    def tokens(number, sign=""):
+        return "not known" if number is None else format(number, sign + ",") + " tokens"
+    return ("Requests: %d; start-up %s; latest %s; growth %s; read in all %s"
+            % (found.requests, tokens(found.startup), tokens(found.latest),
+               tokens(found.growth, "+"), tokens(found.read)))
 
 
 def percent(tokens, window):
@@ -136,23 +202,31 @@ def find(session, home, own):
     return found[0]
 
 
-def read(transcript, env, home):
-    """(tokens, as_of) of the newest reply of this session's transcript, or of TRANSCRIPT's (an id)."""
+def locate(transcript, env, home):
+    """The path of this session's transcript, or of TRANSCRIPT's (an id)."""
     if transcript is None:
         session = env.get("CLAUDE_CODE_SESSION_ID")
         if not session:
             raise CannotTell("CLAUDE_CODE_SESSION_ID is not set, so this session's transcript "
                              "cannot be found (give --transcript ID)")
-        path = find(session, home, own=True)
-    else:
-        path = find(transcript, home, own=False)
+        return find(session, home, own=True)
+    return find(transcript, home, own=False)
+
+
+def read(transcript, env, home, measures=False):
+    """(tokens, as_of) of the newest reply of this session's transcript, or of TRANSCRIPT's (an id).
+    With MEASURES, (tokens, as_of, Measures): the transcript is then read through, from its start."""
+    path = locate(transcript, env, home)
     try:
         row = newest_reply(path)
+        if row is None:
+            raise CannotTell("the transcript has no reply yet")
+        found = figures_of(row)
+        if found is None:
+            raise CannotTell("the newest reply holds no usage figures this command knows")
+        if not measures:
+            return found
+        with open(path, "rb") as handle:
+            return found + (tally(handle),)
     except OSError as problem:
         raise CannotTell("the transcript could not be read (%s)" % problem.strerror) from None
-    if row is None:
-        raise CannotTell("the transcript has no reply yet")
-    found = figures_of(row)
-    if found is None:
-        raise CannotTell("the newest reply holds no usage figures this command knows")
-    return found

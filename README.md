@@ -1157,7 +1157,7 @@ Cowork session.
 #### `session-check context`: how full a session's context window is
 
 ```
-session-check context [--transcript ID] [--warn PERCENT] [--window TOKENS] [--json]
+session-check context [--transcript ID] [--warn PERCENT] [--window TOKENS] [--json] [--measures]
 ```
 
 For a Claude Code session that has no tool for reading its own figure in the app (one started with
@@ -1194,6 +1194,42 @@ Cannot tell: no transcript named 00000000-0000-0000-0000-000000000000 was found 
 
 The first agreed with `conduct status --json` (385,936 tokens, 39%, the same reply) and, to the 137
 tokens of the reply written between the two readings, with the app's own figure (386,073, 39%).
+
+**`--measures`** (bernstein-tools' Request 02, 18 December 2026) reads the whole transcript, not only
+its end, and adds what it says of the session's cost: how many requests it has made, how big the
+start-up was, how much it has grown since, and how many tokens it has read in all (every reply
+re-reads the whole conversation, so this is what costs). Only the main conversation counts, never a
+helper agent's. One request's usage is written once for each block of its reply, so a request is
+counted once, by its message id, with the last usage seen for it (a reply with no id is a request of
+its own). With `--json` the five are five more keys after the usual ones; without it, one more line.
+A figure that is not known is `null` in JSON and "not known" in the line, never 0.
+
+| Key | Meaning |
+|-----|---------|
+| `requests` | How many requests the session has made |
+| `startup` | The tokens (the three fields above added up) of the first request that ended its turn (`stop_reason` `end_turn`), the app's fixed part included; null before any has. It is the first time the session stopped for you, which is its start-up routine's end, or an early question |
+| `latest` | The same total for the newest request: the figure `context` gives, said again |
+| `growth` | `latest` less `startup`; negative after a compaction, said as it is; null when `startup` is |
+| `read` | The total of every request added up: the tokens the session has read in all |
+
+A request whose usage is not of the shape expected (a field missing, not a whole number, negative, or
+all 0, as the app's own notices have) is passed over. When the figure cannot be told, nothing is
+different (`null` and the reason on standard error, exit 3). Without `--measures` the output is byte
+for byte what it was. It is refused with the other verbs (exit 2). Real output, 18 December 2026, in
+this project's own session (141 requests; the line is today's, then one more):
+
+```
+$ session-check context --measures
+Context: 308,744 of 1,000,000 tokens (31%), from the reply of 2026-12-18T17:23:41Z
+Requests: 141; start-up 143,727 tokens; latest 308,744 tokens; growth +165,017 tokens; read in all 30,706,507 tokens
+$ session-check context --json --measures --warn 50
+{"tokens": 310591, "window": 1000000, "percent": 31, "as_of": "2026-12-18T17:23:46Z", "warn": false, "requests": 142, "startup": 143727, "latest": 310591, "growth": 166864, "read": 31017098}      [exit 0]
+```
+
+How long it takes: on an invented transcript of 75 MB and 90,000 lines (30,000 requests of three
+blocks), `context --json` took 0.05 s and `context --json --measures` 0.44 s, a pass over the whole
+file one line at a time, with nothing kept (`kept-scripts/tier3-context-measures-2026-12-18.sh`).
+A caller that runs it for many sessions can cache by the transcript's size and time.
 
 | Code | Meaning |
 |------|---------|
@@ -2501,6 +2537,14 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   settings in `~/.lobster-tools.conf` (`GIT_FILE_WARN`, `GIT_BLOB_WARN`, `GIT_HISTORY_WARN`,
   `CLAUDE_MD_WARN`, `MEMORY_WARN`); a bad one stops it with exit 2. `--json` now works with `start`
   and `end`. See "Sizes" under "`session-check`".
+- 18 December 2026: `session-check context --measures` adds what the whole transcript says of a
+  session: `requests`, `startup`, `latest`, `growth` and `read` (tokens read in all), as five more keys
+  of `--json` after the usual ones, or one more line; without the flag nothing changes. It reads the
+  whole file, about 0.4 s for 75 MB. See "`session-check context`".
+- 18 December 2026: `session-check` no longer reads a shortened flag as the whole one (`--transcrip`
+  was `--transcript`, `--sess` was `--session`): it refuses it, exit 2, as every command should
+  (rule 7 of the shared rules). Spell a flag out in full. The other commands of this repository still
+  accept shortened flags; they are put right at their next change.
 
 ## Contributing
 

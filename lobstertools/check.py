@@ -675,7 +675,7 @@ def window_number(text):
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        prog="session-check",
+        prog="session-check", allow_abbrev=False,       # no flag from its first letters (rule 7)
         description="The facts a lobster project's session checks at its start and its end: git, "
                     "connected folders, leftovers, _to_delete/, the diary's length, what waits; "
                     "and, at the start, what is new in the FOR-USERS.md of each claw the project "
@@ -738,6 +738,14 @@ def build_parser():
                         help="context only: the size of the window, a whole number from 1,000 "
                              "to 100,000,000 (or CONTEXT_WINDOW in ~/.lobster-tools.conf; "
                              "1,000,000 if neither)")
+    parser.add_argument("--measures", action="store_true",
+                        help="context only: also give what the whole transcript says of its "
+                             "session: requests (each counted once, a helper agent's not at "
+                             "all), startup (the tokens of the first request that ended its "
+                             "turn), latest (the newest request's, as the line says), growth "
+                             "(latest less startup, negative after a compaction) and read (the "
+                             "tokens of every request added up); with --json, as five more keys "
+                             "after the usual ones, null when not known; without, one more line")
     parser.add_argument("--json", action="store_true",
                         help="context: one line of JSON: tokens, window, percent, as_of and "
                              "warn (true or false with --warn, else null); null when it cannot "
@@ -771,7 +779,8 @@ def context_line(args):
             window = context.window_of(args.window, conf)
         except (ValueError, config.ConfigError, OSError, UnicodeDecodeError) as problem:
             raise context.CannotTell(str(problem)) from None
-        tokens, as_of = context.read(args.transcript, os.environ, home)
+        found = context.read(args.transcript, os.environ, home, measures=args.measures)
+        tokens, as_of = found[:2]
     except context.CannotTell as reason:
         sentence = "Cannot tell: %s." % reason
         if args.json:
@@ -782,11 +791,14 @@ def context_line(args):
         return EXIT_CANNOT
     share = context.percent(tokens, window)
     over = None if args.warn is None else share >= args.warn
+    measures = context.measures_dict(found[2]) if args.measures else {}
     if args.json:
         print(json.dumps({"tokens": tokens, "window": window, "percent": share, "as_of": as_of,
-                          "warn": over}))
+                          "warn": over, **measures}))
     else:
         print(context.line(tokens, window, share, as_of))
+        if args.measures:
+            print(context.measures_line(found[2]))
     return EXIT_TELL if over else EXIT_OK
 
 
@@ -798,7 +810,7 @@ def main(argv=None):
     if args.when != "context":
         for flag, given in (("--transcript", args.transcript is not None),
                             ("--warn", args.warn is not None),
-                            ("--window", args.window is not None),
+                            ("--window", args.window is not None), ("--measures", args.measures),
                             ("--json", args.json and args.when not in ("start", "end"))):
             if given:
                 parser.error("%s is for session-check context only" % flag)
