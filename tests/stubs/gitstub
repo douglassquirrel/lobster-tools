@@ -16,6 +16,13 @@ mine = spec["repos"].get(repo)
 if mine is None:
     sys.stderr.write("fatal: not a git repository\n")
     sys.exit(128)
+named = rest[-1][len(":(literal)"):] if rest and rest[-1].startswith(":(literal)") else None
+if named is not None and verb == "status":              # one file asked about (move-history)
+    sys.stdout.write(mine.get("status_of", {}).get(named, ""))
+    sys.exit(0)
+if named is not None and verb == "ls-files":
+    sys.stdout.write("" if named in mine.get("untracked", []) else named + "\0")
+    sys.exit(0)
 if verb == "status":
     sys.stdout.write(mine.get("status", "# branch.oid 1\0# branch.head main\0"))
 elif verb == "remote":

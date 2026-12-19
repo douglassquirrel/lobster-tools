@@ -14,6 +14,8 @@ source, before any test runs it."""
 import pathlib
 import re
 
+import pytest
+
 PACKAGE = pathlib.Path(__file__).resolve().parents[2]
 SOURCES = (sorted((PACKAGE / "lobstertools").glob("*.py"))
            + [PACKAGE / "lobster-mail", PACKAGE / "session-check", PACKAGE / "prepare-venv", PACKAGE / "fetch-deb",
@@ -181,3 +183,11 @@ def test_run_pmset_runs_pmset_g_batt_and_takes_no_argument_list():
     assert 'subprocess.run(["pmset", "-g", "batt"], ' in source
     assert "shell" not in source and "sudo" not in (
         PACKAGE / "lobstertools" / "battery.py").read_text("utf-8")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_move_history_asks_git_only_through_check_pys_run_git():
+    assert (PACKAGE / "move-history").is_file()
+    source = (PACKAGE / "lobstertools" / "move.py").read_text("utf-8")
+    assert "run_git(" in source and not RUNS.search(source) and not DELETE.search(source)
+    assert not RUNS.search((PACKAGE / "lobstertools" / "history.py").read_text("utf-8"))
