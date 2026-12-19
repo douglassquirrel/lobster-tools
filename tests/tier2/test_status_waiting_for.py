@@ -4,8 +4,6 @@ import json
 
 import pytest
 
-WAITING = pytest.mark.xfail(strict=True, reason="waiting for the code")
-
 SET = "2026-10-10T09:00:00Z"
 
 
@@ -39,7 +37,6 @@ def four(run, root, two):
         assert code == 0, err
 
 
-@WAITING
 def test_one_project_is_named_in_the_text_and_in_the_list(run, root, two):
     take(run, root)
     code, out, err = waiting(run, root, "--waiting-for", "a", "which spoon")
@@ -51,7 +48,6 @@ def test_one_project_is_named_in_the_text_and_in_the_list(run, root, two):
                                     '%s\n' % SET)
 
 
-@WAITING
 def test_the_user_and_a_project_together_in_the_order_given(run, root, two):
     take(run, root)
     code, out, _ = waiting(run, root, "--waiting-for", "user", "--waiting-for", "a",
@@ -66,7 +62,6 @@ def test_the_user_and_a_project_together_in_the_order_given(run, root, two):
     assert reported(run, root)["status"] == "waiting for a and user: which spoon"
 
 
-@WAITING
 def test_three_names_read_as_a_list_in_words(run, root, four):
     take(run, root)
     waiting(run, root, "--waiting-for", "a", "--waiting-for", "user", "--waiting-for", "d", "x")
@@ -74,7 +69,6 @@ def test_three_names_read_as_a_list_in_words(run, root, four):
     assert reported(run, root)["waiting_for"] == ["a", "user", "d"]
 
 
-@WAITING
 def test_the_same_name_twice_counts_once(run, root, two):
     take(run, root)
     waiting(run, root, "--waiting-for", "a", "--waiting-for", "user", "--waiting-for", "a", "x")
@@ -82,7 +76,6 @@ def test_the_same_name_twice_counts_once(run, root, two):
     assert reported(run, root)["status"] == "waiting for a and user: x"
 
 
-@WAITING
 def test_with_until_and_in_the_text_form_of_duty_status(run, root, two):
     take(run, root)
     waiting(run, root, "--waiting-for", "a", "--until", "2026-10-10T10:30:00Z", "which spoon")
@@ -93,7 +86,6 @@ def test_with_until_and_in_the_text_form_of_duty_status(run, root, two):
                    % (SET, SET, SET))
 
 
-@WAITING
 def test_a_name_with_no_mailbox_is_refused_and_nothing_changes(run, root, two):
     take(run, root)
     waiting(run, root, "dreaming")
@@ -105,7 +97,6 @@ def test_a_name_with_no_mailbox_is_refused_and_nothing_changes(run, root, two):
     assert duty_files(root) == before
 
 
-@WAITING
 def test_the_mailboxs_own_name_is_refused_and_nothing_changes(run, root, two):
     take(run, root)
     before = duty_files(root)
@@ -116,7 +107,6 @@ def test_the_mailboxs_own_name_is_refused_and_nothing_changes(run, root, two):
     assert duty_files(root) == before
 
 
-@WAITING
 def test_a_name_that_is_not_a_plain_folder_name_is_refused(run, root, two):
     take(run, root)
     before = duty_files(root)
@@ -127,7 +117,6 @@ def test_a_name_that_is_not_a_plain_folder_name_is_refused(run, root, two):
     assert duty_files(root) == before
 
 
-@WAITING
 def test_waiting_for_goes_with_a_status_to_set_not_with_clear_or_nothing(run, root, two):
     take(run, root)
     waiting(run, root, "dreaming")
@@ -151,7 +140,6 @@ def test_the_flag_cannot_be_shortened(run, root, two):
     assert duty_files(root) == before
 
 
-@WAITING
 def test_a_session_not_on_duty_is_refused_as_before(run, root, two):
     code, out, err = waiting(run, root, "--waiting-for", "a", "x")
     assert (code, out) == (3, "")
@@ -160,7 +148,6 @@ def test_a_session_not_on_duty_is_refused_as_before(run, root, two):
     assert duty_files(root) is None
 
 
-@WAITING
 def test_sixty_characters_in_all_is_allowed_and_sixty_one_refused(run, root, two):
     take(run, root)
     prefix = "waiting for a: "
@@ -176,7 +163,6 @@ def test_sixty_characters_in_all_is_allowed_and_sixty_one_refused(run, root, two
     assert duty_files(root) == before
 
 
-@WAITING
 def test_the_old_text_form_reads_as_waiting_for_the_user(run, root, two):
     take(run, root)
     waiting(run, root, "waiting for user: which spoon")
@@ -186,7 +172,6 @@ def test_the_old_text_form_reads_as_waiting_for_the_user(run, root, two):
     assert reported(run, root)["waiting_for"] == []
 
 
-@WAITING
 def test_a_plain_status_after_a_waiting_one_drops_the_names(run, root, two):
     take(run, root)
     waiting(run, root, "--waiting-for", "a", "which spoon")
@@ -203,7 +188,6 @@ def test_clearing_leaves_no_names(run, root, two):
     assert reported(run, root) is None
 
 
-@WAITING
 def test_a_status_file_written_before_this_change_reads_as_an_empty_list(run, root, two):
     take(run, root)
     (root / "b" / "duty" / "status").write_text(
@@ -215,7 +199,6 @@ def test_a_status_file_written_before_this_change_reads_as_an_empty_list(run, ro
     assert reported(run, root)["waiting_for"] == ["user"]
 
 
-@WAITING
 def test_a_stored_list_that_is_not_a_list_of_names_is_not_a_status(run, root, two):
     take(run, root)
     for bad in ("a", [1], {"a": 1}, None):
@@ -226,7 +209,6 @@ def test_a_stored_list_that_is_not_a_list_of_names_is_not_a_status(run, root, tw
         assert "is not a status" in err, bad
 
 
-@WAITING
 def test_duty_status_all_json_with_a_mixture(run, root, four):
     for name, session in (("a", "one"), ("c", "two")):
         code, _, err = run("duty", "take", "--as", name, "--session", session, "--root",
@@ -246,7 +228,6 @@ def test_duty_status_all_json_with_a_mixture(run, root, four):
     assert got["d"] is None
 
 
-@WAITING
 def test_a_session_taking_up_the_duty_is_told_the_status_with_the_names(run, root, two):
     code, _, _ = run("duty", "take", "--as", "b", "--session", "mac", "--root", str(root))
     assert code == 0
@@ -260,10 +241,17 @@ def test_a_session_taking_up_the_duty_is_told_the_status_with_the_names(run, roo
     assert 'It carries the status "waiting for user and a: which spoon"' in out
 
 
-@WAITING
 def test_hostile_text_with_names_is_stored_as_given(run, root, two):
     take(run, root)
     text = "q \"x\" $(y) `z` \\ é 日"
     waiting(run, root, "--waiting-for", "a", text)
     assert reported(run, root)["status"] == "waiting for a: " + text
     assert reported(run, root)["waiting_for"] == ["a"]
+
+
+def test_no_verb_takes_a_shortened_flag(run, root, two):
+    for argv in (["check", "--as", "a", "--jso"], ["pace", "--as", "a", "--js"],
+                 ["duty", "status", "--as", "a", "--js"]):
+        code, out, err = run(*argv, "--root", str(root))
+        assert (code, out) == (2, ""), argv
+        assert "unrecognized arguments" in err, argv

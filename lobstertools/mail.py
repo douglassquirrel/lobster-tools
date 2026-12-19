@@ -213,8 +213,9 @@ def read_body(path, stdin):
 STATUS_LIMIT = 60
 
 
-def check_status_text(text):
-    """A status a session reports: one line of plain text, 1 to STATUS_LIMIT characters."""
+def check_status_text(text, lead=""):
+    """A status a session reports: one line of plain text, 1 to STATUS_LIMIT characters, the
+    words `lead` (whom it waits for) in front of it counted in."""
     if any(unicodedata.category(ch) in ("Cc", "Zl", "Zp") for ch in text):
         raise Failure(EXIT_USAGE, "the status must be one line of plain text, without newlines, "
                       "tabs or other control characters")
@@ -222,10 +223,39 @@ def check_status_text(text):
     if not text:
         raise Failure(EXIT_USAGE, "the status must be one line of 1 to %d characters; this one is "
                       "empty (use --clear to clear it)" % STATUS_LIMIT)
-    if len(text) > STATUS_LIMIT:
+    if len(lead + text) > STATUS_LIMIT:
+        names = (" (the words saying whom it waits for take %d)" % len(lead)) if lead else ""
         raise Failure(EXIT_USAGE, "the status must be one line of 1 to %d characters; this one "
-                      "has %d" % (STATUS_LIMIT, len(text)))
-    return text
+                      "has %d%s" % (STATUS_LIMIT, len(lead + text), names))
+    return lead + text
+
+
+WAITING_OLD_FORM = "waiting for user:"
+
+
+def waiting_lead(names):
+    """The words that say whom a status waits for, such as 'waiting for a, b and user: '."""
+    words = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return "waiting for %s: " % words
+
+
+def check_waiting_for(names, box):
+    """The names given with --waiting-for, each once, in the order given: a plain mailbox name
+    that is not this mailbox and exists under the mail root, or `user`."""
+    checked = []
+    for name in names:
+        if name in checked:
+            continue
+        if name != "user":
+            check_name(name, "--waiting-for")
+            if name == box.name:
+                raise Failure(EXIT_USAGE, "--waiting-for %s is this mailbox itself; name another "
+                              "mailbox, or user" % name)
+            if not Mailbox(box.root, name).exists():
+                raise Failure(EXIT_USAGE, "--waiting-for %r is not a mailbox under %s; name a "
+                              "mailbox that exists, or user" % (name, box.root))
+        checked.append(name)
+    return checked
 
 
 def check_until(text):
@@ -696,7 +726,14 @@ def read_status(box):
     if not isinstance(data, dict) or not isinstance(data.get("status"), str) \
             or not isinstance(data.get("set"), str):
         raise TypeError("not a status")
-    return {"status": data["status"], "set": data["set"], "until": data.get("until")}
+    if "waiting_for" in data:
+        waiting_for = data["waiting_for"]
+        if not isinstance(waiting_for, list) or not all(isinstance(n, str) for n in waiting_for):
+            raise TypeError("not a status")
+    else:  # written before the names were kept
+        waiting_for = ["user"] if data["status"].startswith(WAITING_OLD_FORM) else []
+    return {"status": data["status"], "set": data["set"], "until": data.get("until"),
+            "waiting_for": waiting_for}
 
 
 def write_status(box, reported):
@@ -720,6 +757,8 @@ def cmd_status(args):
         raise Failure(EXIT_USAGE, "give a status or --clear, not both")
     if args.until is not None and args.text is None:
         raise Failure(EXIT_USAGE, "--until goes with a status to set")
+    if args.waiting_for and args.text is None:
+        raise Failure(EXIT_USAGE, "--waiting-for goes with a status to set")
     box = mailbox(resolve_root(args), args.me, "--as")
     now = clock()
     state = duty_state(box, now, 45)
@@ -747,8 +786,14 @@ def cmd_status(args):
                       "duty may set or clear its status" % (box.name, holder, args.session))
     reported = None
     if not args.clear:
-        reported = {"status": check_status_text(args.text), "set": message.format_date(now),
-                    "until": check_until(args.until) if args.until else None}
+        names = check_waiting_for(args.waiting_for or [], box)
+        lead = waiting_lead(names) if names else ""
+        text = check_status_text(args.text, lead)
+        if not names and text.startswith(WAITING_OLD_FORM):
+            names = ["user"]
+        reported = {"status": text, "set": message.format_date(now),
+                    "until": check_until(args.until) if args.until else None,
+                    "waiting_for": names}
     write_status(box, reported)
     if args.json:
         print(json.dumps({"mailbox": box.name, "holder": holder, "reported": reported,
@@ -1307,14 +1352,14 @@ COMMANDS = {"init": cmd_init, "send": cmd_send, "check": cmd_check, "list": cmd_
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        prog="lobster-mail",
+        prog="lobster-mail", allow_abbrev=False,
         description="File-based mail between projects: one folder per mailbox, one file per "
         "message, never edited, never deleted.",
     )
     verbs = parser.add_subparsers(dest="verb", metavar="VERB")
 
     def verb(name, help_, me=True, json_=True, dry_run=False):
-        sub = verbs.add_parser(name, help=help_, description=help_)
+        sub = verbs.add_parser(name, help=help_, description=help_, allow_abbrev=False)
         sub.add_argument("--root", metavar="DIR", help=ROOT_HELP)
         if me:
             sub.add_argument("--as", dest="me", metavar="ME", help=AS_HELP)
@@ -1419,6 +1464,9 @@ def build_parser():
                      help="the session on duty, to set or clear (or LOBSTER_MAIL_SESSION)")
     sub.add_argument("--until", metavar="TIME",
                      help="when the session expects to finish, e.g. 2026-11-10T16:30:00Z")
+    sub.add_argument("--waiting-for", metavar="WHO", action="append",
+                     help="whom the session is waiting for: a mailbox's name, or user; may be "
+                     "repeated; the status then starts 'waiting for WHO: '")
     sub.add_argument("--clear", action="store_true", help="clear the status")
 
     sub = verb("pace", "show how eager this mailbox's sessions are about mail, or set it")

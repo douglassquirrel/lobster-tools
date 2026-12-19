@@ -270,7 +270,7 @@ lobster-mail wait     --as ME --session NAME [--timeout SECONDS] [--every SECOND
 lobster-mail checkin  --as ME --session NAME [--stale MINUTES] [--from NAME]             [--root DIR] [--json]
 lobster-mail handover --as ME [--session NAME] [--subject TEXT] [--diary FILE] BODY.md   [--root DIR] [--dry-run]
 lobster-mail pace     --as ME [eager|normal|relaxed]                     [--root DIR] [--json]
-lobster-mail status   --as ME [--session NAME] [TEXT [--until TIME] | --clear]  [--root DIR] [--json]
+lobster-mail status   --as ME [--session NAME] [TEXT [--until TIME] [--waiting-for WHO ...] | --clear]  [--root DIR] [--json]
 lobster-mail --help; lobster-mail <verb> --help
 ```
 
@@ -462,6 +462,19 @@ lobster-mail --help; lobster-mail <verb> --help
   "dreaming" since …`), and its JSON, with `--as` or `--all`, carries it as `reported` (`null` when
   there is none). `--json` on `status` prints `mailbox`, `holder` and `reported`, and `action` when
   it sets or clears.
+  **`--waiting-for WHO`** (once or several times) records whom the session is waiting for: `WHO` is
+  the name of a mailbox under the mail root, or `user` for the person the session works for. The
+  status text then begins with them in words, `waiting for user and soups-tools: which spoon` (two
+  names joined by "and"; three or more as `a, b and c`), and the 1 to 60 characters count that whole
+  text. Every `reported` object (in the JSON of `status`, `duty status`, `duty take`, `wait`,
+  `checkin` and the others that carry it) has `waiting_for`: the names as a list of strings, in the
+  order given, the same name twice counting once, `[]` when none. A status that does not name them
+  has the empty list, except that a text starting `waiting for user:` (the older way) reads as
+  `["user"]`, whether it was set now or before this option existed (`reported` is still `null`
+  when there is no status). It refuses, exit 2 and nothing changed, a name that is no mailbox
+  under the root, the mailbox's own name, and `--waiting-for` with `--clear` or with no text.
+  `--clear`, a new status without `--waiting-for`, and the duty ending drop the names, as they
+  drop the text.
   Since every session on one machine has the same name (`mac`), a new session can take up a duty
   an earlier one left with its status on it. So when `duty take`, `wait` or `checkin` finds its
   own session name already on duty and the duty carries a status, the "already on duty" line is
@@ -482,6 +495,26 @@ lobster-mail --help; lobster-mail <verb> --help
   Status for video-tools cleared by desk-1 at 2026-11-10T15:42:15Z
   $ ./lobster-mail status --as video-tools
   No status for video-tools
+  $ ./lobster-mail status --as video-tools --session desk-1 --waiting-for user --waiting-for soups-tools "which spoon"
+  Status for video-tools set by desk-1 at 2026-11-10T15:42:15Z: "waiting for user and soups-tools: which spoon"
+  $ ./lobster-mail status --as video-tools --json
+  {
+   "mailbox": "video-tools",
+   "holder": "desk-1",
+   "reported": {
+    "status": "waiting for user and soups-tools: which spoon",
+    "set": "2026-11-10T15:42:15Z",
+    "until": null,
+    "waiting_for": [
+     "user",
+     "soups-tools"
+    ]
+   }
+  }
+  $ ./lobster-mail status --as video-tools --session desk-1 --waiting-for ghost "which spoon"
+  lobster-mail status: --waiting-for 'ghost' is not a mailbox under /tmp/mail; name a mailbox that exists, or user
+  $ ./lobster-mail status --as video-tools --session desk-1 --waiting-for video-tools "which spoon"
+  lobster-mail status: --waiting-for video-tools is this mailbox itself; name another mailbox, or user
   $ ./lobster-mail duty take --as beta --session mac
   mac is already on duty for beta since 2026-11-10T16:00:24Z; heartbeat refreshed to 2026-11-10T16:00:24Z
   It carries the status "dormant", set at 2026-11-10T16:00:24Z; if that is no longer true (this session has taken up an earlier session's duty, for one), clear it: lobster-mail status --as beta --session mac --clear
@@ -2626,6 +2659,12 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   parts out with `move-history`. So a project with a big one now gets exit 1 until it is trimmed. The
   limits are `PLAN_MD_WARN` and `DIARY_MD_WARN` in `~/.lobster-tools.conf`; `--json`'s `sizes` has
   `plan_md` and `diary_md`, null when there is no such file. No exit code changes its meaning.
+- 19 December 2026: `lobster-mail status` has `--waiting-for WHO` (a mailbox's name, or `user`; repeat
+  it for several), and every `reported` object in the JSON has `waiting_for`, the names as a list
+  (`[]` when none; a text starting `waiting for user:` reads as `["user"]`). The status text then
+  begins `waiting for user and a-project: `, and the 60 characters count all of it. A status set
+  before this change reads as `[]` (or `["user"]`). Also: every `lobster-mail` verb now refuses a
+  shortened flag (`--sess` for `--session`), exit 2; write the flag in full.
 
 ## Contributing
 
