@@ -2,6 +2,10 @@
 "A status a session reports about itself")."""
 import json
 
+import pytest
+
+WAITING = pytest.mark.xfail(strict=True, reason="waiting for the code")
+
 UNTIL = "2026-10-10T10:30:00Z"
 
 
@@ -35,9 +39,11 @@ def test_a_status_without_until_says_none(run, root, two):
     assert out == 'Status for b: "dormant", set by desk at 2026-10-10T09:00:00Z\n'
 
 
+@WAITING
 def test_json_carries_reported_for_set_show_and_clear(run, root, two):
     take(run, root)
-    reported = {"status": "dreaming", "set": "2026-10-10T09:00:00Z", "until": UNTIL}
+    reported = {"status": "dreaming", "set": "2026-10-10T09:00:00Z", "until": UNTIL,
+                "waiting_for": []}
     code, out, _ = status(run, root, "--session", "desk", "dreaming", "--until", UNTIL, "--json")
     assert code == 0
     assert json.loads(out) == {"mailbox": "b", "holder": "desk", "reported": reported,
@@ -178,6 +184,7 @@ def duty_json(run, root, *argv):
     return json.loads(out)
 
 
+@WAITING
 def test_duty_status_shows_the_status_in_text_and_json(run, root, two):
     take(run, root)
     status(run, root, "--session", "desk", "dreaming", "--until", UNTIL)
@@ -185,7 +192,8 @@ def test_duty_status_shows_the_status_in_text_and_json(run, root, two):
     assert out == ("b: on duty desk since 2026-10-10T09:00:00Z; last beat 2026-10-10T09:00:00Z "
                    "(fresh, 0 minutes ago); reporting \"dreaming\" since 2026-10-10T09:00:00Z "
                    "(until 2026-10-10T10:30:00Z)\n")
-    reported = {"status": "dreaming", "set": "2026-10-10T09:00:00Z", "until": UNTIL}
+    reported = {"status": "dreaming", "set": "2026-10-10T09:00:00Z", "until": UNTIL,
+                "waiting_for": []}
     assert duty_json(run, root, "--as", "b")["reported"] == reported
     entries = {e["mailbox"]: e for e in duty_json(run, root, "--all")["mailboxes"]}
     assert entries["b"]["reported"] == reported
@@ -262,6 +270,7 @@ def test_handover_release_and_a_stale_takeover_each_clear_it_and_keep_it_in_the_
     assert len(logged()) == 3
 
 
+@WAITING
 def test_a_stale_duty_keeps_its_status_in_duty_status_all(run, root, two, monkeypatch):
     monkeypatch.setenv("LOBSTER_MAIL_NOW", "2026-10-10T08:00:00+01:00")
     take(run, root)
@@ -270,7 +279,7 @@ def test_a_stale_duty_keeps_its_status_in_duty_status_all(run, root, two, monkey
     entry = duty_json(run, root, "--all")["mailboxes"][1]
     assert entry["duty"]["stale"] is True
     assert entry["reported"] == {"status": "dormant", "set": "2026-10-10T07:00:00Z",
-                                 "until": None}
+                                 "until": None, "waiting_for": []}
 
 
 def test_a_status_past_its_until_is_shown_as_it_was_set(run, root, two, monkeypatch):
@@ -293,11 +302,13 @@ def test_status_never_touches_a_message(run, root, mail_for_b):
     assert every_file(root) == before
 
 
+@WAITING
 def test_help_lists_status_and_its_own_help_names_every_option(run):
     code, out, _ = run("--help")
     assert code == 0 and "status" in out.split("positional arguments")[1]
     code, out, _ = run("status", "--help")
     assert code == 0
     assert out.startswith("usage: lobster-mail status")
-    for option in ("TEXT", "--session NAME", "--until TIME", "--clear", "--json", "--as ME"):
+    for option in ("TEXT", "--session NAME", "--until TIME", "--waiting-for WHO", "--clear",
+                   "--json", "--as ME"):
         assert option in out, option

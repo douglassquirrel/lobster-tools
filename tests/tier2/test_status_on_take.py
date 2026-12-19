@@ -2,6 +2,10 @@
 nothing is cleared (PLAN.md "Telling a session its duty still carries a status")."""
 import json
 
+import pytest
+
+WAITING = pytest.mark.xfail(strict=True, reason="waiting for the code")
+
 UNTIL = "2026-10-10T10:30:00Z"
 
 
@@ -65,6 +69,7 @@ def test_hostile_status_text_is_shown_in_the_line_as_set(run, root, two):
     assert take(run, root)[1] == ALREADY + carries(text)
 
 
+@WAITING
 def test_duty_take_json_carries_reported_or_null(run, root, two, monkeypatch):
     code, out, _ = take(run, root, "--json")
     assert code == 0 and json.loads(out)["reported"] is None
@@ -73,7 +78,8 @@ def test_duty_take_json_carries_reported_or_null(run, root, two, monkeypatch):
     assert json.loads(out) == {
         "mailbox": "b", "holder": "mac", "since": "2026-10-10T09:00:00Z",
         "last_beat": "2026-10-10T09:00:00Z", "action": "refreshed",
-        "reported": {"status": "dormant", "set": "2026-10-10T09:00:00Z", "until": None}}
+        "reported": {"status": "dormant", "set": "2026-10-10T09:00:00Z", "until": None,
+                     "waiting_for": []}}
     monkeypatch.setenv("LOBSTER_MAIL_NOW", "2026-10-10T12:00:00+01:00")
     _, out, _ = take(run, root, "--json", session="laptop")
     taken = json.loads(out)
@@ -105,6 +111,7 @@ def test_checkin_with_nothing_new_still_says_so(run, root, two):
     assert out == ALREADY + carries("dreaming")
 
 
+@WAITING
 def test_wait_and_checkin_json_carry_reported_or_null(run, root, mail_for_b):
     for verb in ("wait", "checkin"):
         _, out, _ = watch(run, root, verb, "--json")
@@ -113,7 +120,8 @@ def test_wait_and_checkin_json_carry_reported_or_null(run, root, mail_for_b):
     for verb in ("wait", "checkin"):
         _, out, _ = watch(run, root, verb, "--json")
         assert json.loads(out)["reported"] == {
-            "status": "dormant", "set": "2026-10-10T09:00:00Z", "until": None}, verb
+            "status": "dormant", "set": "2026-10-10T09:00:00Z", "until": None,
+            "waiting_for": []}, verb
 
 
 STEP0 = ('0. A status is being reported for b: "%s", set by mac at 2026-10-10T09:00:00Z%s. A session '
