@@ -228,14 +228,15 @@ def test_json_gives_the_figures_whatever_they_are_and_records_nothing(env):
     assert "CLAUDE.md: 10 bytes with what it names" in figures["facts"]
     assert figures["sizes"] == {
         "limits": {"GIT_FILE_WARN": 20000000, "GIT_BLOB_WARN": 50000000,
-                   "GIT_HISTORY_WARN": 500000000, "CLAUDE_MD_WARN": 40000, "MEMORY_WARN": 20000},
+                   "GIT_HISTORY_WARN": 500000000, "CLAUDE_MD_WARN": 40000, "MEMORY_WARN": 20000,
+                   "PLAN_MD_WARN": 100000, "DIARY_MD_WARN": 100000},
         "repositories": [
             {"name": "garden-tools-code", "history_bytes": 0, "files_over": [], "blobs_over": []},
             {"name": "garden-tools-code/garden-tools", "history_bytes": 0, "files_over": [],
              "blobs_over": [{"path": "server-log/day.log", "bytes": 120000000, "versions": 1,
                              "commit": "abc1234"}]}],
         "claude_md": {"bytes": 10}, "lobster_rules_md": None,
-        "memory": None}
+        "memory": None, "plan_md": None, "diary_md": {"bytes": 50}}
     assert not (env.project / "claws-seen").exists()
 
 

@@ -152,6 +152,7 @@ def test_a_clean_project_prints_every_fact_and_exits_0(env):
         "DIARY.md: 10 lines; the last handover gave 10",
         "inbox/: nothing new",
         "dreams/: nothing undecided",
+        "DIARY.md: 50 bytes",
         "CLAUDE.md: none",
     ]
     assert p.exists()

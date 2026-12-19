@@ -965,7 +965,7 @@ git, kiln-tools-code/kiln-tools: 4 code commits in order since the last handover
 `The glaze` is in order because its mark was put on before the handover; `Spin's mark off` is not,
 because its mark came in with code.
 
-**Sizes: big files in git, a big history, a big CLAUDE.md or memory.** At `start` and at `end` alike,
+**Sizes: big files in git, a big history, a big CLAUDE.md, memory, PLAN.md or DIARY.md.** At `start` and at `end` alike,
 `session-check` measures, and says under "To tell" what is over a limit:
 
 - in each repository it looks at, a file tracked, staged or not yet committed over `GIT_FILE_WARN`;
@@ -978,7 +978,10 @@ because its mark came in with code.
   `CLAUDE_MD_WARN`; `LOBSTER-RULES.md` on its own, against the same limit (it is bernstein's file, so
   its line says to tell bernstein); the Claude Code memory folder of the project
   (`~/.claude/projects/NAME/memory/`, NAME being the folder's path with every character but a letter
-  or a digit made `-`), every file in it added up, over `MEMORY_WARN`.
+  or a digit made `-`), every file in it added up, over `MEMORY_WARN`;
+- the project's own `PLAN.md`, where there is one, and `DIARY.md`, over `PLAN_MD_WARN` and
+  `DIARY_MD_WARN`: a session that reads such a file pays for it again at every reply. The line says to
+  move its finished sections or oldest entries to a file in `old/` with [`move-history`](#move-history-move-old-history-out-of-a-diary-or-plan).
 
 The limits are whole numbers of bytes in `~/.lobster-tools.conf` (commas or underscores allowed):
 
@@ -989,6 +992,8 @@ The limits are whole numbers of bytes in `~/.lobster-tools.conf` (commas or unde
 | `GIT_HISTORY_WARN` | 500,000,000 | the history's size |
 | `CLAUDE_MD_WARN` | 40,000 | `CLAUDE.md` with what it names, and `LOBSTER-RULES.md` on its own |
 | `MEMORY_WARN` | 20,000 | the Claude Code memory |
+| `PLAN_MD_WARN` | 100,000 | the project's `PLAN.md` |
+| `DIARY_MD_WARN` | 100,000 | the project's `DIARY.md` |
 
 A setting that is not such a number stops `session-check` before it looks at anything: exit 2 with
 `session-check: MEMORY_WARN in ~/.lobster-tools.conf is "a lot": give a whole number of bytes, such as
@@ -2161,7 +2166,7 @@ What moves is unchanged, in its old order, with nothing added to it but a newlin
 history had none at its end. In its place one line is left, and a blank one after it:
 
 ```
-Moved by move-history on 2026-12-19T03:09:44Z: 3760 lines (129680 bytes) to lines 1-3760 of "old/DIARY-history.md", SHA-256 b93a8d4c…. It held 80 headings, "2026-01-10: …" to "2026-08-19: …".
+Moved by move-history on 2026-12-19T03:09:46Z: 3760 lines (129680 bytes) to lines 1-3760 of "old/DIARY-history.md", SHA-256 b93a8d4c…. It held 80 headings, "2026-01-10: …" to "2026-08-19: …".
 ```
 
 For a plan it also gives the numbers of the items moved from under a heading that begins "Settled" or
@@ -2616,6 +2621,11 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   plan you name, to the end of a history file, and checks that nothing is lost before it replaces the
   file. Commit both files before and after. `session-check start` now counts the lines it moved, so a
   diary it shortened is not reported as a loss; a diary shortened by hand still is. See "`move-history`".
+- 19 December 2026: `session-check start` and `end` also measure the project's own `PLAN.md` and
+  `DIARY.md`: each size is a fact, and over 100,000 bytes a line under "To tell" says to move the old
+  parts out with `move-history`. So a project with a big one now gets exit 1 until it is trimmed. The
+  limits are `PLAN_MD_WARN` and `DIARY_MD_WARN` in `~/.lobster-tools.conf`; `--json`'s `sizes` has
+  `plan_md` and `diary_md`, null when there is no such file. No exit code changes its meaning.
 
 ## Contributing
 

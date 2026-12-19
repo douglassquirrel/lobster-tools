@@ -218,7 +218,8 @@ class Check:
         self.name = os.path.basename(self.project)
         self.limits = dict(sizes.DEFAULTS)
         self.sizes = {"limits": self.limits, "repositories": [], "claude_md": None,
-                      "lobster_rules_md": None, "memory": None}
+                      "lobster_rules_md": None, "memory": None, "plan_md": None,
+                      "diary_md": None}
 
     def add(self, finding):
         self.findings.append(finding)
@@ -547,6 +548,22 @@ class Check:
             return None
         lines = answer[1].decode("utf-8", "replace").split()
         return lines[0] if lines else None
+
+    def document_sizes(self):
+        """The project's own PLAN.md, where there is one, and DIARY.md (Request 91)."""
+        for name, key, setting, oldest in (
+                ("PLAN.md", "plan_md", "PLAN_MD_WARN", "finished sections"),
+                ("DIARY.md", "diary_md", "DIARY_MD_WARN", "oldest entries")):
+            size, limit = sizes.file_size(os.path.join(self.project, name)), self.limits[setting]
+            if size is None:
+                continue
+            self.sizes[key] = {"bytes": size}
+            if size > limit:
+                self.add(problem("%s is %s bytes, over %s: move its %s to a file in old/ with "
+                                 "move-history before you hand over (LOBSTER-RULES.md, \"Keep your "
+                                 "context small\")" % (name, sizes.thousands(size),
+                                                      sizes.thousands(limit), oldest)))
+            self.add(fact("%s: %s bytes" % (name, sizes.thousands(size))))
 
     def context_sizes(self):
         """CLAUDE.md with what it names, LOBSTER-RULES.md on its own, the Claude Code memory."""
@@ -906,6 +923,7 @@ def main(argv=None):
     run.to_delete()
     lines = run.diary(me, mail_root)
     run.waiting()
+    run.document_sizes()
     run.context_sizes()
     if args.when == "end":
         run.order(conf, me, mail_root, repos)
