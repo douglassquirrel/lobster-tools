@@ -16,7 +16,18 @@ import subprocess
 import sys
 from collections import namedtuple
 
-from lobstertools import claws, compacted, config, context, mail, message, model, order, sizes
+from lobstertools import (
+    claws,
+    compacted,
+    config,
+    context,
+    history,
+    mail,
+    message,
+    model,
+    order,
+    sizes,
+)
 
 Finding = namedtuple("Finding", "kind text")     # kind: first, problem, cannot, notice, fact
 
@@ -155,6 +166,7 @@ STASH_FORMAT = "--format=%gd%x00%ci%x00%gs"     # its name, when it was made, gi
 STASH_AT_THE_END = ": put it back before the handover, or tell the person it is being left and why"
 BATCH_CHECK = "--batch-check=%(objectname) %(objecttype) %(objectsize)"
 BIG_RULE = '(LOBSTER-RULES.md, "Logs and big files stay out of git")'
+NOTE_LINES = 2                  # the line move-history leaves, and the blank one after it
 
 
 def reading(args):
@@ -418,12 +430,42 @@ class Check:
         elif given is None:
             self.add(fact("DIARY.md: %d lines; the last handover gave no length" % lines))
         elif lines < given:
-            self.add(problem("DIARY.md is shorter than the last handover said: %d lines now, %d "
-                             "then. Tell the person before writing anything in it."
-                             % (lines, given), first=True))
+            self.shorter(path, lines, given, last_handover(mail_root, me).headers["Date"])
         else:
             self.add(fact("DIARY.md: %d lines; the last handover gave %d" % (lines, given)))
         return lines
+
+    def shorter(self, path, lines, given, when):
+        """A diary shorter than the last handover said: a fact when the lines move-history says it
+        moved since then make up the difference and its history files still hold them ("Settled"
+        101), else to be told before anything."""
+        with open(path, "rb") as handle:
+            left = [note for note in history.notes(history.split(handle.read()))
+                    if message.parse_date(note.when) > message.parse_date(when)]
+        moved = sum(note.count for note in left)
+        where = ", ".join(dict.fromkeys(note.path for note in left))
+        lost = [note for note in left if not self.still_held(note)]
+        if left and not lost and lines - NOTE_LINES * len(left) + moved >= given:
+            self.add(fact("DIARY.md: %d lines; the last handover gave %d; move-history moved %d since "
+                          "then to %s, and they are all there" % (lines, given, moved, where)))
+            return
+        more = ""
+        if lost:
+            more = (", and %s no longer holds the %d lines move-history moved there"
+                    % (lost[0].path, lost[0].count))
+        elif left:
+            more = ", even with the %d move-history moved since then to %s" % (moved, where)
+        self.add(problem("DIARY.md is shorter than the last handover said: %d lines now, %d then%s. "
+                         "Tell the person before writing anything in it."
+                         % (lines, given, more), first=True))
+
+    def still_held(self, note):
+        """Whether the history file NOTE names, inside the project, holds the lines it says."""
+        path = os.path.realpath(os.path.join(self.project, note.path))
+        if not path.startswith(os.path.realpath(self.project) + os.sep) or not os.path.isfile(path):
+            return False
+        with open(path, "rb") as handle:
+            return history.holds(handle.read(), note)
 
     # sizes (Requests 86 and 82; "Settled" 98, 99)
 

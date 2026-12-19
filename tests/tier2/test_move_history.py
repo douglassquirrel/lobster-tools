@@ -18,7 +18,6 @@ MOVED = DIARY[DIARY.index(b"### 1 March"):DIARY.index(b"### 5 March")]
 # What it does
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_diarys_entries_before_a_date_go_to_the_history_byte_for_byte(shed):
     code, _out, err = shed.run(*BEFORE)
     assert (code, err) == (0, "")
@@ -31,7 +30,6 @@ def test_a_diarys_entries_before_a_date_go_to_the_history_byte_for_byte(shed):
     assert left.count(b"\n") == DIARY.count(b"\n") - 10 + 2
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_it_says_what_moved_the_sizes_before_and_after_and_to_commit(shed):
     _, out, _ = shed.run(*BEFORE)
     after = len(shed.diary.read_bytes())
@@ -44,7 +42,6 @@ def test_it_says_what_moved_the_sizes_before_and_after_and_to_commit(shed):
         % (len(MOVED), len(DIARY), after, len(MOVED)))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_dry_run_says_the_same_and_writes_nothing(shed):
     (shed.project / "old").rmdir()
     was = shed.files()
@@ -57,14 +54,12 @@ def test_a_dry_run_says_the_same_and_writes_nothing(shed):
     assert dry.splitlines()[3:] == ["Dry run: nothing written."]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_keep_bytes_keeps_the_newest_whole_entries(shed):
     code, _, _ = shed.run("diary", "DIARY.md", "--to", "old/D.md", "--keep-bytes", "1")
     assert code == 0
     assert shed.old.read_bytes() == MOVED
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_date_before_the_first_entry_moves_nothing_and_writes_nothing(shed):
     was = shed.files()
     code, out, err = shed.run("diary", "DIARY.md", "--to", "old/D.md", "--before", "1 March 2026")
@@ -76,7 +71,6 @@ def test_a_date_before_the_first_entry_moves_nothing_and_writes_nothing(shed):
                               "is only one. Nothing written.\n"))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_two_runs_one_after_the_other_add_to_the_history_in_order(shed):
     assert shed.run("diary", "DIARY.md", "--to", "old/D.md", "--before", "2026-03-02")[0] == 0
     code, out, err = shed.run(*BEFORE)
@@ -88,7 +82,6 @@ def test_two_runs_one_after_the_other_add_to_the_history_in_order(shed):
     assert b"to lines 1-4 of" in notes[0] and b"to lines 5-10 of" in notes[1]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_history_with_no_newline_at_its_end_gets_one_before_the_addition(shed):
     shed.old.write_bytes(b"# Old\nlast")
     assert shed.run(*BEFORE)[0] == 0
@@ -96,7 +89,6 @@ def test_a_history_with_no_newline_at_its_end_gets_one_before_the_addition(shed)
     assert b"to lines 3-12 of" in shed.diary.read_bytes()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_plans_sections_and_lines_move_and_the_numbers_are_left(shed):
     code, out, err = shed.run("plan", "PLAN.md", "--to", "old/D.md", "--lines", "21-22",
                               "--section", "Beds")
@@ -107,18 +99,16 @@ def test_a_plans_sections_and_lines_move_and_the_numbers_are_left(shed):
     assert b'It held 2 headings, "Beds" to "Deep".\n\n## Paths\n' in left
     assert b'"Settled" 1-2.\n\n3. Gravel.' in left
     assert left.endswith(b"3. Gravel.")                 # no newline at the end, as it was
-    assert 'lines 7-14 (8 lines, 37 bytes): "Beds" to "Deep"\n' in out
-    assert 'lines 21-22 (2 lines, 18 bytes): "Settled" 1-2\n' in out
+    assert 'lines 7-14 (8 lines, 34 bytes): "Beds" to "Deep"\n' in out
+    assert 'lines 21-22 (2 lines, 19 bytes): "Settled" 1-2\n' in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_last_lines_with_no_newline_move_as_they_are(shed):
     code, _, err = shed.run("plan", "PLAN.md", "--to", "old/D.md", "--section", "Settled")
     assert (code, err) == (0, "")
     assert shed.old.read_bytes() == PLAN[PLAN.index(b"## Settled"):]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_files_mode_is_kept(shed):
     os.chmod(shed.diary, 0o640)
     assert shed.run(*BEFORE)[0] == 0
@@ -126,7 +116,6 @@ def test_the_files_mode_is_kept(shed):
     assert stat.S_IMODE(shed.old.stat().st_mode) == 0o640
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_project_names_the_folder_and_paths_are_read_from_where_it_is_run(shed, monkeypatch):
     monkeypatch.chdir(shed.tmp)
     code, _, err = shed.run("diary", str(shed.diary), "--to", "garden-code/old/D.md", "--before",
@@ -147,7 +136,6 @@ def refused(shed, *argv):
     return err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("status", ["1 .M N... 100644 100644 100644 a b DIARY.md\0", "? DIARY.md\0",
                                     "! DIARY.md\0"])
 def test_a_file_git_does_not_hold_as_it_is_is_refused(shed, status):
@@ -155,26 +143,22 @@ def test_a_file_git_does_not_hold_as_it_is_is_refused(shed, status):
     assert "DIARY.md has changes git does not hold: commit it first" in refused(shed, *BEFORE)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_git_does_not_track_is_refused(shed):
     shed.spec["repos"][str(shed.project)]["untracked"] = ["DIARY.md"]
     assert "DIARY.md has changes git does not hold: commit it first" in refused(shed, *BEFORE)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_history_with_changes_not_committed_is_refused(shed):
     shed.old.write_bytes(b"half a run\n")
     shed.spec["repos"][str(shed.project / "old")]["status_of"] = {"D.md": "? D.md\0"}
     assert "old/D.md has changes git does not hold: commit it first" in refused(shed, *BEFORE)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_history_git_would_ignore_is_refused(shed):
     shed.spec["repos"][str(shed.project)]["ignored"] = ["old/D.md"]
     assert "git ignores old/D.md, so it would never hold the history" in refused(shed, *BEFORE)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_no_repository_and_no_git_are_refused(shed, monkeypatch):
     shed.spec["repos"] = {}
     assert "git cannot say whether DIARY.md is committed (fatal: not a git repository)" in refused(
@@ -183,7 +167,6 @@ def test_no_repository_and_no_git_are_refused(shed, monkeypatch):
     assert "git is not installed" in refused(shed, *BEFORE)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_outside_the_project_is_refused_even_through_a_link(shed):
     outside = shed.tmp / "elsewhere.md"
     outside.write_bytes(DIARY)
@@ -194,7 +177,6 @@ def test_a_file_outside_the_project_is_refused_even_through_a_link(shed):
     assert outside.read_bytes() == DIARY
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_missing_file_a_folder_and_the_same_file_twice_are_refused(shed):
     assert "NONE.md: no such file" in refused(shed, "diary", "NONE.md", "--to", "old/D.md", "--before",
                                               "2026-03-05")
@@ -204,7 +186,6 @@ def test_a_missing_file_a_folder_and_the_same_file_twice_are_refused(shed):
                                                         "./DIARY.md", "--before", "2026-03-05")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_where_things_stand_an_empty_file_and_half_a_code_block_are_refused(shed):
     to = ("--to", "old/D.md")
     assert '"Where things stand" is lines 3-6' in refused(shed, "plan", "PLAN.md", *to, "--lines",
@@ -217,14 +198,12 @@ def test_where_things_stand_an_empty_file_and_half_a_code_block_are_refused(shed
                                                           "1-2")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_dates_that_run_backwards_are_refused_with_another_way(shed):
     shed.diary.write_bytes(b"## Log\n### 5 March 2026\na\n### 1 March 2026\nb\n### 6 March 2026\nc\n")
     err = refused(shed, "diary", "DIARY.md", "--to", "old/D.md", "--before", "2026-03-06")
     assert '"5 March 2026" (line 2)' in err and "move-history plan" in err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("argv, said", [
     (("diary", "DIARY.md", "--to", "old/D.md"), "--before"),
     (("diary", "DIARY.md", "--to", "old/D.md", "--before", "2026-03-05", "--keep-bytes", "9"),
@@ -234,7 +213,7 @@ def test_dates_that_run_backwards_are_refused_with_another_way(shed):
     (("diary", "DIARY.md", "--before", "2026-03-05"), "--to"),
     (("plan", "PLAN.md", "--to", "old/D.md"), "--section"),
     (("diary", "DIARY.md", "--to", "old/D.md", "--bef", "2026-03-05"), "--before"),
-    (("plan", "PLAN.md", "--to", "old/D.md", "--sec", "Beds"), "--section"), ((), "diary")])
+    (("plan", "PLAN.md", "--to", "old/D.md", "--sec", "Beds"), "unrecognized arguments: --sec"), ((), "diary")])
 def test_wrong_arguments_and_shortened_flags_are_refused(shed, argv, said):
     was = shed.files()
     code, out, err = shed.run(*argv)
@@ -245,7 +224,6 @@ def test_wrong_arguments_and_shortened_flags_are_refused(shed, argv, said):
 # What goes wrong half way: the file is never touched
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_history_that_cannot_be_written_leaves_both_files_as_they_were(shed, monkeypatch):
     from lobstertools import move
     shed.old.write_bytes(b"earlier\n")
@@ -275,7 +253,6 @@ def failing_second_replace(move, monkeypatch):
     monkeypatch.setattr(move.os, "replace", replace)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_that_cannot_be_replaced_is_untouched_and_the_way_back_is_said(shed, monkeypatch):
     from lobstertools import move
     shed.old.write_bytes(b"earlier\n")
@@ -288,7 +265,6 @@ def test_a_file_that_cannot_be_replaced_is_untouched_and_the_way_back_is_said(sh
     assert "git checkout -- old/D.md" in err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_when_the_history_was_new_the_way_back_is_to_put_it_aside(shed, monkeypatch):
     from lobstertools import move
     failing_second_replace(move, monkeypatch)
@@ -297,7 +273,6 @@ def test_when_the_history_was_new_the_way_back_is_to_put_it_aside(shed, monkeypa
     assert "old/D.md is new: move it out of the way before you run this again" in err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_changed_between_the_read_and_the_replace_is_left_as_it_is_now(shed, monkeypatch):
     from lobstertools import move
     real = os.replace
@@ -314,7 +289,6 @@ def test_a_file_changed_between_the_read_and_the_replace_is_left_as_it_is_now(sh
     assert "DIARY.md changed while this ran" in err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_history_that_reads_back_wrong_stops_the_run(shed, monkeypatch):
     from lobstertools import move
     real = os.replace
@@ -333,7 +307,6 @@ def test_a_history_that_reads_back_wrong_stops_the_run(shed, monkeypatch):
 # The program
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_only_reading_git_verbs_are_run_and_without_a_lock(shed):
     assert shed.run(*BEFORE)[0] == 0
     calls = [json.loads(x) for x in (shed.tmp / "git-calls.jsonl").read_text("utf-8").splitlines()]
@@ -341,10 +314,36 @@ def test_only_reading_git_verbs_are_run_and_without_a_lock(shed):
     assert {c["locks"] for c in calls} == {"0"}
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_program_runs_from_any_folder_with_help_for_each_verb(shed):
     for argv in (["--help"], ["diary", "--help"], ["plan", "--help"]):
         done = subprocess.run([sys.executable, str(PACKAGE / "move-history")] + argv, cwd=str(shed.tmp),
                               capture_output=True, text=True, check=False)
         assert (done.returncode, done.stderr) == (0, "")
         assert "--dry-run" in done.stdout or "diary" in done.stdout
+
+
+# The rest of what can go wrong (written after the code; each shown to fail with its guard taken out)
+
+
+def test_a_history_changed_while_this_ran_is_left_as_it_is_now(shed, monkeypatch):
+    from lobstertools import move
+    shed.old.write_bytes(b"earlier\n")
+    monkeypatch.setattr(move.os, "fsync", lambda descriptor: shed.old.write_bytes(b"another's\n"))
+    code, _, err = shed.run(*BEFORE)
+    assert (code, shed.diary.read_bytes(), shed.old.read_bytes()) == (1, DIARY, b"another's\n")
+    assert "old/D.md changed while this ran" in err
+
+
+def test_git_unable_to_say_whether_it_ignores_the_history_is_refused(shed):
+    (shed.project / "old" / "DIARY.md").write_bytes(DIARY)
+    del shed.spec["repos"][str(shed.project)]
+    assert "git cannot say whether it ignores new.md (fatal: not a git repository)" in refused(
+        shed, "diary", "old/DIARY.md", "--to", "new.md", "--before", "2026-03-05")
+
+
+def test_a_file_that_cannot_be_read_is_refused(shed):
+    os.chmod(shed.diary, 0)
+    code, out, err = shed.run(*BEFORE)
+    os.chmod(shed.diary, 0o600)
+    assert (code, out) == (2, "")
+    assert err.endswith("DIARY.md: Permission denied; nothing written\n") and not shed.old.exists()

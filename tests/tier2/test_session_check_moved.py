@@ -20,7 +20,6 @@ def shorten(env, when=AFTER, kept=10, path="old/D.md", held=None):
         b"## Log\n" + history.note(when, MOVED, 1, path, [], {}) + b"\n" + b"line\n" * (kept - 1))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_lines_moved_since_the_handover_and_still_held_are_no_loss(env):
     env.handover("DIARY.md is 30 lines.\n")
     shorten(env)
@@ -30,7 +29,6 @@ def test_lines_moved_since_the_handover_and_still_held_are_no_loss(env):
             "old/D.md, and they are all there") in facts(out)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_one_line_lost_beside_the_move_is_still_told(env):
     env.handover("DIARY.md is 31 lines.\n")
     shorten(env)
@@ -40,7 +38,6 @@ def test_one_line_lost_beside_the_move_is_still_told(env):
                             "even with the 20 move-history moved since then to old/D.md." + TELL_HIM)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("held", [b"", b"".join(MOVED[:-1]), b"".join(MOVED).replace(b"7", b"8")])
 def test_a_history_that_no_longer_holds_them_is_told_first(env, held):
     env.handover("DIARY.md is 30 lines.\n")
@@ -52,7 +49,6 @@ def test_a_history_that_no_longer_holds_them_is_told_first(env, held):
                             + TELL_HIM)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_missing_history_and_one_outside_the_project_hold_nothing(env):
     env.handover("DIARY.md is 30 lines.\n")
     shorten(env)
@@ -62,7 +58,6 @@ def test_a_missing_history_and_one_outside_the_project_hold_nothing(env):
     assert "and ../D.md no longer holds the 20 lines" in tell(env.run("start")[1])[0]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_lines_moved_before_the_handover_do_not_hide_a_loss(env):
     env.handover("DIARY.md is 30 lines.\n")
     shorten(env, when="2026-10-10T08:59:59Z")

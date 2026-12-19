@@ -74,6 +74,11 @@ background as `lobster-mail wait` is, returns when the Mac is on its battery wit
 30 per cent, so the session can say so before the Mac runs down. It only reads (`pmset -g batt`),
 and does nothing about a low battery but say so.
 
+The twelfth is **`move-history`**, which moves the old entries of a diary, or the finished sections of
+a plan, to the end of a history file, byte for byte, so that the file a session reads stays small. It
+writes the history first, reads it back, checks that what moved and what was kept are together the
+original, and only then replaces the file; it refuses unless git already holds both files.
+
 ## Requirements
 
 - macOS with the command-line developer tools, which give `/usr/bin/python3` (Python 3.9 or
@@ -798,7 +803,8 @@ folder, at the start only).
 - **`_to_delete/`**: how many things, their total size, and the one put there last.
 - **The diary**: `DIARY.md`'s length in lines beside the length the last handover gave (its
   `Diary-Lines:` header from `handover --diary`, failing that "N lines" within a few words after
-  "DIARY.md" in its text). A diary shorter than that is the first line printed.
+  "DIARY.md" in its text). A diary shorter than that is the first line printed, unless `move-history`
+  moved the difference since and its history file still holds it.
 - **What waits**: items in `inbox/` other than `README.md` and `done/`; files at the top of
   `dreams/`.
 - **At the end** also: each commit not pushed, by its one line; whether `DIARY.md` has changes not
@@ -2130,6 +2136,64 @@ battery: nothing to report: in 3 seconds the Mac was never on its battery with t
 | 4 | The battery cannot be read: not a Mac; `pmset` not found, failing or not answering in 10 seconds; output not understood (shown, without the battery's id). `wait` only: a Mac with no battery |
 | 5 | `wait`: the timeout passed with nothing to report |
 
+### `move-history`: move old history out of a diary or plan
+
+```
+move-history diary FILE --to HISTORY (--before DATE | --keep-bytes N) [--project DIR] [--dry-run]
+move-history plan  FILE --to HISTORY (--section HEADING | --lines A-B)... [--project DIR] [--dry-run]
+```
+
+Run from the project's folder, on its own files. FILE and HISTORY must both be inside that folder (or
+`--project DIR`), and both committed as they are now: git then holds the original whatever happens.
+HISTORY is added to when it is there and made, with its folder, when it is not.
+
+- **`diary`** moves whole entries from the top of `## Log`: those older than `--before DATE` (`2026-12-19`
+  or `"19 December 2026"`), or all but the newest that come to `--keep-bytes N` bytes or fewer. An entry is
+  a `###` heading with a date in it and everything under it; one with no date goes with the one before it,
+  and a heading inside a code block is not a heading. The newest entry always stays, and nothing above
+  `## Log` moves. If the dates run backwards in what would move, it refuses and names the two headings.
+- **`plan`** moves the sections named, each to the next heading of its level or higher, and the lines
+  given (counted from 1, both ends moved), as many of each as you like. `--section` takes the whole
+  heading, or a beginning that only one heading has. It works on any Markdown file, a diary's odd corners
+  included. It does not judge what is finished: you say which.
+
+What moves is unchanged, in its old order, with nothing added to it but a newline before it when the
+history had none at its end. In its place one line is left, and a blank one after it:
+
+```
+Moved by move-history on 2026-12-19T03:09:44Z: 3760 lines (129680 bytes) to lines 1-3760 of "old/DIARY-history.md", SHA-256 b93a8d4c…. It held 80 headings, "2026-01-10: …" to "2026-08-19: …".
+```
+
+For a plan it also gives the numbers of the items moved from under a heading that begins "Settled" or
+"Open questions" (`"Settled" 1-40; open questions 2, 9.`), so a rule that cites one can still be followed.
+Do not edit the line: `session-check start` reads it. When the diary is shorter than the last handover
+said, `session-check` counts the lines moved since, once it has checked by their SHA-256 that the history
+still holds them, and reports no loss; if it no longer holds them, or they do not make up the difference,
+it says so first of all.
+
+Real output, 19 December 2026, on an invented diary:
+
+```
+$ move-history diary DIARY.md --to old/DIARY-history.md --before 2026-09-01 --dry-run
+lines 9-3768 (3,760 lines, 129,680 bytes): "2026-01-10: café $HOME `x`" to "2026-08-19: café $HOME `x`"
+DIARY.md: 4,238 lines, 145,941 bytes before; 480 lines, 16,537 bytes after
+old/DIARY-history.md: new; 3,760 lines, 129,680 bytes after
+Dry run: nothing written.
+```
+
+The real run prints the same three lines, then:
+
+```
+Moved. Checked: what moved and what was kept, put together, are the original.
+Commit both files now, so that git holds the move.
+```
+
+| Code | Meaning |
+|------|---------|
+| 0 | Moved; or nothing to move, which it says; or a dry run |
+| 1 | It went wrong once the writing had begun: a full disk, a file changed by someone else meanwhile, a history that does not read back. FILE is untouched. The message says whether HISTORY already holds a copy of what was to move, and how to put it back before another run. A partial copy is named and left, never deleted |
+| 2 | Refused, nothing written: bad arguments; a file outside the project's folder, not there, not committed as it is, or not in a repository; a HISTORY git ignores; "Where things stand" among what would move; a section not found, or found twice; lines that overlap or cut a code block; dates that run backwards; a code block never closed; nothing left in FILE |
+
 ## Errors and exit codes
 
 Every failure is one line on standard error, `lobster-mail <verb>: <what happened> (<what to do>)`,
@@ -2213,7 +2277,7 @@ never through a shell (and no signal sent but from `alive` and `stop_job` there)
 `run_command` in `secrets.py`, which starts the command a person gives `secrets run`, never through
 a shell, and inside `run_item` in `each.py`, which starts the command a person gives `each`, never
 through a shell, and inside `run_pmset` in `battery.py`, which runs `pmset -g batt` and takes no
-argument from outside;
+argument from outside (`move-history` asks git through `run_git`, reading verbs only);
 every verb leaves the same set
 of message files (bytes and names) or adds exactly the two it says; session-check leaves the
 project and the mail root byte for byte the same and gives git only reading verbs, but for the
@@ -2355,6 +2419,9 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   no flag for the charger being plugged in or unplugged, does not report Low Power Mode, and has no
   daemon: nothing watches unless a `battery wait` is running. Not checked: whether a background
   `battery wait` outlives the Claude Code session that started it.
+- `move-history` knows an entry by a `###` heading under one `## Log`, and a date written `19 December
+  2026` or `2026-12-19`. A diary laid out otherwise is refused; `move-history plan --lines` still moves
+  any lines of it. It does not shorten "Where things stand", commit anything, or judge what is finished.
 
 ## Notes for users
 
@@ -2545,6 +2612,10 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   was `--transcript`, `--sess` was `--session`): it refuses it, exit 2, as every command should
   (rule 7 of the shared rules). Spell a flag out in full. The other commands of this repository still
   accept shortened flags; they are put right at their next change.
+- 19 December 2026: a new command, `move-history`, moves the old entries of a diary, or the sections of a
+  plan you name, to the end of a history file, and checks that nothing is lost before it replaces the
+  file. Commit both files before and after. `session-check start` now counts the lines it moved, so a
+  diary it shortened is not reported as a loss; a diary shortened by hand still is. See "`move-history`".
 
 ## Contributing
 
