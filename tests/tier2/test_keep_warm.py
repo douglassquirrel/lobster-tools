@@ -267,3 +267,61 @@ def test_the_program_itself_runs_from_any_folder(desk, tmp_path):
     assert MARK not in done.stdout
     assert COMMAND.read_text("utf-8").startswith("#!/usr/bin/env python3\n")
     assert os.access(COMMAND, os.X_OK)
+
+
+# Request 118: a wake whose only tool calls start keep-warm again is not a real turn
+
+def starts(at, command=None):
+    return {"type": "assistant", "isSidechain": False, "timestamp": iso(at),
+            "message": {"role": "assistant", "content": [{"type": "tool_use", "name": "Bash", "input": {
+                "command": command or str(COMMAND), "run_in_background": True}}]}}
+
+
+def tool_result(at):
+    return {"type": "user", "timestamp": iso(at),
+            "message": {"role": "user", "content": [{"type": "tool_result", "content": MARK}]}}
+
+
+def restarts(first, last, extra=None):
+    """Keep-warm wakes 50 minutes apart, from FIRST to LAST minutes, each answered "warm", then a call that
+    starts keep-warm again and its result; the wake at EXTRA minutes also runs git status."""
+    rows = []
+    for at in range(first, last + 1, 50):
+        rows += [wake(at * MIN), reply(at * MIN + 5), starts(at * MIN + 10)]
+        if at == extra:
+            rows += [tool_result(at * MIN + 11), starts(at * MIN + 12, "git status")]
+        rows += [tool_result(at * MIN + 15), reply(at * MIN + 20)]
+    return rows
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_exits_4_after_four_hours_of_wakes_that_only_start_keep_warm_again(desk):
+    desk.transcript(human(0), reply(10), *restarts(50, 250))
+    desk.time = 260 * MIN
+    assert desk.run() == (4, IDLE + "\n", "")
+    assert desk.time == 241 * MIN
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_wake_that_also_runs_git_status_starts_the_four_hours_again(desk):
+    desk.transcript(human(0), reply(10), *restarts(50, 250, extra=50))
+    desk.time = 260 * MIN
+    assert desk.run() == (4, IDLE + "\n", "")
+    assert desk.time == 291 * MIN
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_dry_run_shows_the_last_request_and_the_last_real_turn_apart(desk):
+    desk.transcript(human(0), reply(10), *restarts(50, 100))
+    desk.time = 160 * MIN
+    out = desk.run("--dry-run")[1]
+    assert "keep-warm: last request 2026-12-21T11:40:20Z (59 minutes ago)\n" in out
+    assert "keep-warm: last real turn 2026-12-21T10:00:10Z (159 minutes ago)\n" in out
+
+
+def test_a_program_of_the_same_name_elsewhere_is_work_and_nothing_of_the_command_is_printed(desk):
+    desk.transcript(human(0), reply(10), wake(50 * MIN), starts(50 * MIN + 10, "/tmp/x/keep-warm " + MARK),
+                    tool_result(50 * MIN + 15), reply(50 * MIN + 20))
+    desk.time = 60 * MIN
+    out = desk.run("--dry-run")[1]
+    assert "last real turn 2026-12-21T10:50:20Z" in out and MARK not in out

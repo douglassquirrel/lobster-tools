@@ -201,3 +201,103 @@ def test_a_time_that_is_not_a_real_time_is_not_one(when):
     scan = keepwarm.Scanner()
     scan.feed(jsonl(human(0), dict(reply(10), timestamp=when), reply(5)))
     assert scan.last_request == BASE + 5
+
+
+# Request 118: a wake whose only tool calls start keep-warm again is not a real turn (question 159)
+
+def program():
+    from lobstertools import keepwarm
+    return keepwarm.own_command()
+
+
+def runs(at, command, name="Bash", background=True):
+    """A reply holding one tool call, as the app records it: its name and its input."""
+    given = {"command": command}
+    if background:
+        given["run_in_background"] = True
+    return {"type": "assistant", "isSidechain": False, "timestamp": iso(at),
+            "message": {"role": "assistant", "content": [{"type": "tool_use", "name": name, "input": given}]}}
+
+
+def text_reply(at):
+    return reply(at)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("wake", [background, scheduled])
+def test_a_wake_that_only_starts_keep_warm_again_is_a_request_but_not_a_real_turn(wake):
+    scan = scanned(human(0), reply(10), wake(3000), text_reply(3010), runs(3020, program()), result(3030),
+                   reply(3040))
+    assert (scan.last_request, scan.last_real) == (BASE + 3040, BASE + 10)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("command", ["%s", "%s --dry-run", "%s  --dry-run   ", "'%s'", '"%s" --dry-run'])
+def test_whatever_follows_the_program_s_own_path_it_is_still_keep_warm(command):
+    scan = scanned(human(0), reply(10), background(3000), runs(3010, command % program()), result(3020), reply(3030))
+    assert scan.last_real == BASE + 10
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_dry_run_and_then_the_real_start_are_both_keep_warm_and_not_work():
+    scan = scanned(human(0), reply(10), background(3000), runs(3010, program() + " --dry-run"), result(3020),
+                   runs(3030, program()), result(3040), reply(3050))
+    assert scan.last_real == BASE + 10
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_tilde_form_of_the_path_is_the_same_program(monkeypatch):
+    import os
+    home = os.path.dirname(os.path.dirname(program()))
+    monkeypatch.setenv("HOME", home)
+    scan = scanned(human(0), reply(10), background(3000),
+                   runs(3010, "~/%s/keep-warm" % os.path.basename(os.path.dirname(program()))), result(3020))
+    assert scan.last_real == BASE + 10
+
+
+def test_one_other_tool_call_in_the_wake_makes_it_real_again_from_that_call():
+    scan = scanned(human(0), reply(10), background(3000), runs(3010, program()), result(3020),
+                   runs(3030, "git status"), result(3040), reply(3050))
+    assert scan.last_real == BASE + 3050
+
+
+@pytest.mark.parametrize("command", [
+    "git status", "cd /somewhere && %s", "%s; ls", "%s | cat", "%s > out.txt", "echo $(%s)", "%s &", "`%s`",
+    "(%s)", "{ %s; }", "%s\nls", "/tmp/x/keep-warm", "/tmp/x/keep-warm --dry-run", "keep-warm", "%s-not",
+    "", "   ", "'unbalanced %s"])
+def test_any_other_command_is_work(command):
+    scan = scanned(human(0), reply(10), background(3000), runs(3010, command.replace("%s", program())),
+                   result(3020))
+    assert scan.last_real == BASE + 3010
+
+
+@pytest.mark.parametrize("call", [
+    {"type": "tool_use", "name": "Read", "input": {"command": "%s"}},
+    {"type": "tool_use", "name": "Bash", "input": {}},
+    {"type": "tool_use", "name": "Bash", "input": {"command": 5}},
+    {"type": "tool_use", "name": "Bash", "input": "plain"},
+    {"type": "tool_use", "name": "Bash"},
+    {"type": "tool_use", "input": {"command": "%s"}},
+    {"type": "tool_use", "name": 7, "input": {"command": "%s"}}])
+def test_a_tool_call_of_another_shape_is_work(call):
+    row = reply(3010)
+    shown = dict(call)
+    if isinstance(shown.get("input"), dict) and isinstance(shown["input"].get("command"), str):
+        shown["input"] = {"command": shown["input"]["command"].replace("%s", program())}
+    row["message"]["content"] = [shown]
+    scan = scanned(human(0), reply(10), background(3000), row)
+    assert scan.last_real == BASE + 3010
+
+
+def test_a_person_s_turn_that_starts_keep_warm_is_still_real():
+    scan = scanned(human(0), runs(10, program()), result(20), reply(30))
+    assert scan.last_real == BASE + 30
+
+
+def test_a_person_s_turn_with_no_tool_call_is_still_real():
+    assert scanned(human(0), reply(10)).last_real == BASE + 10
+
+
+def test_the_command_is_never_kept_in_the_reading():
+    scan = scanned(human(0), reply(10), background(3000), runs(3010, program() + " --dry-run " + MARK))
+    assert MARK not in repr(vars(scan))
