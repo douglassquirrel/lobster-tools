@@ -111,7 +111,6 @@ def quiet_text():
     return ('Keep-warm: quiet 50 minutes. Answer "warm" and start me again: %s\n%s\n' % (COMMAND, STOP))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_dry_run_prints_what_it_found_and_exits_at_once(desk):
     desk.transcript(human(0), reply(10), wake(40 * MIN), reply(40 * MIN + 5))
     desk.time = 55 * MIN
@@ -351,7 +350,6 @@ def append_reading(path, text):
         handle.write(text.encode("utf-8"))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_exits_5_at_once_at_its_start_when_the_newest_reading_shows_the_week_used_up(desk):
     desk.transcript(human(0), reply(10))
     desk.time = 20
@@ -360,7 +358,6 @@ def test_exits_5_at_once_at_its_start_when_the_newest_reading_shows_the_week_use
     assert desk.sleeps == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_exits_5_at_the_next_look_when_a_new_line_shows_100(desk):
     desk.transcript(human(0), reply(10))
     desk.time = 20
@@ -388,7 +385,6 @@ def test_no_file_an_empty_one_or_one_without_a_reading_changes_nothing(desk, dat
     assert desk.run() == (0, quiet_text(), "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_broken_last_line_after_a_good_one_uses_the_good_one(desk):
     desk.transcript(human(0), reply(10))
     desk.time = 20
@@ -396,7 +392,6 @@ def test_a_broken_last_line_after_a_good_one_uses_the_good_one(desk):
     assert desk.run() == (5, USED, "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_setting_names_the_file_and_the_default_is_then_not_read(desk):
     desk.transcript(human(0), reply(10))
     desk.time = 10 + 49 * MIN
@@ -407,7 +402,6 @@ def test_the_setting_names_the_file_and_the_default_is_then_not_read(desk):
     assert desk.run() == (5, USED, "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_exit_5_comes_before_the_fifty_minutes_and_the_four_hours(desk):
     desk.transcript(human(0), reply(10))
     desk.time = 5 * 3600
@@ -423,7 +417,6 @@ def test_a_missing_transcript_or_id_is_still_exit_3_whatever_the_readings_say(de
     assert desk.run()[0] == 3
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_readings_file_is_never_written_and_nothing_of_it_but_its_figures_is_printed(desk):
     desk.transcript(human(0), reply(10))
     desk.time = 20
@@ -435,7 +428,6 @@ def test_the_readings_file_is_never_written_and_nothing_of_it_but_its_figures_is
     assert list(desk.work.iterdir()) == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_of_a_hundred_thousand_lines_is_no_trouble(desk):
     desk.transcript(human(0), reply(10))
     desk.time = 20
@@ -451,7 +443,6 @@ def dry_lines(desk):
 DEFAULT = ".bernstein/usage-readings.jsonl"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_dry_run_says_what_it_found_in_the_readings(desk):
     desk.transcript(human(0), reply(10))
     desk.time = 10 * MIN
@@ -474,7 +465,6 @@ def test_dry_run_says_what_it_found_in_the_readings(desk):
     assert dry_lines(desk)[0].endswith("weekly 100, resets 2026-12-21T09:59:00Z; its week has ended, so it is ignored")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")
 def test_dry_run_says_when_the_file_cannot_be_read(desk):
     desk.transcript(human(0), reply(10))
@@ -484,7 +474,6 @@ def test_dry_run_says_when_the_file_cannot_be_read(desk):
                                   % path)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_help_names_exit_5_and_the_setting(desk):
     out = desk.run("--help")[1]
     assert "exit 5" in out and "USAGE_READINGS" in out and "not used" not in out

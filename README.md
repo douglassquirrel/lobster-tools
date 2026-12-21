@@ -2271,6 +2271,7 @@ transcript's text, and it writes nothing anywhere: no log and no file.
 | 2 | An argument it does not know (a shortened flag too). |
 | 3 | The transcript cannot be found or read, `CLAUDE_CODE_SESSION_ID` is not set or not of the form known, or the transcript holds no request yet; the reason is on stderr. |
 | 4 | No **real** turn for 4 hours: prints `Keep-warm: idle 4 hours. Mail bernstein "Idle: still needed?" and do not start me again until told.` Do not start it again until told. |
+| 5 | The weekly allowance is used up (see below): prints `Keep-warm: the weekly allowance is used up (reading of TIME). Do not start me again until it resets at RESETS.` and a second line to tell Squirrel. Do not start it again until told. |
 
 A **real** turn is one a person or a peer began, or a wake (a background command's return, a timer) in
 which the session made at least one tool call other than starting `keep-warm` again. A wake answered with
@@ -2278,9 +2279,18 @@ text alone ("warm"), and one whose only tool calls are Bash calls of one simple 
 checkout's `keep-warm` (by its own path, `--dry-run` too), is a request, so it keeps the cache warm, but it
 is not real: four hours of nothing else is the 4 hours of exit 4. (A compound command such as `cd x && keep-warm`,
 another program of the same name, or any other tool call is work. Only the tool's name and the command's
-first word are looked at, and nothing of the command is printed.) Exit 5, for
-the weekly allowance at 100%, is not built: a transcript holds no such figure and no program can read the
-app's usage (PLAN.md, open question 156).
+first word are looked at, and nothing of the command is printed.)
+
+**The weekly allowance (exit 5).** When the week's allowance is used up, extra usage is drawn and the cache may
+last only 5 minutes, so a wake saves nothing. At its start and at each look `keep-warm` reads the **newest line
+of the readings file that parses** (a JSON object with `weekly`, a number, and `resets`, a time), the one
+bernstein-tools' `conduct usage record` appends to: the setting `USAGE_READINGS` in `~/.lobster-tools.conf`,
+default `~/.bernstein/usage-readings.jsonl`. With `weekly` 100 or more and `resets` still in the future it
+prints `Keep-warm: the weekly allowance is used up (reading of TIME). Do not start me again until it resets at
+RESETS.` and `Tell Squirrel this line in chat.`, and exits 5; start it again only when told. A reading whose week
+has ended is ignored. No file, an empty one, an unreadable one, or none that parses: it carries on as before.
+It reads only the end of the file, a block at a time, and never writes it. The reading is up to two hours old, so
+a few wasted wakes past 100% can happen; it does not use `conduct usage`'s estimate of now.
 
 **Stop it before the handover.** The app does not archive a session that has a command still running.
 `lobster-mail start` prints, at every start, resume and clear, a step 5 saying to run `keep-warm` in the
@@ -2747,6 +2757,11 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   30-minute timer: it returns after 50 minutes with no request in the session's transcript, exit 4 after
   4 hours with no real turn, 3 when the transcript cannot be found. `lobster-mail start` now ends its
   list with a step 5 telling a session to run it, and to stop it before the handover.
+- 21 December 2026: `keep-warm` (Requests 118 and 119): a wake whose only tool calls start `keep-warm` again (a Bash call
+  of one simple command that runs it by its own path, `--dry-run` too) is no longer a real turn, so the 4 idle hours now
+  end in exit 4 (before, every restart counted as work). New exit 5: the newest reading in `USAGE_READINGS` (default
+  `~/.bernstein/usage-readings.jsonl`) shows `weekly` 100 or more and its week not over: tell Squirrel, and do not start it
+  again until told. `--dry-run` has a line about the readings file.
 
 ## Contributing
 

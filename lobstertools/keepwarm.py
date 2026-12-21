@@ -9,18 +9,20 @@ and writes nothing anywhere.
 """
 import argparse
 import calendar
+import collections
 import datetime
 import json
+import math
 import os
 import re
 import shlex
 import sys
 import time
 
-from lobstertools import model
+from lobstertools import config, context, model
 
 PROG = "keep-warm"
-EXIT_OK, EXIT_USAGE, EXIT_CANNOT, EXIT_IDLE = 0, 2, 3, 4
+EXIT_OK, EXIT_USAGE, EXIT_CANNOT, EXIT_IDLE, EXIT_USED = 0, 2, 3, 4, 5
 QUIET = 50 * 60            # seconds without a request after which the session is woken
 IDLE = 4 * 60 * 60         # seconds without a real turn after which it is not woken again
 EVERY = 60                 # how often it looks at the transcript, in seconds
@@ -163,6 +165,70 @@ def decide(scan, now):
     return "wait"
 
 
+READINGS = os.path.join(".bernstein", "usage-readings.jsonl")
+Reading = collections.namedtuple("Reading", "time time_at weekly resets resets_at")
+
+
+def readings_path(home):
+    """The readings file: USAGE_READINGS in ~/.lobster-tools.conf, else bernstein-tools' own default."""
+    try:
+        conf = config.read_conf(home)
+    except (config.ConfigError, OSError, UnicodeDecodeError):
+        conf = {}
+    return conf.get("USAGE_READINGS") or os.path.join(home, READINGS)
+
+
+def as_reading(line):
+    """A Reading from one line of the readings file, or None when it is not one: JSON of an object with
+    `weekly` (a finite number) and `resets` (a time). `time` is kept when it is a time."""
+    try:
+        row = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(row, dict):
+        return None
+    weekly, resets_at = row.get("weekly"), seconds(row.get("resets"))
+    if (isinstance(weekly, bool) or not isinstance(weekly, (int, float)) or not math.isfinite(weekly)
+            or resets_at is None):
+        return None
+    time_at = seconds(row.get("time"))
+    return Reading(stamp(time_at) if time_at is not None else None, time_at, weekly, stamp(resets_at),
+                   resets_at)
+
+
+def newest_reading(path):
+    """(Reading, None) from the newest line of the readings file that is one, or (None, why) in words for
+    --dry-run. The file is read from its end, a block at a time, and no further than it must."""
+    if not os.path.exists(path):
+        return None, "none there"
+    lines = context.lines_from_the_end(path)
+    seen = False
+    try:
+        for line in lines:
+            if not line.strip():
+                continue
+            seen = True
+            found = as_reading(line)
+            if found is not None:
+                return found, None
+    except OSError as problem:
+        return None, "could not be read (%s)" % problem.strerror
+    finally:
+        lines.close()
+    return None, "no line with weekly and resets" if seen else "empty"
+
+
+def used_up(reading, at):
+    """Whether the reading shows the week used up: 100 or more, and its week not over."""
+    return reading.weekly >= 100 and reading.resets_at > at
+
+
+def used_lines(time_text, resets_text):
+    return ["Keep-warm: the weekly allowance is used up (reading of %s). Do not start me again until it "
+            "resets at %s." % (time_text or "an unknown time", resets_text),
+            "Tell Squirrel this line in chat."]
+
+
 def quiet_line(command):
     return 'Keep-warm: quiet 50 minutes. Answer "warm" and start me again: %s' % command
 
@@ -204,16 +270,38 @@ def ago(then, at):
 
 def would(verdict):
     return {"wait": "would wait", "quiet": "would exit 0: quiet 50 minutes",
-            "idle": "would exit 4: idle 4 hours"}[verdict]
+            "idle": "would exit 4: idle 4 hours",
+            "used": "would exit 5: the weekly allowance is used up"}[verdict]
 
 
-def dry_run(path, scan):
+def judge(scan, reading, at):
+    """"used", "idle", "quiet" or "wait": the weekly allowance first, then the transcript's times."""
+    if reading is not None and used_up(reading, at):
+        return "used"
+    return decide(scan, at)
+
+
+def readings_words(path, reading, why, at):
+    """The --dry-run line about the readings file."""
+    if reading is None:
+        return "%s: readings %s: %s; no exit 5" % (PROG, path, why)
+    when = "(no time)" if reading.time is None else "%s (%s)" % (reading.time, ago(reading.time_at, at))
+    if reading.resets_at <= at:
+        end = "its week has ended, so it is ignored"
+    else:
+        end = "would exit 5" if used_up(reading, at) else "would not exit 5"
+    return "%s: readings %s: newest %s, weekly %g, resets %s; %s" % (
+        PROG, path, when, reading.weekly, reading.resets, end)
+
+
+def dry_run(path, scan, readings, found):
     moment = now()
     real = scan.last_real if scan.last_real is not None else scan.last_request
     print("%s: transcript %s" % (PROG, path))
     print("%s: last request %s (%s)" % (PROG, stamp(scan.last_request), ago(scan.last_request, moment)))
     print("%s: last real turn %s (%s)" % (PROG, stamp(real), ago(real, moment)))
-    print("%s: %s" % (PROG, would(decide(scan, moment))))
+    print(readings_words(readings, found[0], found[1], moment))
+    print("%s: %s" % (PROG, would(judge(scan, found[0], moment))))
     return EXIT_OK
 
 
@@ -228,7 +316,10 @@ exit 4  no real turn for 4 hours (only wakes of its own, answered with text): pr
         bernstein "Idle: still needed?" and do not start it again until told.
 exit 3  the transcript cannot be found or read, or has no request yet; the reason is on stderr.
 exit 2  an argument it does not know (a shortened flag included).
-exit 5 is not used: the weekly allowance cannot be read by a program (PLAN.md, question 156).
+exit 5  the weekly allowance is used up: the newest reading in the readings file (USAGE_READINGS in
+        ~/.lobster-tools.conf, default ~/.bernstein/usage-readings.jsonl) shows weekly 100 or more and its
+        week not over; prints a line to tell Squirrel, and do not start it again until the week resets.
+        No file, an empty or an unreadable one, or no reading that parses: it carries on as before.
 
 A real turn is one a person or a peer began, or a wake in which the session made a tool call other than
 starting keep-warm again (a Bash call running this program by its own path).
@@ -248,17 +339,23 @@ def parse(argv):
 
 def main(argv=None):
     args = parse(argv)
+    home = os.path.expanduser("~")
     try:
-        path, _ = model.transcript_path(os.environ, os.path.expanduser("~"))
+        path, _ = model.transcript_path(os.environ, home)
         scan = Scanner()
         look = Look(path, scan)
         look()
         if scan.last_request is None:
             raise CannotRead("the transcript holds no request yet")
+        readings = readings_path(home)
         if args.dry_run:
-            return dry_run(path, scan)
+            return dry_run(path, scan, readings, newest_reading(readings))
         while True:
-            verdict = decide(scan, now())
+            reading = newest_reading(readings)[0]
+            verdict = judge(scan, reading, now())
+            if verdict == "used":
+                print("\n".join(used_lines(reading.time, reading.resets)))
+                return EXIT_USED
             if verdict == "quiet":
                 print(quiet_line(own_command()))
                 print(STOP_LINE)
