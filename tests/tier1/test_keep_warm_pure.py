@@ -297,3 +297,123 @@ def test_a_person_s_turn_with_no_tool_call_is_still_real():
 def test_the_command_is_never_kept_in_the_reading():
     scan = scanned(human(0), reply(10), background(3000), runs(3010, program() + " --dry-run " + MARK))
     assert MARK not in repr(vars(scan))
+
+
+# Request 119: exit 5 from the readings file (question 160)
+
+DAY = 24 * 3600
+
+
+def line(at, weekly=38, resets=5 * DAY, **more):
+    """One reading as `conduct usage record` appends it, with invented figures."""
+    given = {"time": iso(at, fraction=False), "weekly": weekly, "resets": iso(resets, fraction=False),
+             "fable": 0, "spent": 137.86, "cap": 200.0, "credits": None, "currency": "GBP", "source": MARK}
+    given.update(more)
+    return json.dumps(given) + "\n"
+
+
+def readings_file(tmp_path, *lines, data=None, name="usage-readings.jsonl"):
+    path = tmp_path / name
+    path.write_bytes(data if data is not None else "".join(lines).encode("utf-8"))
+    return str(path)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_newest_line_is_the_reading(tmp_path):
+    from lobstertools import keepwarm
+    path = readings_file(tmp_path, line(0, 10), line(600, 38), line(1200, 41))
+    reading, why = keepwarm.newest_reading(path)
+    assert why is None
+    assert (reading.time, reading.weekly, reading.resets) == (
+        "2026-12-21T10:20:00Z", 41, "2026-12-26T10:00:00Z")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("bad", [
+    "not json\n", "[1, 2]\n", "42\n", "{}\n", '{"weekly": 100}\n', '{"resets": "2026-12-26T10:00:00Z"}\n',
+    '{"weekly": "100", "resets": "2026-12-26T10:00:00Z"}\n',
+    '{"weekly": true, "resets": "2026-12-26T10:00:00Z"}\n',
+    '{"weekly": null, "resets": "2026-12-26T10:00:00Z"}\n',
+    '{"weekly": 100, "resets": "soon"}\n', '{"weekly": 100, "resets": 5}\n',
+    '{"weekly": NaN, "resets": "2026-12-26T10:00:00Z"}\n',
+    '{"weekly": 1e999, "resets": "2026-12-26T10:00:00Z"}\n', '\n', '   \n', '{"weekly": 100, "res'])
+def test_a_last_line_that_is_no_reading_is_passed_over_for_the_one_before(tmp_path, bad):
+    from lobstertools import keepwarm
+    path = readings_file(tmp_path, line(0, 61), bad)
+    reading, why = keepwarm.newest_reading(path)
+    assert why is None and (reading.weekly, reading.time) == (61, "2026-12-21T10:00:00Z")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_no_file_an_empty_one_and_one_with_no_reading_say_why(tmp_path):
+    from lobstertools import keepwarm
+    assert keepwarm.newest_reading(str(tmp_path / "none.jsonl")) == (None, "none there")
+    assert keepwarm.newest_reading(readings_file(tmp_path, data=b"")) == (None, "empty")
+    assert keepwarm.newest_reading(readings_file(tmp_path, data=b"\n  \n\n")) == (None, "empty")
+    assert keepwarm.newest_reading(readings_file(tmp_path, "oops\n", "{}\n")) == (
+        None, "no line with weekly and resets")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_file_that_cannot_be_read_says_so(tmp_path):
+    import os
+
+    from lobstertools import keepwarm
+    if os.geteuid() == 0:
+        pytest.skip("root reads everything")
+    path = readings_file(tmp_path, line(0))
+    os.chmod(path, 0)
+    reading, why = keepwarm.newest_reading(path)
+    assert reading is None and why == "could not be read (Permission denied)"
+    assert keepwarm.newest_reading(str(tmp_path))[1].startswith("could not be read (")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_big_file_is_read_from_its_end_and_no_further_than_it_must(tmp_path, monkeypatch):
+    from lobstertools import context, keepwarm
+    body = "".join(line(n, n % 100) for n in range(100000))
+    path = readings_file(tmp_path, data=(body + line(100000, 77)).encode("utf-8"))
+    taken = []
+    real = context.lines_from_the_end
+
+    def counting(*args, **kwargs):
+        for row in real(*args, **kwargs):
+            taken.append(row)
+            yield row
+
+    monkeypatch.setattr(context, "lines_from_the_end", counting)
+    reading, _ = keepwarm.newest_reading(path)
+    assert reading.weekly == 77 and len(taken) <= 2
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("weekly,resets,now,used", [
+    (100, 5 * DAY, 0, True), (99, 5 * DAY, 0, False), (99.9, 5 * DAY, 0, False), (100.5, 5 * DAY, 0, True),
+    (100, 5 * DAY, 5 * DAY - 1, True), (100, 5 * DAY, 5 * DAY, False), (100, 5 * DAY, 5 * DAY + 1, False),
+    (250, -3600, 0, False)])
+def test_the_week_is_used_up_at_100_and_only_until_it_resets(tmp_path, weekly, resets, now, used):
+    from lobstertools import keepwarm
+    reading, _ = keepwarm.newest_reading(readings_file(tmp_path, line(0, weekly, resets)))
+    assert keepwarm.used_up(reading, BASE + now) is used
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_readings_file_is_the_default_or_the_setting(tmp_path):
+    from lobstertools import keepwarm
+    home = str(tmp_path)
+    assert keepwarm.readings_path(home) == home + "/.bernstein/usage-readings.jsonl"
+    (tmp_path / ".lobster-tools.conf").write_text("MAIL_ROOT=/x\nUSAGE_READINGS=~/elsewhere/r.jsonl\n", "utf-8")
+    assert keepwarm.readings_path(home) == home + "/elsewhere/r.jsonl"
+    (tmp_path / ".lobster-tools.conf").write_text("USAGE_READINGS=\n", "utf-8")
+    assert keepwarm.readings_path(home) == home + "/.bernstein/usage-readings.jsonl"
+    (tmp_path / ".lobster-tools.conf").write_text("this is not a setting\n", "utf-8")
+    assert keepwarm.readings_path(home) == home + "/.bernstein/usage-readings.jsonl"
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_lines_say_the_week_is_used_up_without_any_free_text_of_the_file():
+    from lobstertools import keepwarm
+    assert keepwarm.used_lines("2026-12-21T19:24:22Z", "2026-12-26T02:00:00Z") == [
+        ("Keep-warm: the weekly allowance is used up (reading of 2026-12-21T19:24:22Z). Do not start me again "
+         "until it resets at 2026-12-26T02:00:00Z."),
+        "Tell Squirrel this line in chat."]

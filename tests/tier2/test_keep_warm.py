@@ -111,6 +111,7 @@ def quiet_text():
     return ('Keep-warm: quiet 50 minutes. Answer "warm" and start me again: %s\n%s\n' % (COMMAND, STOP))
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_dry_run_prints_what_it_found_and_exits_at_once(desk):
     desk.transcript(human(0), reply(10), wake(40 * MIN), reply(40 * MIN + 5))
     desk.time = 55 * MIN
@@ -118,7 +119,8 @@ def test_dry_run_prints_what_it_found_and_exits_at_once(desk):
         "keep-warm: transcript %s\n"
         "keep-warm: last request 2026-12-21T10:40:05Z (14 minutes ago)\n"
         "keep-warm: last real turn 2026-12-21T10:00:10Z (54 minutes ago)\n"
-        "keep-warm: would wait\n") % desk.path, "")
+        "keep-warm: readings %s/.bernstein/usage-readings.jsonl: none there; no exit 5\n"
+        "keep-warm: would wait\n") % (desk.path, desk.home), "")
     assert desk.sleeps == []
 
 
@@ -322,3 +324,167 @@ def test_a_program_of_the_same_name_elsewhere_is_work_and_nothing_of_the_command
     desk.time = 60 * MIN
     out = desk.run("--dry-run")[1]
     assert "last real turn 2026-12-21T10:50:20Z" in out and MARK not in out
+
+
+# Request 119: exit 5 when the readings file shows the week used up
+
+DAY = 24 * 3600
+USED = ("Keep-warm: the weekly allowance is used up (reading of 2026-12-21T10:00:00Z). Do not start me again "
+        "until it resets at 2026-12-26T10:00:00Z.\nTell Squirrel this line in chat.\n")
+
+
+def reading(at, weekly=38, resets=5 * DAY):
+    return json.dumps({"time": iso(at)[:-5] + "Z", "weekly": weekly, "resets": iso(resets)[:-5] + "Z",
+                       "fable": 0, "spent": 137.86, "cap": 200.0, "credits": None, "currency": "GBP",
+                       "source": MARK}) + "\n"
+
+
+def readings(desk, *lines, name=".bernstein/usage-readings.jsonl", data=None):
+    path = desk.home / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data if data is not None else "".join(lines).encode("utf-8"))
+    return path
+
+
+def append_reading(path, text):
+    with open(path, "ab") as handle:
+        handle.write(text.encode("utf-8"))
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_exits_5_at_once_at_its_start_when_the_newest_reading_shows_the_week_used_up(desk):
+    desk.transcript(human(0), reply(10))
+    desk.time = 20
+    readings(desk, reading(-600, 91), reading(0, 100))
+    assert desk.run() == (5, USED, "")
+    assert desk.sleeps == []
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_exits_5_at_the_next_look_when_a_new_line_shows_100(desk):
+    desk.transcript(human(0), reply(10))
+    desk.time = 20
+    path = readings(desk, reading(0, 99))
+    desk.at(3 * MIN, lambda: append_reading(path, reading(3 * MIN - 30, 100)))
+    code, out, err = desk.run()
+    assert (code, err) == (5, "")
+    assert out.startswith("Keep-warm: the weekly allowance is used up (reading of 2026-12-21T10:02:30Z)")
+    assert desk.time == 20 + 3 * MIN
+
+
+def test_a_reading_of_an_ended_week_says_nothing_about_this_one(desk):
+    desk.transcript(human(0), reply(10))
+    desk.time = 10 + 49 * MIN
+    readings(desk, reading(-3 * DAY, 100, resets=-3600))
+    assert desk.run() == (0, quiet_text(), "")
+
+
+@pytest.mark.parametrize("data", [None, b"", b"not json\n", b"{}\n"])
+def test_no_file_an_empty_one_or_one_without_a_reading_changes_nothing(desk, data):
+    desk.transcript(human(0), reply(10))
+    desk.time = 10 + 49 * MIN
+    if data is not None:
+        readings(desk, data=data)
+    assert desk.run() == (0, quiet_text(), "")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_broken_last_line_after_a_good_one_uses_the_good_one(desk):
+    desk.transcript(human(0), reply(10))
+    desk.time = 20
+    readings(desk, reading(0, 100), "{\"weekly\": 100, \"res")
+    assert desk.run() == (5, USED, "")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_setting_names_the_file_and_the_default_is_then_not_read(desk):
+    desk.transcript(human(0), reply(10))
+    desk.time = 10 + 49 * MIN
+    readings(desk, reading(0, 100))                                          # the default file says used up
+    (desk.home / ".lobster-tools.conf").write_text("USAGE_READINGS=~/other/readings.jsonl\n", encoding="utf-8")
+    assert desk.run() == (0, quiet_text(), "")
+    readings(desk, reading(0, 100), name="other/readings.jsonl")
+    assert desk.run() == (5, USED, "")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_exit_5_comes_before_the_fifty_minutes_and_the_four_hours(desk):
+    desk.transcript(human(0), reply(10))
+    desk.time = 5 * 3600
+    readings(desk, reading(4 * 3600, 100))
+    assert desk.run() == (5, USED.replace("10:00:00Z)", "14:00:00Z)"), "")
+
+
+def test_a_missing_transcript_or_id_is_still_exit_3_whatever_the_readings_say(desk, monkeypatch):
+    readings(desk, reading(0, 100))
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
+    assert desk.run()[0] == 3
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", ID)
+    assert desk.run()[0] == 3
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_readings_file_is_never_written_and_nothing_of_it_but_its_figures_is_printed(desk):
+    desk.transcript(human(0), reply(10))
+    desk.time = 20
+    path = readings(desk, reading(0, 100))
+    before = (desk.tree(), path.stat().st_mtime_ns)
+    code, out, err = desk.run()
+    assert code == 5 and MARK not in out + err
+    assert (desk.tree(), path.stat().st_mtime_ns) == before
+    assert list(desk.work.iterdir()) == []
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_file_of_a_hundred_thousand_lines_is_no_trouble(desk):
+    desk.transcript(human(0), reply(10))
+    desk.time = 20
+    readings(desk, "".join(reading(n, n % 100) for n in range(100000)), reading(0, 100))
+    assert desk.run() == (5, USED, "")
+
+
+def dry_lines(desk):
+    shown = desk.run("--dry-run")[1].splitlines()
+    return [x for x in shown if x.startswith(("keep-warm: readings ", "keep-warm: would"))]
+
+
+DEFAULT = ".bernstein/usage-readings.jsonl"
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_dry_run_says_what_it_found_in_the_readings(desk):
+    desk.transcript(human(0), reply(10))
+    desk.time = 10 * MIN
+    where = desk.home / DEFAULT
+    assert dry_lines(desk) == ["keep-warm: readings %s: none there; no exit 5" % where,
+                               "keep-warm: would wait"]
+    readings(desk, data=b"")
+    assert dry_lines(desk)[0] == "keep-warm: readings %s: empty; no exit 5" % where
+    readings(desk, "oops\n")
+    assert dry_lines(desk)[0] == "keep-warm: readings %s: no line with weekly and resets; no exit 5" % where
+    readings(desk, reading(0, 38))
+    assert dry_lines(desk) == [("keep-warm: readings %s: newest 2026-12-21T10:00:00Z (10 minutes ago), "
+                                "weekly 38, resets 2026-12-26T10:00:00Z; would not exit 5") % where,
+                               "keep-warm: would wait"]
+    readings(desk, reading(0, 100))
+    assert dry_lines(desk) == [("keep-warm: readings %s: newest 2026-12-21T10:00:00Z (10 minutes ago), "
+                                "weekly 100, resets 2026-12-26T10:00:00Z; would exit 5") % where,
+                               "keep-warm: would exit 5: the weekly allowance is used up"]
+    readings(desk, reading(0, 100, resets=-60))
+    assert dry_lines(desk)[0].endswith("weekly 100, resets 2026-12-21T09:59:00Z; its week has ended, so it is ignored")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")
+def test_dry_run_says_when_the_file_cannot_be_read(desk):
+    desk.transcript(human(0), reply(10))
+    path = readings(desk, reading(0, 100))
+    path.chmod(0)
+    assert dry_lines(desk)[0] == ("keep-warm: readings %s: could not be read (Permission denied); no exit 5"
+                                  % path)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_help_names_exit_5_and_the_setting(desk):
+    out = desk.run("--help")[1]
+    assert "exit 5" in out and "USAGE_READINGS" in out and "not used" not in out
