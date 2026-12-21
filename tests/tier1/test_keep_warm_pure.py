@@ -65,20 +65,17 @@ def scanned(*rows):
     return scan
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_last_request_is_the_newest_reply_and_nothing_before_a_reply_is_one():
     scan = scanned(human(0), reply(10), result(20), reply(30, work=True))
     assert scan.last_request == BASE + 30
     assert scanned(human(0)).last_request is None
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_helper_agents_reply_is_not_a_request_of_the_session():
     scan = scanned(human(0), reply(10), reply(500, side=True))
     assert scan.last_request == BASE + 10
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_time_with_or_without_a_fraction_is_read():
     from lobstertools import keepwarm
     scan = keepwarm.Scanner()
@@ -86,24 +83,20 @@ def test_a_time_with_or_without_a_fraction_is_read():
     assert scan.last_request == BASE + 7
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_turn_a_person_began_is_real_and_so_is_the_message_itself():
     scan = scanned(human(0), reply(10))
     assert scan.last_real == BASE + 10
     assert scanned(human(5)).last_real == BASE + 5
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_turn_a_peer_began_is_real():
     assert scanned(peer(0), reply(10)).last_real == BASE + 10
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_person_s_message_in_the_older_form_is_real():
     assert scanned(old_prompt(0), reply(10)).last_real == BASE + 10
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("wake", [background, scheduled])
 def test_a_wake_answered_with_text_alone_is_a_request_but_not_a_real_turn(wake):
     scan = scanned(human(0), reply(10), wake(3000), reply(3010))
@@ -111,14 +104,12 @@ def test_a_wake_answered_with_text_alone_is_a_request_but_not_a_real_turn(wake):
     assert scan.last_real == BASE + 10
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("wake", [background, scheduled])
 def test_a_wake_in_which_the_session_did_work_is_real(wake):
     scan = scanned(human(0), reply(10), wake(3000), reply(3010, work=True), result(3020), reply(3030))
     assert scan.last_real == BASE + 3030
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_tool_result_belongs_to_the_turn_before_it():
     scan = scanned(human(0), reply(10, work=True), result(20), reply(30),
                    background(3000), reply(3010), result(3020), reply(3030))
@@ -126,13 +117,11 @@ def test_a_tool_result_belongs_to_the_turn_before_it():
     assert scan.last_real == BASE + 30
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_person_s_message_after_a_wake_makes_the_next_replies_real_again():
     scan = scanned(human(0), reply(10), background(3000), reply(3010), human(3500), reply(3510))
     assert scan.last_real == BASE + 3510
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_lines_that_are_not_understood_change_nothing():
     from lobstertools import keepwarm
     scan = keepwarm.Scanner()
@@ -143,7 +132,6 @@ def test_lines_that_are_not_understood_change_nothing():
     assert (scan.last_request, scan.last_real) == (BASE + 80, BASE + 80)   # the newest time, not the last line
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_line_cut_between_two_feeds_is_read_whole_when_the_rest_comes():
     from lobstertools import keepwarm
     data = jsonl(human(0), reply(10), background(3000), reply(3010))
@@ -154,13 +142,11 @@ def test_a_line_cut_between_two_feeds_is_read_whole_when_the_rest_comes():
         assert (scan.last_request, scan.last_real) == (BASE + 3010, BASE + 10), cut
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_reading_never_keeps_a_word_of_the_text():
     scan = scanned(human(0), reply(10), background(3000), reply(3010, work=True))
     assert MARK not in repr(vars(scan))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("age,verdict", [
     (49 * MIN + 59, "wait"), (50 * MIN, "quiet"), (50 * MIN + 1, "quiet")])
 def test_quiet_is_fifty_minutes_exactly_and_counted_from_the_last_request(age, verdict):
@@ -169,7 +155,6 @@ def test_quiet_is_fifty_minutes_exactly_and_counted_from_the_last_request(age, v
     assert keepwarm.decide(scan, BASE + 100 + age) == verdict
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("age,verdict", [
     (4 * 3600 - 1, "quiet"), (4 * 3600, "idle"), (4 * 3600 + 1, "idle")])
 def test_idle_is_four_hours_exactly_from_the_last_real_turn_and_beats_quiet(age, verdict):
@@ -178,14 +163,12 @@ def test_idle_is_four_hours_exactly_from_the_last_real_turn_and_beats_quiet(age,
     assert keepwarm.decide(scan, BASE + 10 + age) == verdict
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_recent_wake_does_not_put_off_the_four_hours():
     from lobstertools import keepwarm
     scan = scanned(human(0), reply(10), background(5 * 3600), reply(5 * 3600 + 5))
     assert keepwarm.decide(scan, BASE + 5 * 3600 + 60) == "idle"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_two_lines_are_worded_as_the_request_has_them():
     from lobstertools import keepwarm
     assert keepwarm.quiet_line("/a b/keep-warm") == (
@@ -193,3 +176,28 @@ def test_the_two_lines_are_worded_as_the_request_has_them():
     assert keepwarm.IDLE_LINE == (
         'Keep-warm: idle 4 hours. Mail bernstein "Idle: still needed?" and do not start me again '
         "until told.")
+
+
+@pytest.mark.parametrize("marks", [{"turnOrigin": "host_synthetic"}, {"turnOrigin": "system"},
+                                   {"origin": {"kind": "auto-continuation"}}])
+def test_a_turn_with_a_mark_that_is_not_a_person_s_is_a_wake(marks):
+    row = {"type": "user", "timestamp": iso(3000), "isMeta": True, "message": {"role": "user", "content": MARK}}
+    row.update(marks)
+    scan = scanned(human(0), reply(10), row, reply(3010))
+    assert (scan.last_request, scan.last_real) == (BASE + 3010, BASE + 10)
+
+
+def test_a_line_that_names_a_user_but_is_damaged_is_passed_over():
+    from lobstertools import keepwarm
+    scan = keepwarm.Scanner()
+    scan.feed(b'{"type": "user", "timestamp": \n' + jsonl(human(0), reply(10)))
+    assert (scan.last_request, scan.last_real) == (BASE + 10, BASE + 10)
+
+
+@pytest.mark.parametrize("when", ["2026-13-21T10:00:00Z", "2026-12-32T10:00:00Z", "2026-12-21T25:00:00Z"])
+def test_a_time_that_is_not_a_real_time_is_not_one(when):
+    from lobstertools import keepwarm
+    assert keepwarm.seconds(when) is None
+    scan = keepwarm.Scanner()
+    scan.feed(jsonl(human(0), dict(reply(10), timestamp=when), reply(5)))
+    assert scan.last_request == BASE + 5

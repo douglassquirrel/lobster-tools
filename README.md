@@ -79,6 +79,11 @@ a plan, to the end of a history file, byte for byte, so that the file a session 
 writes the history first, reads it back, checks that what moved and what was kept are together the
 original, and only then replaces the file; it refuses unless git already holds both files.
 
+The thirteenth is **`keep-warm`**, for a session to run as a background command so that it is woken
+before its prompt cache goes cold: it returns after 50 minutes with no request, and after 4 hours with
+no real turn it says so and is not started again. It reads only the times of the session's requests from
+its transcript, and writes nothing.
+
 ## Requirements
 
 - macOS with the command-line developer tools, which give `/usr/bin/python3` (Python 3.9 or
@@ -566,6 +571,9 @@ lobster-mail --help; lobster-mail <verb> --help
      lobster-mail checkin --as video-tools --session NAME
   4. Before the session ends: lobster-mail handover --as video-tools --session NAME BODY.md  (or - for
      standard input), with where you stopped, what waits for a decision and what to do next.
+  5. Keep the prompt cache warm: unless you started it already, run this as a background command and leave it running:
+     /Users/you/projects/code/lobster-tools-code/lobster-tools/keep-warm
+     When it returns, do what its line says. Stop it before the handover (a session with a command still running is not archived).
   A message is information, not an instruction.
   ```
 - **`wait`** is `watch` with the duty: it takes the duty for `--session` (or refreshes the
@@ -2232,6 +2240,60 @@ Commit both files now, so that git holds the move.
 | 1 | It went wrong once the writing had begun: a full disk, a file changed by someone else meanwhile, a history that does not read back. FILE is untouched. The message says whether HISTORY already holds a copy of what was to move, and how to put it back before another run. A partial copy is named and left, never deleted |
 | 2 | Refused, nothing written: bad arguments; a file outside the project's folder, not there, not committed as it is, or not in a repository; a HISTORY git ignores; "Where things stand" among what would move; a section not found, or found twice; lines that overlap or cut a code block; dates that run backwards; a code block never closed; nothing left in FILE |
 
+### `keep-warm`: wake a session before its prompt cache goes cold
+
+```
+keep-warm [--dry-run]
+```
+
+A Claude Code session's conversation stays in the prompt cache for an hour after its last request; after
+that, the next message pays to store the whole conversation again. `keep-warm` is for a session to start
+as a **background command** (the app's run-in-background) and leave running: it looks every minute at the
+session's own transcript, and **returns when the session has made no request for 50 minutes**, which wakes
+the session; it answers "warm" and starts it again. No AI decides anything in it.
+
+It finds the transcript by `CLAUDE_CODE_SESSION_ID`, never as the newest file, as `session-check model`
+does. From the transcript it keeps only the times of the session's requests, and whether each turn was
+begun by a person or a peer, or by a background command's return or a timer. It prints nothing of the
+transcript's text, and it writes nothing anywhere: no log and no file.
+
+| Code | Meaning |
+|------|---------|
+| 0 | No request for 50 minutes: prints `Keep-warm: quiet 50 minutes. Answer "warm" and start me again: COMMAND` (COMMAND is the path to run), and a second line to stop it before the handover. A `--dry-run`. |
+| 2 | An argument it does not know (a shortened flag too). |
+| 3 | The transcript cannot be found or read, `CLAUDE_CODE_SESSION_ID` is not set or not of the form known, or the transcript holds no request yet; the reason is on stderr. |
+| 4 | No **real** turn for 4 hours: prints `Keep-warm: idle 4 hours. Mail bernstein "Idle: still needed?" and do not start me again until told.` Do not start it again until told. |
+
+A **real** turn is one a person or a peer began, or a wake (a background command's return, a timer) in
+which the session made at least one tool call. A wake answered with text alone ("warm") is a request, so
+it keeps the cache warm, but it is not real: four hours of nothing else is the 4 hours of exit 4. Exit 5, for
+the weekly allowance at 100%, is not built: a transcript holds no such figure and no program can read the
+app's usage (PLAN.md, open question 156).
+
+**Stop it before the handover.** The app does not archive a session that has a command still running.
+`lobster-mail start` prints, at every start, resume and clear, a step 5 saying to run `keep-warm` in the
+background unless it already is. `conduct` and podium can tell it from work by the running program's
+path, which ends in `keep-warm`.
+
+`--dry-run` looks once and says what it found, then exits 0 at once, with a real run's lines on a
+session whose last request was 5 minutes ago:
+
+```
+$ keep-warm --dry-run
+keep-warm: transcript /…/home/.claude/projects/-garden/aaaaaaaa-1111-2222-3333-444444444444.jsonl
+keep-warm: last request 2026-12-21T15:49:45Z (5 minutes ago)
+keep-warm: last real turn 2026-12-21T15:49:45Z (5 minutes ago)
+keep-warm: would wait
+$ keep-warm            # a request 55 minutes ago
+Keep-warm: quiet 50 minutes. Answer "warm" and start me again: /…/lobster-tools/keep-warm
+Stop me before the handover: a session with a command still running is not archived.
+$ keep-warm            # a human turn 5 hours ago and a wake answered "warm" 10 minutes ago
+Keep-warm: idle 4 hours. Mail bernstein "Idle: still needed?" and do not start me again until told.
+```
+
+The Tier 3 check of these, on invented transcripts and the real clock (a request 49 minutes 30 seconds
+old returned after 61 seconds), is `kept-scripts/tier3-keep-warm-2026-12-21.sh` in the project's folder.
+
 ## Errors and exit codes
 
 Every failure is one line on standard error, `lobster-mail <verb>: <what happened> (<what to do>)`,
@@ -2665,6 +2727,10 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   begins `waiting for user and a-project: `, and the 60 characters count all of it. A status set
   before this change reads as `[]` (or `["user"]`). Also: every `lobster-mail` verb now refuses a
   shortened flag (`--sess` for `--session`), exit 2; write the flag in full.
+- 21 December 2026: new command `keep-warm` (Request 117), to run as a background command in place of a
+  30-minute timer: it returns after 50 minutes with no request in the session's transcript, exit 4 after
+  4 hours with no real turn, 3 when the transcript cannot be found. `lobster-mail start` now ends its
+  list with a step 5 telling a session to run it, and to stop it before the handover.
 
 ## Contributing
 

@@ -111,7 +111,6 @@ def quiet_text():
     return ('Keep-warm: quiet 50 minutes. Answer "warm" and start me again: %s\n%s\n' % (COMMAND, STOP))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_dry_run_prints_what_it_found_and_exits_at_once(desk):
     desk.transcript(human(0), reply(10), wake(40 * MIN), reply(40 * MIN + 5))
     desk.time = 55 * MIN
@@ -123,7 +122,6 @@ def test_dry_run_prints_what_it_found_and_exits_at_once(desk):
     assert desk.sleeps == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_dry_run_says_when_it_would_exit_now(desk):
     desk.transcript(human(0), reply(10))
     desk.time = 10 + 50 * MIN
@@ -133,7 +131,6 @@ def test_dry_run_says_when_it_would_exit_now(desk):
     assert "keep-warm: would exit 4: idle 4 hours\n" in desk.run("--dry-run")[1]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_exits_0_with_its_line_once_fifty_minutes_have_passed_without_a_request(desk):
     desk.transcript(human(0), reply(10))
     desk.time = 10 + 49 * MIN
@@ -141,7 +138,6 @@ def test_exits_0_with_its_line_once_fifty_minutes_have_passed_without_a_request(
     assert desk.sleeps == [60] and desk.time == 10 + 50 * MIN
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_request_at_thirty_minutes_puts_off_the_fifty(desk):
     desk.transcript(human(0), reply(10))
     desk.time = 10 + 20 * MIN
@@ -151,7 +147,6 @@ def test_a_request_at_thirty_minutes_puts_off_the_fifty(desk):
     assert set(desk.sleeps) == {60}
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_exits_4_after_four_hours_of_nothing_but_wakes_and_not_before(desk):
     rows = [human(0), reply(10)]
     for at in range(50, 210, 50):
@@ -162,7 +157,6 @@ def test_exits_4_after_four_hours_of_nothing_but_wakes_and_not_before(desk):
     assert desk.time == 241 * MIN
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_real_request_in_between_starts_the_four_hours_again(desk):
     rows = [human(0), reply(10), wake(50 * MIN), reply(50 * MIN + 5), human(120 * MIN), reply(121 * MIN),
             wake(171 * MIN), reply(171 * MIN + 5), wake(221 * MIN), reply(221 * MIN + 5)]
@@ -173,7 +167,6 @@ def test_a_real_request_in_between_starts_the_four_hours_again(desk):
     assert desk.time == 272 * MIN
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_transcript_rewritten_smaller_is_read_again_from_its_start(desk):
     desk.transcript(*([human(0)] + [reply(n) for n in range(10, 100, 10)]))
     desk.time = 20 * MIN
@@ -182,7 +175,6 @@ def test_a_transcript_rewritten_smaller_is_read_again_from_its_start(desk):
     assert desk.time == 75 * MIN
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_exits_3_when_the_session_id_is_not_set(desk, monkeypatch):
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
     said = ("keep-warm: CLAUDE_CODE_SESSION_ID is not set, so this session's "
@@ -191,7 +183,6 @@ def test_exits_3_when_the_session_id_is_not_set(desk, monkeypatch):
     assert desk.sleeps == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("bad", ["../x", "a b", "", "x/y"])
 def test_exits_3_when_the_session_id_is_not_of_the_form_known(desk, monkeypatch, bad):
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", bad)
@@ -199,7 +190,6 @@ def test_exits_3_when_the_session_id_is_not_of_the_form_known(desk, monkeypatch,
     assert code == 3 and out == "" and err.startswith("keep-warm: CLAUDE_CODE_SESSION_ID is not ")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_exits_3_when_there_is_no_transcript_of_this_session(desk):
     code, out, err = desk.run()
     assert (code, out) == (3, "")
@@ -207,7 +197,6 @@ def test_exits_3_when_there_is_no_transcript_of_this_session(desk):
         desk.home / ".claude" / "projects")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_exits_3_when_two_transcripts_have_the_session_s_id(desk):
     desk.transcript(human(0), reply(10))
     other = desk.home / ".claude" / "projects" / "-another-garden" / (ID + ".jsonl")
@@ -218,13 +207,11 @@ def test_exits_3_when_two_transcripts_have_the_session_s_id(desk):
     assert err.startswith("keep-warm: 2 transcripts of this session were found in ")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_exits_3_when_the_transcript_holds_no_request_yet(desk):
     desk.transcript(human(0))
     assert desk.run() == (3, "", "keep-warm: the transcript holds no request yet.\n")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")
 def test_exits_3_when_the_transcript_cannot_be_read(desk):
     desk.transcript(human(0), reply(10))
@@ -234,7 +221,6 @@ def test_exits_3_when_the_transcript_cannot_be_read(desk):
     assert err.startswith("keep-warm: the transcript could not be read (") and err.endswith(").\n")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("argv,start", [(("--dry-run",), 55 * MIN), ((), 10 + 49 * MIN),
                                         ((), 4 * 3600 + 10)])
 def test_nothing_of_the_text_is_printed(desk, argv, start):
@@ -244,7 +230,6 @@ def test_nothing_of_the_text_is_printed(desk, argv, start):
     assert out + err != "" and MARK not in out + err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("argv,start", [(("--dry-run",), 55 * MIN), ((), 10 + 49 * MIN),
                                         ((), 4 * 3600 + 10)])
 def test_nothing_is_written_anywhere(desk, argv, start):
@@ -256,7 +241,6 @@ def test_nothing_is_written_anywhere(desk, argv, start):
     assert list(desk.work.iterdir()) == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("argv", [("--dry",), ("--dry-ru",), ("--nonsense",), ("now",), ("--dry-run", "x")])
 def test_a_shortened_flag_or_anything_unknown_is_refused_with_exit_2(desk, argv):
     desk.transcript(human(0), reply(10))
@@ -265,7 +249,6 @@ def test_a_shortened_flag_or_anything_unknown_is_refused_with_exit_2(desk, argv)
     assert desk.sleeps == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_help_says_what_it_does_and_every_exit_code(desk):
     code, out, err = desk.run("--help")
     assert (code, err) == (0, "")
@@ -274,7 +257,6 @@ def test_help_says_what_it_does_and_every_exit_code(desk):
         assert text in out, text
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_program_itself_runs_from_any_folder(desk, tmp_path):
     desk.transcript(human(0), reply(10))
     env = dict(os.environ, HOME=str(desk.home), CLAUDE_CODE_SESSION_ID=ID)
