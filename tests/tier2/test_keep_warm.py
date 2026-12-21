@@ -294,15 +294,13 @@ def restarts(first, last, extra=None):
     return rows
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_exits_4_after_four_hours_of_wakes_that_only_start_keep_warm_again(desk):
-    desk.transcript(human(0), reply(10), *restarts(50, 250))
-    desk.time = 260 * MIN
+    desk.transcript(human(0), reply(10), *restarts(50, 200))
+    desk.time = 205 * MIN
     assert desk.run() == (4, IDLE + "\n", "")
     assert desk.time == 241 * MIN
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_wake_that_also_runs_git_status_starts_the_four_hours_again(desk):
     desk.transcript(human(0), reply(10), *restarts(50, 250, extra=50))
     desk.time = 260 * MIN
@@ -310,7 +308,6 @@ def test_a_wake_that_also_runs_git_status_starts_the_four_hours_again(desk):
     assert desk.time == 291 * MIN
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_dry_run_shows_the_last_request_and_the_last_real_turn_apart(desk):
     desk.transcript(human(0), reply(10), *restarts(50, 100))
     desk.time = 160 * MIN

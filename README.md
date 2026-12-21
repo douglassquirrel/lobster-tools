@@ -2273,8 +2273,12 @@ transcript's text, and it writes nothing anywhere: no log and no file.
 | 4 | No **real** turn for 4 hours: prints `Keep-warm: idle 4 hours. Mail bernstein "Idle: still needed?" and do not start me again until told.` Do not start it again until told. |
 
 A **real** turn is one a person or a peer began, or a wake (a background command's return, a timer) in
-which the session made at least one tool call. A wake answered with text alone ("warm") is a request, so
-it keeps the cache warm, but it is not real: four hours of nothing else is the 4 hours of exit 4. Exit 5, for
+which the session made at least one tool call other than starting `keep-warm` again. A wake answered with
+text alone ("warm"), and one whose only tool calls are Bash calls of one simple command that runs this
+checkout's `keep-warm` (by its own path, `--dry-run` too), is a request, so it keeps the cache warm, but it
+is not real: four hours of nothing else is the 4 hours of exit 4. (A compound command such as `cd x && keep-warm`,
+another program of the same name, or any other tool call is work. Only the tool's name and the command's
+first word are looked at, and nothing of the command is printed.) Exit 5, for
 the weekly allowance at 100%, is not built: a transcript holds no such figure and no program can read the
 app's usage (PLAN.md, open question 156).
 

@@ -13,6 +13,7 @@ import datetime
 import json
 import os
 import re
+import shlex
 import sys
 import time
 
@@ -75,12 +76,37 @@ def turn_kind(row):
     return "real"
 
 
+SHELL_MARKS = re.compile(r"[;|&<>$(){}`\n\r]")
+
+
+def starts_keep_warm(block):
+    """Whether a tool call is a Bash call of one simple command whose first word is this checkout's own
+    keep-warm (Request 118): the tool's name and that word are all that is looked at, and a command with
+    anything of the shell in it, or of another shape, is not taken for it."""
+    if block.get("name") != "Bash":
+        return False
+    given = block.get("input")
+    command = given.get("command") if isinstance(given, dict) else None
+    if not isinstance(command, str) or SHELL_MARKS.search(command):
+        return False
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    if not words:
+        return False
+    path = os.path.expanduser(words[0])
+    return os.path.isabs(path) and os.path.realpath(path) == os.path.realpath(own_command())
+
+
 def does_work(row):
-    """Whether a reply holds a tool call (a block of the kind tool_use)."""
+    """Whether a reply holds a tool call (a block of the kind tool_use) that does not only start
+    keep-warm again."""
     message = row.get("message")
     content = message.get("content") if isinstance(message, dict) else None
     return isinstance(content, list) and any(
-        isinstance(block, dict) and block.get("type") == "tool_use" for block in content)
+        isinstance(block, dict) and block.get("type") == "tool_use" and not starts_keep_warm(block)
+        for block in content)
 
 
 class Scanner:
@@ -204,7 +230,8 @@ exit 3  the transcript cannot be found or read, or has no request yet; the reaso
 exit 2  an argument it does not know (a shortened flag included).
 exit 5 is not used: the weekly allowance cannot be read by a program (PLAN.md, question 156).
 
-A real turn is one a person or a peer began, or a wake in which the session made a tool call.
+A real turn is one a person or a peer began, or a wake in which the session made a tool call other than
+starting keep-warm again (a Bash call running this program by its own path).
 Stop it before the handover: the app does not archive a session with a command still running.
 """
 

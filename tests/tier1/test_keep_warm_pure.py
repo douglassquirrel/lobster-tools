@@ -223,7 +223,6 @@ def text_reply(at):
     return reply(at)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("wake", [background, scheduled])
 def test_a_wake_that_only_starts_keep_warm_again_is_a_request_but_not_a_real_turn(wake):
     scan = scanned(human(0), reply(10), wake(3000), text_reply(3010), runs(3020, program()), result(3030),
@@ -231,21 +230,18 @@ def test_a_wake_that_only_starts_keep_warm_again_is_a_request_but_not_a_real_tur
     assert (scan.last_request, scan.last_real) == (BASE + 3040, BASE + 10)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("command", ["%s", "%s --dry-run", "%s  --dry-run   ", "'%s'", '"%s" --dry-run'])
 def test_whatever_follows_the_program_s_own_path_it_is_still_keep_warm(command):
     scan = scanned(human(0), reply(10), background(3000), runs(3010, command % program()), result(3020), reply(3030))
     assert scan.last_real == BASE + 10
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_dry_run_and_then_the_real_start_are_both_keep_warm_and_not_work():
     scan = scanned(human(0), reply(10), background(3000), runs(3010, program() + " --dry-run"), result(3020),
                    runs(3030, program()), result(3040), reply(3050))
     assert scan.last_real == BASE + 10
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_tilde_form_of_the_path_is_the_same_program(monkeypatch):
     import os
     home = os.path.dirname(os.path.dirname(program()))
