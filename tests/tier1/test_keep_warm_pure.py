@@ -1,0 +1,195 @@
+"""keep-warm's pure parts (Request 117 from bernstein; PLAN.md "`keep-warm`"; open questions 155 to 157):
+reading the times of a transcript's requests and the kind of turn each belongs to, and deciding from
+them. Invented rows and times only; no text of any real transcript, and nothing is read or written."""
+import calendar
+import json
+
+import pytest
+
+BASE = calendar.timegm((2026, 12, 21, 10, 0, 0))
+MIN = 60
+MARK = "PRIVATE WORDS said in the session"
+
+
+def iso(seconds, fraction=True):
+    import time
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(BASE + seconds))
+    return stamp + (".250Z" if fraction else "Z")
+
+
+def human(at, **more):
+    return dict({"type": "user", "timestamp": iso(at), "origin": {"kind": "human"}, "turnOrigin": "human",
+                 "message": {"role": "user", "content": MARK}}, **more)
+
+
+def peer(at):
+    return {"type": "user", "timestamp": iso(at), "isMeta": True, "origin": {"kind": "peer"},
+            "turnOrigin": "peer", "message": {"role": "user", "content": MARK}}
+
+
+def background(at):
+    return {"type": "user", "timestamp": iso(at), "origin": {"kind": "task-notification"},
+            "turnOrigin": "task_notification", "message": {"role": "user", "content": MARK}}
+
+
+def scheduled(at):
+    return {"type": "user", "timestamp": iso(at), "isMeta": True, "turnOrigin": "scheduled",
+            "message": {"role": "user", "content": MARK}}
+
+
+def result(at):
+    return {"type": "user", "timestamp": iso(at),
+            "message": {"role": "user", "content": [{"type": "tool_result", "content": MARK}]}}
+
+
+def old_prompt(at):
+    """A person's message as older transcripts hold it: no origin, a plain string."""
+    return {"type": "user", "timestamp": iso(at), "message": {"role": "user", "content": MARK}}
+
+
+def reply(at, work=False, side=False):
+    block = {"type": "tool_use", "name": "Bash", "input": {"command": MARK}} if work else \
+        {"type": "text", "text": MARK}
+    return {"type": "assistant", "isSidechain": side, "timestamp": iso(at),
+            "message": {"role": "assistant", "content": [block]}}
+
+
+def jsonl(*rows):
+    return "".join(json.dumps(row) + "\n" for row in rows).encode("utf-8")
+
+
+def scanned(*rows):
+    from lobstertools import keepwarm
+    scan = keepwarm.Scanner()
+    scan.feed(jsonl(*rows))
+    return scan
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_last_request_is_the_newest_reply_and_nothing_before_a_reply_is_one():
+    scan = scanned(human(0), reply(10), result(20), reply(30, work=True))
+    assert scan.last_request == BASE + 30
+    assert scanned(human(0)).last_request is None
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_helper_agents_reply_is_not_a_request_of_the_session():
+    scan = scanned(human(0), reply(10), reply(500, side=True))
+    assert scan.last_request == BASE + 10
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_time_with_or_without_a_fraction_is_read():
+    from lobstertools import keepwarm
+    scan = keepwarm.Scanner()
+    scan.feed(jsonl(human(0), dict(reply(7), timestamp=iso(7, fraction=False))))
+    assert scan.last_request == BASE + 7
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_turn_a_person_began_is_real_and_so_is_the_message_itself():
+    scan = scanned(human(0), reply(10))
+    assert scan.last_real == BASE + 10
+    assert scanned(human(5)).last_real == BASE + 5
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_turn_a_peer_began_is_real():
+    assert scanned(peer(0), reply(10)).last_real == BASE + 10
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_person_s_message_in_the_older_form_is_real():
+    assert scanned(old_prompt(0), reply(10)).last_real == BASE + 10
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("wake", [background, scheduled])
+def test_a_wake_answered_with_text_alone_is_a_request_but_not_a_real_turn(wake):
+    scan = scanned(human(0), reply(10), wake(3000), reply(3010))
+    assert scan.last_request == BASE + 3010
+    assert scan.last_real == BASE + 10
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("wake", [background, scheduled])
+def test_a_wake_in_which_the_session_did_work_is_real(wake):
+    scan = scanned(human(0), reply(10), wake(3000), reply(3010, work=True), result(3020), reply(3030))
+    assert scan.last_real == BASE + 3030
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_tool_result_belongs_to_the_turn_before_it():
+    scan = scanned(human(0), reply(10, work=True), result(20), reply(30),
+                   background(3000), reply(3010), result(3020), reply(3030))
+    assert scan.last_request == BASE + 3030
+    assert scan.last_real == BASE + 30
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_person_s_message_after_a_wake_makes_the_next_replies_real_again():
+    scan = scanned(human(0), reply(10), background(3000), reply(3010), human(3500), reply(3510))
+    assert scan.last_real == BASE + 3510
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_lines_that_are_not_understood_change_nothing():
+    from lobstertools import keepwarm
+    scan = keepwarm.Scanner()
+    scan.feed(b"this is not json\n" + jsonl(
+        human(0), {"type": "attachment", "timestamp": iso(50)}, {"type": "queue-operation"},
+        dict(reply(60), timestamp="not a time"), dict(reply(70), timestamp=12345),
+        {"type": "assistant", "timestamp": iso(80), "message": "plain"}, reply(10)) + b"[1, 2]\n\n")
+    assert (scan.last_request, scan.last_real) == (BASE + 80, BASE + 80)   # the newest time, not the last line
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_line_cut_between_two_feeds_is_read_whole_when_the_rest_comes():
+    from lobstertools import keepwarm
+    data = jsonl(human(0), reply(10), background(3000), reply(3010))
+    for cut in (1, len(data) // 2, len(data) - 3):
+        scan = keepwarm.Scanner()
+        scan.feed(data[:cut])
+        scan.feed(data[cut:])
+        assert (scan.last_request, scan.last_real) == (BASE + 3010, BASE + 10), cut
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_reading_never_keeps_a_word_of_the_text():
+    scan = scanned(human(0), reply(10), background(3000), reply(3010, work=True))
+    assert MARK not in repr(vars(scan))
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("age,verdict", [
+    (49 * MIN + 59, "wait"), (50 * MIN, "quiet"), (50 * MIN + 1, "quiet")])
+def test_quiet_is_fifty_minutes_exactly_and_counted_from_the_last_request(age, verdict):
+    from lobstertools import keepwarm
+    scan = scanned(human(0), reply(100))
+    assert keepwarm.decide(scan, BASE + 100 + age) == verdict
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("age,verdict", [
+    (4 * 3600 - 1, "quiet"), (4 * 3600, "idle"), (4 * 3600 + 1, "idle")])
+def test_idle_is_four_hours_exactly_from_the_last_real_turn_and_beats_quiet(age, verdict):
+    from lobstertools import keepwarm
+    scan = scanned(human(0), reply(10), background(3000), reply(3010))
+    assert keepwarm.decide(scan, BASE + 10 + age) == verdict
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_recent_wake_does_not_put_off_the_four_hours():
+    from lobstertools import keepwarm
+    scan = scanned(human(0), reply(10), background(5 * 3600), reply(5 * 3600 + 5))
+    assert keepwarm.decide(scan, BASE + 5 * 3600 + 60) == "idle"
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_two_lines_are_worded_as_the_request_has_them():
+    from lobstertools import keepwarm
+    assert keepwarm.quiet_line("/a b/keep-warm") == (
+        'Keep-warm: quiet 50 minutes. Answer "warm" and start me again: /a b/keep-warm')
+    assert keepwarm.IDLE_LINE == (
+        'Keep-warm: idle 4 hours. Mail bernstein "Idle: still needed?" and do not start me again '
+        "until told.")
