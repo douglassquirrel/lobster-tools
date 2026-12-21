@@ -1022,7 +1022,12 @@ because its mark came in with code.
   or a digit made `-`), every file in it added up, over `MEMORY_WARN`;
 - the project's own `PLAN.md`, where there is one, and `DIARY.md`, over `PLAN_MD_WARN` and
   `DIARY_MD_WARN`: a session that reads such a file pays for it again at every reply. The line says to
-  move its finished sections or oldest entries to a file in `old/` with [`move-history`](#move-history-move-old-history-out-of-a-diary-or-plan).
+  move its finished sections or oldest entries to a file in `old/` with [`move-history`](#move-history-move-old-history-out-of-a-diary-or-plan);
+- the project's `README.md` (the project folder's own and the one of each checkout directly in it, each named by its
+  path from the project folder), over `README_MD_WARN`, and its `answered-questions.md` and `open-questions.md`, where
+  there are any, over `ANSWERED_QUESTIONS_MD_WARN` and `OPEN_QUESTIONS_MD_WARN`. Only their sizes are read. The line
+  for a README says to split it or move parts out to other files (it is a reference, not a log, so `move-history` is
+  not for it); for a question file, to move its oldest questions to a file in `old/` with `move-history`.
 
 The limits are whole numbers of bytes in `~/.lobster-tools.conf` (commas or underscores allowed):
 
@@ -1035,6 +1040,9 @@ The limits are whole numbers of bytes in `~/.lobster-tools.conf` (commas or unde
 | `MEMORY_WARN` | 20,000 | the Claude Code memory |
 | `PLAN_MD_WARN` | 100,000 | the project's `PLAN.md` |
 | `DIARY_MD_WARN` | 100,000 | the project's `DIARY.md` |
+| `README_MD_WARN` | 250,000 | each `README.md` (the project's and its checkouts') |
+| `ANSWERED_QUESTIONS_MD_WARN` | 200,000 | the project's `answered-questions.md` |
+| `OPEN_QUESTIONS_MD_WARN` | 200,000 | the project's `open-questions.md` |
 
 A setting that is not such a number stops `session-check` before it looks at anything: exit 2 with
 `session-check: MEMORY_WARN in ~/.lobster-tools.conf is "a lot": give a whole number of bytes, such as
@@ -2727,6 +2735,10 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   begins `waiting for user and a-project: `, and the 60 characters count all of it. A status set
   before this change reads as `[]` (or `["user"]`). Also: every `lobster-mail` verb now refuses a
   shortened flag (`--sess` for `--session`), exit 2; write the flag in full.
+- 21 December 2026: `session-check start` and `end` now also say, under "To tell", a `README.md` over 250,000
+  bytes (`README_MD_WARN`), and an `answered-questions.md` or `open-questions.md` over 200,000 each
+  (`ANSWERED_QUESTIONS_MD_WARN`, `OPEN_QUESTIONS_MD_WARN`); `--json`'s `sizes` has `readme_md` (a list),
+  `answered_questions_md` and `open_questions_md`. A line under "To tell" is exit 1, as every such line is.
 - 21 December 2026: new command `keep-warm` (Request 117), to run as a background command in place of a
   30-minute timer: it returns after 50 minutes with no request in the session's transcript, exit 4 after
   4 hours with no real turn, 3 when the transcript cannot be found. `lobster-mail start` now ends its

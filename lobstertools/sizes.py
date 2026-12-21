@@ -8,7 +8,8 @@ import re
 
 DEFAULTS = (("GIT_FILE_WARN", 20000000), ("GIT_BLOB_WARN", 50000000),
             ("GIT_HISTORY_WARN", 500000000), ("CLAUDE_MD_WARN", 40000), ("MEMORY_WARN", 20000),
-            ("PLAN_MD_WARN", 100000), ("DIARY_MD_WARN", 100000))
+            ("PLAN_MD_WARN", 100000), ("DIARY_MD_WARN", 100000), ("README_MD_WARN", 250000),
+            ("ANSWERED_QUESTIONS_MD_WARN", 200000), ("OPEN_QUESTIONS_MD_WARN", 200000))
 GITHUB_REFUSES = 100000000          # GitHub refuses a push holding a file over 100 MB: not a setting
 RULES = "LOBSTER-RULES.md"
 LIMIT = re.compile(r"[0-9]+(?:[,_][0-9]+)*")

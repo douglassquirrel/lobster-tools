@@ -31,7 +31,6 @@ def test_anything_else_is_not_a_limit(text):
     assert sizes().parse_limit(text) is None
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_limits_default_to_the_requests_figures_and_a_setting_changes_one():
     s = sizes()
     assert s.limits({}) == {"GIT_FILE_WARN": 20000000, "GIT_BLOB_WARN": 50000000,

@@ -28,23 +28,23 @@ def put(env, name, size):
     (env.project / name).write_bytes(b"x" * size)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
-@pytest.mark.parametrize("when", ["start", "end"])
-@pytest.mark.parametrize("name,limit", [("README.md", 250000), ("garden-tools/README.md", 250000),
-                                        ("answered-questions.md", 200000),
-                                        ("open-questions.md", 200000)])
-def test_a_file_at_its_limit_is_a_fact_and_one_byte_over_is_told(env, when, name, limit):
-    put(env, name, limit)
-    _code, out, _ = env.run(when)
-    assert tell(out) == []
-    assert "%s: %s bytes" % (name, format(limit, ",")) in facts(out)
-    put(env, name, limit + 1)
-    _code, out, _ = env.run(when)
-    assert tell(out) == [over(name, format(limit + 1, ","), format(limit, ","))]
-    assert "%s: %s bytes" % (name, format(limit + 1, ",")) in facts(out)
+LIMITS = {"README.md": 250000, "garden-tools/README.md": 250000, "answered-questions.md": 200000,
+          "open-questions.md": 200000}
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("when,over_ones", [("start", ("garden-tools/README.md", "answered-questions.md")),
+                                            ("end", ("README.md", "open-questions.md"))])
+def test_a_file_at_its_limit_is_a_fact_and_one_byte_over_is_told(env, when, over_ones):
+    for name, limit in LIMITS.items():
+        put(env, name, limit + (name in over_ones))
+    _code, out, _ = env.run(when)
+    assert tell(out) == [over(name, format(LIMITS[name] + 1, ","), format(LIMITS[name], ","))
+                         for name in LIMITS if name in over_ones]
+    for name, limit in LIMITS.items():
+        size = format(limit + (name in over_ones), ",")
+        assert "%s: %s bytes" % (name, size) in facts(out)
+
+
 def test_all_four_over_at_once_are_told_in_order_with_exit_1_and_after_plan_and_diary(env):
     put(env, "PLAN.md", 100001)
     put(env, "open-questions.md", 200002)
@@ -85,7 +85,6 @@ def test_a_readme_that_is_not_a_file_gives_nothing(env):
     assert "README.md:" not in "\n".join(facts(out))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")
 def test_a_file_that_cannot_be_opened_is_still_measured_by_its_size(env):
     put(env, "README.md", 250001)
@@ -93,7 +92,6 @@ def test_a_file_that_cannot_be_opened_is_still_measured_by_its_size(env):
     assert tell(env.run("start")[1]) == [over("README.md", "250,001", "250,000")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_each_limit_is_a_setting_of_its_own(env):
     (env.home / ".lobster-tools.conf").write_text(
         "README_MD_WARN=100\nANSWERED_QUESTIONS_MD_WARN=1,000\nOPEN_QUESTIONS_MD_WARN=7\n", encoding="utf-8")
@@ -105,7 +103,6 @@ def test_each_limit_is_a_setting_of_its_own(env):
                                        over("open-questions.md", "8", "7")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("name", ["README_MD_WARN", "ANSWERED_QUESTIONS_MD_WARN", "OPEN_QUESTIONS_MD_WARN"])
 @pytest.mark.parametrize("value", ["lots", "0", "-5", "1.5", ""])
 def test_a_setting_that_is_not_a_number_is_refused_as_the_others_are(env, name, value):
@@ -117,7 +114,6 @@ def test_a_setting_that_is_not_a_number_is_refused_as_the_others_are(env, name, 
     assert env.calls() == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_json_has_the_sizes_and_the_limits_and_nothing_of_the_text(env):
     sizes = json.loads(env.run("start", "--json")[1])["sizes"]
     assert (sizes["readme_md"], sizes["answered_questions_md"], sizes["open_questions_md"]) == ([], None, None)

@@ -216,7 +216,6 @@ def test_no_claude_md_and_no_memory_folder_say_nothing_to_tell(env):
 # --json
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_json_gives_the_figures_whatever_they_are_and_records_nothing(env):
     (env.project / "CLAUDE.md").write_bytes(b"x" * 10)
     inner(env).update(objects=objects(b1=120 * MB), rev_list="b1 server-log/day.log\n",

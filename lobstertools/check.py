@@ -166,6 +166,7 @@ STASH_FORMAT = "--format=%gd%x00%ci%x00%gs"     # its name, when it was made, gi
 STASH_AT_THE_END = ": put it back before the handover, or tell the person it is being left and why"
 BATCH_CHECK = "--batch-check=%(objectname) %(objecttype) %(objectsize)"
 BIG_RULE = '(LOBSTER-RULES.md, "Logs and big files stay out of git")'
+KEEP_SMALL = '(LOBSTER-RULES.md, "Keep your context small")'
 NOTE_LINES = 2                  # the line move-history leaves, and the blank one after it
 
 
@@ -219,7 +220,8 @@ class Check:
         self.limits = dict(sizes.DEFAULTS)
         self.sizes = {"limits": self.limits, "repositories": [], "claude_md": None,
                       "lobster_rules_md": None, "memory": None, "plan_md": None,
-                      "diary_md": None}
+                      "diary_md": None, "readme_md": [], "answered_questions_md": None,
+                      "open_questions_md": None}
 
     def add(self, finding):
         self.findings.append(finding)
@@ -563,6 +565,39 @@ class Check:
                                  "move-history before you hand over (LOBSTER-RULES.md, \"Keep your "
                                  "context small\")" % (name, sizes.thousands(size),
                                                       sizes.thousands(limit), oldest)))
+            self.add(fact("%s: %s bytes" % (name, sizes.thousands(size))))
+        self.reference_sizes()
+
+    def reference_sizes(self):
+        """README.md (the project folder's, then each checkout's directly in it) and the project's
+        answered-questions.md and open-questions.md (Request 103), over their limits."""
+        limit = self.limits["README_MD_WARN"]
+        for repo, label in self.repositories():
+            name = "README.md" if repo == self.project else "%s/README.md" % os.path.basename(repo)
+            size = sizes.file_size(os.path.join(repo, "README.md"))
+            if size is None:
+                continue
+            self.sizes["readme_md"].append({"path": name, "bytes": size})
+            if size > limit:
+                self.add(problem("%s is %s bytes, over %s: split it, or move parts out to other "
+                                 "files, before you hand over (it is a reference, not a log, so "
+                                 "move-history is not for it; %s)"
+                                 % (name, sizes.thousands(size), sizes.thousands(limit),
+                                    KEEP_SMALL)))
+            self.add(fact("%s: %s bytes" % (name, sizes.thousands(size))))
+        for name, key, setting in (("answered-questions.md", "answered_questions_md",
+                                    "ANSWERED_QUESTIONS_MD_WARN"),
+                                   ("open-questions.md", "open_questions_md",
+                                    "OPEN_QUESTIONS_MD_WARN")):
+            size, limit = sizes.file_size(os.path.join(self.project, name)), self.limits[setting]
+            if size is None:
+                continue
+            self.sizes[key] = {"bytes": size}
+            if size > limit:
+                self.add(problem("%s is %s bytes, over %s: move its oldest questions to a file in "
+                                 "old/ with move-history before you hand over %s"
+                                 % (name, sizes.thousands(size), sizes.thousands(limit),
+                                    KEEP_SMALL)))
             self.add(fact("%s: %s bytes" % (name, sizes.thousands(size))))
 
     def context_sizes(self):
