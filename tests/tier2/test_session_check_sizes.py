@@ -216,6 +216,7 @@ def test_no_claude_md_and_no_memory_folder_say_nothing_to_tell(env):
 # --json
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_json_gives_the_figures_whatever_they_are_and_records_nothing(env):
     (env.project / "CLAUDE.md").write_bytes(b"x" * 10)
     inner(env).update(objects=objects(b1=120 * MB), rev_list="b1 server-log/day.log\n",
@@ -229,14 +230,16 @@ def test_json_gives_the_figures_whatever_they_are_and_records_nothing(env):
     assert figures["sizes"] == {
         "limits": {"GIT_FILE_WARN": 20000000, "GIT_BLOB_WARN": 50000000,
                    "GIT_HISTORY_WARN": 500000000, "CLAUDE_MD_WARN": 40000, "MEMORY_WARN": 20000,
-                   "PLAN_MD_WARN": 100000, "DIARY_MD_WARN": 100000},
+                   "PLAN_MD_WARN": 100000, "DIARY_MD_WARN": 100000, "README_MD_WARN": 250000,
+                   "ANSWERED_QUESTIONS_MD_WARN": 200000, "OPEN_QUESTIONS_MD_WARN": 200000},
         "repositories": [
             {"name": "garden-tools-code", "history_bytes": 0, "files_over": [], "blobs_over": []},
             {"name": "garden-tools-code/garden-tools", "history_bytes": 0, "files_over": [],
              "blobs_over": [{"path": "server-log/day.log", "bytes": 120000000, "versions": 1,
                              "commit": "abc1234"}]}],
         "claude_md": {"bytes": 10}, "lobster_rules_md": None,
-        "memory": None, "plan_md": None, "diary_md": {"bytes": 50}}
+        "memory": None, "plan_md": None, "diary_md": {"bytes": 50}, "readme_md": [],
+        "answered_questions_md": None, "open_questions_md": None}
     assert not (env.project / "claws-seen").exists()
 
 

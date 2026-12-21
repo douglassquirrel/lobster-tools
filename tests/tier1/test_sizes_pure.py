@@ -31,12 +31,14 @@ def test_anything_else_is_not_a_limit(text):
     assert sizes().parse_limit(text) is None
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_limits_default_to_the_requests_figures_and_a_setting_changes_one():
     s = sizes()
     assert s.limits({}) == {"GIT_FILE_WARN": 20000000, "GIT_BLOB_WARN": 50000000,
                             "GIT_HISTORY_WARN": 500000000, "CLAUDE_MD_WARN": 40000,
                             "MEMORY_WARN": 20000, "PLAN_MD_WARN": 100000,
-                            "DIARY_MD_WARN": 100000}
+                            "DIARY_MD_WARN": 100000, "README_MD_WARN": 250000,
+                            "ANSWERED_QUESTIONS_MD_WARN": 200000, "OPEN_QUESTIONS_MD_WARN": 200000}
     assert s.limits({"MEMORY_WARN": "5,000", "OTHER": "x"})["MEMORY_WARN"] == 5000
 
 
