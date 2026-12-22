@@ -4,7 +4,8 @@ A request is a message, not a reply, whose subject is exactly "Request N: TITLE"
 the messages whose In-Reply-To leads back to it. Everything is worked out from this mailbox's own
 folders and the project's request files each time it runs, and kept nowhere. The command adds a
 request file, sends, replies and closes through lobster-mail's own code; it never edits, deletes
-or runs anything, and never reads another project's mailbox.
+or runs anything. Only `list --all` reads other projects' mailboxes: every one under the root,
+reading only, for the register of the whole factory.
 """
 import argparse
 import json
@@ -333,7 +334,126 @@ def register(run):
 ROW = "  %02d  %-16s  %-10s  %-12s  %-7s  %s"
 
 
+def every_message(root):
+    """Every message with headers in every mailbox under the root, by id, with the places
+    (mailbox, folder) of its copies; and the folders that are not whole mailboxes."""
+    known, skipped = {}, []
+    for name in sorted(os.listdir(root)):
+        box = mail.Mailbox(root, name)
+        if name.startswith(".") or not os.path.isdir(box.path):
+            continue
+        if not box.exists():
+            skipped.append(name)
+            continue
+        for id_, entry in mail.thread_entries(box).items():
+            known.setdefault(id_, dict(entry, places=[]))["places"].append((name, entry["box"]))
+    return known, skipped
+
+
+def recipient(entry):
+    return mail.parsed_message(entry["path"]).headers["To"]
+
+
+ASKED_BOX = {"new": "waiting", "open": "claimed"}
+
+
+def whole_register(root, now):
+    """Every request under the root with both sides' state (PLAN.md "`request list --all`"), the
+    messages that name a request but are not one, and the folders skipped."""
+    known, skipped = every_message(root)
+    ordered = sorted(known.values(), key=lambda e: (e["date"], e["id"]))
+    asked = {e["id"]: e for e in ordered
+             if request_subject(e["subject"]) and not e["in_reply_to"]}
+    threads = {id_: [] for id_ in asked}
+    not_counted = []
+    for entry in ordered:
+        if entry["id"] in asked:
+            continue
+        top = root_of(known, entry["id"])
+        if top in asked:
+            threads[top].append(entry)
+        elif names_a_request(entry["subject"]):
+            not_counted.append({"id": entry["id"], "from": entry["from"],
+                                "to": recipient(entry), "subject": entry["subject"]})
+    rows = []
+    for id_, entry in asked.items():
+        number, title = request_subject(entry["subject"])
+        asker, to, replies = entry["from"], recipient(entry), threads[id_]
+        there = next((box for name, box in entry["places"] if name == to and box != "sent"), None)
+        if there == "done":
+            state = "done"
+        elif any(r["from"] == to for r in replies):
+            state = "answered"
+        else:
+            state = ASKED_BOX.get(there, "missing")
+        back = [box for r in replies if r["from"] != asker
+                for name, box in r["places"] if name == asker and box != "sent"]
+        asker_state = ("answered" if any(b in ("new", "open") for b in back)
+                       else "closed" if back else "sent")
+        last = max([entry] + replies, key=lambda e: message.parse_date(e["date"]))["date"]
+        closed = state == "done" and asker_state == "closed"
+        rows.append({"asker": asker, "number": number, "to": to, "title": title, "id": id_,
+                     "date": entry["date"], "asked": state, "asker_state": asker_state,
+                     "last": last, "days": None if closed else days_since(last, now),
+                     "replies": [{"id": r["id"], "from": r["from"], "date": r["date"]}
+                                 for r in replies]})
+    return rows, not_counted, skipped
+
+
+ALL_ROW = "  %s  %02d  to %s  %s  asked: %-8s  asker: %-8s  %-7s  %s"
+
+
+def list_all(args):
+    if args.me or args.project or args.folder:
+        raise Failure(EXIT_USAGE, "--all reads every mailbox under the root, so it takes no --as, "
+                      "--project or --folder")
+    root = mail.resolve_root(args)
+    if not os.path.isdir(root):
+        raise Failure(EXIT_PRECONDITION, "the mail root %s does not exist (lobster-mail init NAME "
+                      "makes it and a first mailbox)" % root)
+    who = args.for_
+    if who is not None:
+        mail.mailbox(root, who, "--for")
+    rows, not_counted, skipped = whole_register(root, mail.clock())
+    if who is not None:
+        rows = [r for r in rows if who in (r["asker"], r["to"])]
+        not_counted = [e for e in not_counted if who in (e["from"], e["to"])]
+    if args.open:
+        rows = [r for r in rows if r["days"] is not None]
+        not_counted = []
+    if args.json:
+        print(json.dumps({"root": root, "for": who, "requests": rows, "not_counted": not_counted,
+                          "skipped": skipped}, indent=1))
+        return EXIT_OK
+    what = "open requests" if args.open else "requests"
+    where = ("%s asked by or of %s under %s" % (what, who, root) if who is not None
+             else "%s under %s" % (what, root))
+    if not (rows or not_counted):
+        print("No " + where)
+    if rows:
+        print("%s%s (%d):" % (where[0].upper(), where[1:], len(rows)))
+        asker_width = max(len(r["asker"]) for r in rows)
+        to_width = max(len(r["to"]) for r in rows)
+        for r in rows:
+            print(ALL_ROW % (r["asker"].ljust(asker_width), r["number"], r["to"].ljust(to_width),
+                             r["date"][:10], r["asked"], r["asker_state"], days_text(r["days"]),
+                             r["title"]))
+    if not_counted:
+        print("Not counted, named as requests but not \"Request N: TITLE\" (%d):"
+              % len(not_counted))
+        for entry in not_counted:
+            print("  %s  from %s to %s  %s" % (entry["id"], entry["from"], entry["to"],
+                                              entry["subject"]))
+    if skipped:
+        print("Not mailboxes, skipped: %s" % ", ".join(skipped))
+    return EXIT_OK
+
+
 def cmd_list(args, stdin=None):
+    if args.all:
+        return list_all(args)
+    if args.for_ is not None:
+        raise Failure(EXIT_USAGE, "--for goes with --all")
     run = Project(args)
     own, asked_of, not_counted = register(run)
     if args.open:
@@ -504,7 +624,7 @@ COMMANDS = {"new": cmd_new, "send": cmd_send, "list": cmd_list, "show": cmd_show
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        prog="request",
+        prog="request", allow_abbrev=False,
         description="The bookkeeping of requests between projects, worked out from the mail: "
                     "the next number's file, sending it, the register of requests asked and "
                     "asked of this project, answering and closing. It decides nothing, and never "
@@ -512,7 +632,7 @@ def build_parser():
     verbs = parser.add_subparsers(dest="verb", metavar="VERB")
 
     def verb(name, help_, json_=True, dry_run=False):
-        sub = verbs.add_parser(name, help=help_, description=help_)
+        sub = verbs.add_parser(name, help=help_, description=help_, allow_abbrev=False)
         sub.add_argument("--as", dest="me", metavar="ME",
                          help="the project's mailbox (default: SELF in lobster.conf, else the "
                               "folder's name less -code)")
@@ -544,6 +664,11 @@ def build_parser():
     sub = verb("list", "the register, worked out from the mail each time: each request this "
                "project asked and each it was asked, with how it stands; reads only")
     sub.add_argument("--open", action="store_true", help="only what is not closed")
+    sub.add_argument("--all", action="store_true",
+                     help="every request under the mail root, with the state on both sides, "
+                          "read from every mailbox (no --as, --project or --folder)")
+    sub.add_argument("--for", dest="for_", metavar="PROJECT",
+                     help="with --all: only the requests asked by or of this mailbox")
 
     sub = verb("show", "one request: its text, the ids and dates of it and its replies, and how "
                "it stands; reads only")

@@ -1545,6 +1545,7 @@ fetch-deb: no apt-get on PATH; fetch-deb runs where apt is (Debian, Ubuntu), suc
 request new    --to PROJECT --title TEXT [--follows NN] [--dry-run]
 request send   NN [--dry-run] [--json]
 request list   [--open] [--json]
+request list   --all [--for PROJECT] [--open] [--json]
 request show   NN | PROJECT NN [--json]
 request answer PROJECT NN FILE [--dry-run] [--json]
 request close  NN [--dry-run]
@@ -1574,7 +1575,34 @@ project's folder (or given `--project`): the mailbox is `--as`, else `SELF` in t
   `done/`), days waiting and title; for each it was asked, the asker's number, from whom, the date,
   its state (`waiting here`, `claimed`, `answered`: a reply sent, `done here`), days waiting and
   title. It reads only the project's own mailbox, so it cannot say whether the other project has
-  claimed a request. `--open` leaves out what is closed and what is not counted.
+  claimed a request (`--all` can). `--open` leaves out what is closed and what is not counted.
+- **`list --all`** is the register of the whole factory: every request under the mail root, read
+  from every mailbox, **reading only**, from any folder (no `lobster.conf` needed; `--as`,
+  `--project` and `--folder` are refused, exit 2). A request is found by its id wherever a copy is
+  (the asker's `sent/`, the asked project's folders), so the same number from two askers is two
+  requests. Each line gives the asker, the number, to whom, the date sent, and both sides:
+  `asked:` is `waiting` (in its `new/`), `claimed` (in `open/`), `answered` (it has replied),
+  `done` (in its `done/`), or `missing` (the asked mailbox holds no copy); `asker:` is `sent` (no
+  reply yet), `answered` (a reply waits in its `new/` or `open/`) or `closed` (every reply in
+  `done/`). Days are counted from the newest message of the request's thread, since a claim or a
+  `done` is a rename and records no time; `-` when it is closed on both sides. `--open` leaves out
+  what is closed on both sides (a request done with no reply stays: the asker never heard) and the
+  not-counted list. `--for PROJECT` keeps what that mailbox asked or was asked (a name with no
+  mailbox is exit 3; `--for` without `--all` is exit 2). Folders that are not whole mailboxes are
+  skipped and named, as in `lobster-mail duty status --all`.
+  ```
+  $ request list --all
+  Requests under $R (3):
+    garden  01  to shed    2026-12-22  asked: done      asker: closed    -        A tool to count words
+    pond    02  to garden  2026-12-22  asked: claimed   asker: sent      0 days   Rake the leaves
+    shed    01  to pond    2026-12-22  asked: waiting   asker: sent      0 days   Measure the pond
+  Not counted, named as requests but not "Request N: TITLE" (1):
+    2026-12-22-2105-pond-update-on-request-2-bring-a-bag  from pond to garden  Update on Request 2: bring a bag
+  ```
+  With `--json`, one object: `root`, `for` (the name or `null`), `skipped`, `not_counted` (each
+  `id`, `from`, `to`, `subject`) and `requests`, in date order, each with `asker`, `number`, `to`,
+  `title`, `id`, `date`, `asked`, `asker_state`, `last` (the date the days count from), `days`
+  (`null` when closed on both sides) and `replies` (each `id`, `from`, `date`).
 - **`show NN`** prints the project's own request, the id and date of it and of each reply, its state,
   and the text as sent; it says so when the kept file no longer matches what was sent. **`show
   PROJECT NN`** does the same for one it was asked, with the line for its PLAN.md heading.
@@ -1632,8 +1660,8 @@ request close: every reply to request 01 is in done/ already
 | Code | Meaning |
 |------|---------|
 | 0 | Done; with `--dry-run`, everything checked and nothing written; `list` with no requests at all |
-| 2 | Bad arguments: no verb; `--to` or `--title` missing; a title empty or not one line; a number that is not a whole number; `show` with other than one or two arguments; no `KIND` in `lobster.conf` and no `--folder`; `lobster.conf` that cannot be read; no mail root |
-| 3 | A precondition is not met: no such mailbox; `--follows` a request the project never made; `send` of a number already sent, with no file or two files, with no heading or `To:` line, or with all five sections empty; `show`, `answer` or `close` of a request that does not exist; two requests with one number from one project (use `lobster-mail read` or `reply` with the id); `close` with no reply, or every reply closed already |
+| 2 | Bad arguments: no verb; `--to` or `--title` missing; a title empty or not one line; a number that is not a whole number; `show` with other than one or two arguments; no `KIND` in `lobster.conf` and no `--folder`; `lobster.conf` that cannot be read; no mail root; a shortened flag (`--ope` for `--open`); `list --all` with `--as`, `--project` or `--folder`, or `--for` without `--all` |
+| 3 | A precondition is not met: no such mailbox (`--for` included); the mail root missing (`list --all`); `--follows` a request the project never made; `send` of a number already sent, with no file or two files, with no heading or `To:` line, or with all five sections empty; `show`, `answer` or `close` of a request that does not exist; two requests with one number from one project (use `lobster-mail read` or `reply` with the id); `close` with no reply, or every reply closed already |
 | 4 | Could not write or rename (as `lobster-mail`) |
 | 7 | Delivered, but no copy in `sent/` (as `lobster-mail`): do not send it again |
 
@@ -2779,6 +2807,10 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   (`send`, `reply`, `request send`, `request answer`) is refused with exit 3, writing nothing; `wait`, `checkin`, `duty`,
   `handover` and `status` refuse `--as` it (exit 3; `start` says why and keeps exit 0). `duty status --all` shows it as
   `send-only (never read)`, and its `--json` entry gains `"send_only": true`; other entries are unchanged.
+- 22 December 2026: `request list --all` (Request 04) lists every request under the mail root with the state on both
+  sides (`asked:` waiting, claimed, answered, done or missing; `asker:` sent, answered or closed), days since the thread's
+  newest message, `--for PROJECT`, `--open` and `--json`, reading only, from any folder. Also: `request` now refuses a
+  shortened flag (`--ope` for `--open`), exit 2; write the flag in full.
 
 ## Contributing
 
