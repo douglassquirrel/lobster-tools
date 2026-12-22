@@ -339,7 +339,11 @@ lobster-mail --help; lobster-mail <verb> --help
 - **`send`** writes the message to `<THEM>/tmp/`, renames it into `<THEM>/new/` (so a reader never
   sees a part-written file), then writes a copy the same way into `<ME>/sent/`, and prints the id,
   both paths and the file's SHA-256. Refuses a recipient with no mailbox (exit 3) and an empty or
-  missing body or subject (exit 2), writing nothing. Sends from one mailbox take turns: each holds
+  missing body or subject (exit 2), writing nothing. One send goes to one mailbox: a second `--to`
+  (in any spelling, even the same name twice) is refused, exit 2, before anything is written, so
+  send once to each recipient; so is any other option of `lobster-mail` that takes one value, given
+  twice (`--subject`, `--as`, `--root`, …), while `--from` and `--waiting-for` may be repeated as
+  before. Sends from one mailbox take turns: each holds
   a lock on the sender's mailbox folder from choosing the id until both copies are written, so two
   sends at the same moment get `…` and `…-2`, as two sends one after another do. If the message
   was delivered but its copy for `sent/` could not be written, it exits 7 and says so: the message
@@ -1660,7 +1664,7 @@ request close: every reply to request 01 is in done/ already
 | Code | Meaning |
 |------|---------|
 | 0 | Done; with `--dry-run`, everything checked and nothing written; `list` with no requests at all |
-| 2 | Bad arguments: no verb; `--to` or `--title` missing; a title empty or not one line; a number that is not a whole number; `show` with other than one or two arguments; no `KIND` in `lobster.conf` and no `--folder`; `lobster.conf` that cannot be read; no mail root; a shortened flag (`--ope` for `--open`); `list --all` with `--as`, `--project` or `--folder`, or `--for` without `--all` |
+| 2 | Bad arguments: no verb; `--to` or `--title` missing; an option that takes one value given twice (`--to`, `--title`, `--for`, …); a title empty or not one line; a number that is not a whole number; `show` with other than one or two arguments; no `KIND` in `lobster.conf` and no `--folder`; `lobster.conf` that cannot be read; no mail root; a shortened flag (`--ope` for `--open`); `list --all` with `--as`, `--project` or `--folder`, or `--for` without `--all` |
 | 3 | A precondition is not met: no such mailbox (`--for` included); the mail root missing (`list --all`); `--follows` a request the project never made; `send` of a number already sent, with no file or two files, with no heading or `To:` line, or with all five sections empty; `show`, `answer` or `close` of a request that does not exist; two requests with one number from one project (use `lobster-mail read` or `reply` with the id); `close` with no reply, or every reply closed already |
 | 4 | Could not write or rename (as `lobster-mail`) |
 | 7 | Delivered, but no copy in `sent/` (as `lobster-mail`): do not send it again |
@@ -2374,7 +2378,7 @@ and a non-zero exit code. Standard output carries only results.
 | Code | Meaning | Examples |
 |------|---------|----------|
 | 0 | Success, or with `--dry-run` everything checked and nothing done; `start` always, so a session start never breaks (its failure is said on both streams) | |
-| 2 | Bad arguments | no verb or an unknown one; `--as`, `--to`, `--subject` or `--session` missing; an empty or multi-line subject; an empty or missing body; a name with a path separator; no mail root configured; `duty status --all` with `--as`, or `--all` on another `duty` action; a pace other than eager, normal or relaxed; a status that is empty, over 60 characters or not one line, with `--clear` as well, or an `--until` that is not a time with a zone or has no status with it |
+| 2 | Bad arguments | no verb or an unknown one; `--as`, `--to`, `--subject` or `--session` missing; an option that takes one value given twice (a second `--to`: one send goes to one mailbox); an empty or multi-line subject; an empty or missing body; a name with a path separator; no mail root configured; `duty status --all` with `--as`, or `--all` on another `duty` action; a pace other than eager, normal or relaxed; a status that is empty, over 60 characters or not one line, with `--clear` as well, or an `--until` that is not a time with a zone or has no status with it |
 | 3 | A precondition is not met | no such mailbox (sender, recipient or `--as`); mail to a send-only mailbox, or a duty verb `--as` one; the root folder is missing (`duty status --all`); the mailbox already exists (`init`); no such message; the message is not in the folder the verb moves from; the duty is held by another session, or nobody holds it (`status` setting or clearing); the duty is being taken or given up right now (run again) |
 | 4 | Could not write or rename | permission, disk full, a file that appeared under the chosen name; the partial file in `tmp/` is named and left when this run wrote one |
 | 5 | A message is not as expected, or nothing came | the body's hash differs on `read` or `ack`; `reply` to a file with no `From`; `watch` or `wait` timed out; `checkin` found nothing new (with `--from`: nothing from the named senders, others' mail counted in brackets); a pace file holding no level (`pace`); a status file that is not a status (`status`; `duty status` shows it as none) |
@@ -2824,6 +2828,10 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   templates lay one out: its dated `## ` headings are the entries, and the first line of the run says so. A diary with
   `## Log` is moved as before (with a first line only when it also has dated `## ` headings). A diary of dated list items
   is refused as before, now with the reason and `plan FILE --lines A-B` as the way to move it.
+- 22 December 2026: `lobster-mail` and `request` refuse an option that takes one value when it is given twice (Request
+  26), exit 2, writing nothing. Before, `send --to A --to B` sent to B only and exited 0: one send goes to one mailbox,
+  so send once to each recipient. `--from` and `--waiting-for` may still be repeated. What was sent that way before
+  cannot be found from the mail: a message records only the one `To` it went to.
 
 ## Contributing
 

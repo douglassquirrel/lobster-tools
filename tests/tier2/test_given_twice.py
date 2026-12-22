@@ -7,7 +7,6 @@ from lobstertools import request
 
 TO_TWICE = "--to is given twice; one send goes to one mailbox: send once to each"
 
-waiting = pytest.mark.xfail(strict=True, reason="waiting for the code")
 
 
 def snapshot(root):
@@ -22,7 +21,6 @@ def three(run, root, two):
     return two
 
 
-@waiting
 @pytest.mark.parametrize("tos", [
     ["--to", "b", "--to", "c"],
     ["--to=b", "--to=c"],
@@ -40,7 +38,6 @@ def test_send_with_a_second_to_is_refused_and_writes_nothing(run, root, three, t
     assert snapshot(root) == before
 
 
-@waiting
 def test_any_other_option_given_twice_is_refused_by_name(run, root, three):
     code, out, err = run("send", "--as", "a", "--to", "b", "--subject", "One", "--subject", "Two",
                          str(three), "--root", str(root))
@@ -52,7 +49,6 @@ def test_any_other_option_given_twice_is_refused_by_name(run, root, three):
     assert code == 2 and err.endswith("error: --root is given twice; give it once\n")
 
 
-@waiting
 def test_reply_with_a_second_subject_is_refused(run, root, three):
     code, out, err = run("send", "--as", "a", "--to", "b", "--subject", "Hello", "-", "--json",
                          "--root", str(root), stdin="hi\n")
@@ -66,7 +62,6 @@ def test_reply_with_a_second_subject_is_refused(run, root, three):
     assert snapshot(root) == before
 
 
-@waiting
 def test_request_new_with_a_second_to_is_refused_and_writes_nothing(world):
     before = world.requests()
     code, out, err = world.rq("new", "--to", "b", "--to", "c", "--title", "A tool")
@@ -75,7 +70,6 @@ def test_request_new_with_a_second_to_is_refused_and_writes_nothing(world):
     assert world.requests() == before
 
 
-@waiting
 def test_request_list_with_a_second_for_is_refused(world):
     code, out, err = call(request, ["list", "--all", "--for", "a", "--for", "b",
                                     "--root", str(world.root)])

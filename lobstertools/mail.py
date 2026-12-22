@@ -3,7 +3,6 @@
 One folder per mailbox, one Markdown file per message, state kept as the folder a message is in.
 The tool adds files and renames them; it never edits, deletes or runs anything.
 """
-import argparse
 import fcntl
 import hashlib
 import json
@@ -14,7 +13,7 @@ import time
 import unicodedata
 from datetime import datetime, timedelta, timezone
 
-from lobstertools import config, keepwarm, message
+from lobstertools import config, keepwarm, message, once
 
 VERBS = ["init", "send", "reply", "check", "list", "read", "ack", "done", "thread", "watch", "duty",
          "start", "wait", "checkin", "handover", "pace", "status"]
@@ -1386,7 +1385,7 @@ COMMANDS = {"init": cmd_init, "send": cmd_send, "check": cmd_check, "list": cmd_
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(
+    parser = once.Parser(
         prog="lobster-mail", allow_abbrev=False,
         description="File-based mail between projects: one folder per mailbox, one file per "
         "message, never edited, never deleted.",

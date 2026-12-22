@@ -7,14 +7,13 @@ request file, sends, replies and closes through lobster-mail's own code; it neve
 or runs anything. Only `list --all` reads other projects' mailboxes: every one under the root,
 reading only, for the register of the whole factory.
 """
-import argparse
 import json
 import os
 import re
 import sys
 from collections import namedtuple
 
-from lobstertools import config, mail, message
+from lobstertools import config, mail, message, once
 from lobstertools.mail import EXIT_OK, EXIT_PRECONDITION, EXIT_USAGE, EXIT_WRITE, Failure
 
 SECTIONS = ["Need", "Ask", "Test ideas", "Private", "Missing"]
@@ -623,7 +622,7 @@ COMMANDS = {"new": cmd_new, "send": cmd_send, "list": cmd_list, "show": cmd_show
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(
+    parser = once.Parser(
         prog="request", allow_abbrev=False,
         description="The bookkeeping of requests between projects, worked out from the mail: "
                     "the next number's file, sending it, the register of requests asked and "
