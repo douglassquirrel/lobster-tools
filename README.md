@@ -2259,7 +2259,12 @@ HISTORY is added to when it is there and made, with its folder, when it is not.
   there are dated `## ` headings too the first line says `entries: the "###" headings under "## Log"; the
   dated "## " headings outside it are not entries`. A diary with neither, such as one of dated list
   items under one heading, is refused (where a list item ends, and its year when it gives none, would
-  be guesses): move such lines with `plan FILE --lines A-B`.
+  be guesses): move such lines with `plan FILE --lines A-B`. So is a diary, of either layout, whose **only
+  entry holds 10 or more list items** that start with a time or a date (`- 15:38Z (22 Dec) — …`, within an
+  item's first 30 characters), since that one entry always stays and the file would never shrink: exit 2,
+  nothing written, naming the entry, its lines and bytes, and giving `move-history plan FILE --to HISTORY
+  --lines A-B` with the run's own names. Fewer such items, or several entries none old enough, give
+  "Nothing to move", exit 0.
 - **`plan`** moves the sections named, each to the next heading of its level or higher, and the lines
   given (counted from 1, both ends moved), as many of each as you like. `--section` takes the whole
   heading, or a beginning that only one heading has. It works on any Markdown file, a diary's odd corners
@@ -2832,6 +2837,9 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   26), exit 2, writing nothing. Before, `send --to A --to B` sent to B only and exited 0: one send goes to one mailbox,
   so send once to each recipient. `--from` and `--waiting-for` may still be repeated. What was sent that way before
   cannot be found from the mail: a message records only the one `To` it went to.
+- 22 December 2026: `move-history diary` (Request 128): a diary whose only entry holds 10 or more list items starting with a
+  time or a date is refused, exit 2, with the reason and the `plan FILE --to HISTORY --lines A-B` way. Before, it said
+  "Nothing to move", exit 0, and the file never shrank.
 
 ## Contributing
 

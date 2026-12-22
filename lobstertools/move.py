@@ -71,6 +71,20 @@ def not_ignored(place, project):
         raise history.Refused("git cannot say whether it ignores %s (%s)" % (place.shown, error))
 
 
+def one_entry_of_items(args, lines, entry):
+    """Refuse, saying why and the way by hand, a diary whose one entry is dated list items
+    (Request 128): it would never shrink, and "Nothing to move" would not say why."""
+    items = history.dated_items(lines, entry)
+    if items >= history.DATED_ITEMS_MIN:
+        raise history.Refused(
+            'only one entry, "%s" (lines %d-%d, %s bytes), and it holds %d list items that start with '
+            "a time or a date; move-history does not move list items (where one ends, and its year "
+            "when it gives none, would be guesses), and the newest entry always stays: give the "
+            "lines to move with move-history plan %s --to %s --lines A-B"
+            % (history.short(entry.heading), entry.start + 1, entry.end,
+               history.size(lines, entry), items, args.file, args.to))
+
+
 def chosen(args, lines):
     """The ranges of LINES to move, in order; or a sentence saying why there is nothing to move."""
     if args.verb == "plan":
@@ -84,6 +98,8 @@ def chosen(args, lines):
         count = history.all_but(found, lines, args.keep_bytes)
         why = ("the entries come to %s bytes or fewer, or there is only one"
                % sizes.thousands(args.keep_bytes))
+    if not count and len(found) == 1:
+        one_entry_of_items(args, lines, found[0])
     history.in_order(found, count)
     return [(found[0].start, found[count].start)] if count else [], why
 

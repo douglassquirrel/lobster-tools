@@ -159,6 +159,24 @@ def entries(lines):
             for n, (heading, date) in enumerate(dated)]
 
 
+LIST_ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+(.*)")
+TIME_OR_DATE = re.compile(r"\b\d{1,2}:\d{2}\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2} (?:%s)"
+                          % "|".join(month[:3] for month in MONTHS))
+DATED_ITEMS_MIN = 10   # a diary's one entry holding this many dated list items is refused (Request 128)
+
+
+def dated_items(lines, entry):
+    """How many list items in ENTRY start, within their first 30 characters, with a time or a date
+    (`15:38`, `22 Dec`, `2026-12-22`); lines in code blocks are not counted."""
+    count = 0
+    for index, text in outside_blocks(lines):
+        if entry.start <= index < entry.end:
+            item = LIST_ITEM.match(text)
+            if item and TIME_OR_DATE.search(item[1][:30]):
+                count += 1
+    return count
+
+
 def before(found, date):
     """How many entries from the top are older than DATE; the newest always stays."""
     count = next((n for n, entry in enumerate(found) if entry.date >= date), len(found))

@@ -8,7 +8,6 @@ WAY = ("move-history does not move list items (where one ends, and its year when
        "be guesses), and the newest entry always stays: give the lines to move with move-history plan "
        "DIARY.md --to old/D.md --lines A-B; nothing written\n")
 
-waiting = pytest.mark.xfail(strict=True, reason="waiting for the code")
 
 
 def items(count):
@@ -28,7 +27,6 @@ def refused(shed, *argv):
     return err
 
 
-@waiting
 @pytest.mark.parametrize("how", [("--before", "2026-12-23"), ("--keep-bytes", "1")])
 def test_one_dated_heading_over_many_dated_items_is_refused_with_the_way(shed, how):
     data = diary(b"## 1 December 2026, 09:00Z: the log", 12)
@@ -39,7 +37,6 @@ def test_one_dated_heading_over_many_dated_items_is_refused_with_the_way(shed, h
                        len(data) - len(b"# Diary\n\n")) + WAY)
 
 
-@waiting
 def test_a_log_whose_one_entry_is_dated_items_is_refused_the_same_way(shed):
     data = b"# Diary\n\n## Log\n\n### 1 December 2026\n\n" + items(10)
     shed.diary.write_bytes(data)
