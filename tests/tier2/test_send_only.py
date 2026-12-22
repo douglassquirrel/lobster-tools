@@ -12,7 +12,6 @@ NEVER_TO = ("do-not-reply is a send-only mailbox: it is never read, so no mail g
 NO_DUTY = ("do-not-reply is a send-only mailbox: nobody reads it, so no session watches it or holds "
            "its duty")
 
-waiting = pytest.mark.xfail(strict=True, reason="waiting for the code")
 
 
 def snapshot(root):
@@ -37,7 +36,6 @@ def sent_from_it(run, root):
     return json.loads(out)["id"]
 
 
-@waiting
 def test_init_send_only_makes_the_five_folders_and_the_marker(run, root):
     out = made(run, root)
     for folder in ["tmp", "new", "open", "done", "sent"]:
@@ -47,7 +45,6 @@ def test_init_send_only_makes_the_five_folders_and_the_marker(run, root):
     assert not (root / "a" / "send-only").exists()
 
 
-@waiting
 def test_init_send_only_dry_run_names_the_marker_and_writes_nothing(run, root):
     code, out, err = run("init", NOBODY, "--send-only", "--dry-run", "--root", str(root))
     assert (code, err) == (0, "")
@@ -56,7 +53,6 @@ def test_init_send_only_dry_run_names_the_marker_and_writes_nothing(run, root):
     assert not root.exists()
 
 
-@waiting
 def test_mail_from_it_lands_as_any_mail_does_and_its_copy_is_listed(run, root):
     made(run, root)
     id_ = sent_from_it(run, root)
@@ -68,7 +64,6 @@ def test_mail_from_it_lands_as_any_mail_does_and_its_copy_is_listed(run, root):
     assert id_ in out
 
 
-@waiting
 @pytest.mark.parametrize("extra", [[], ["--dry-run"], ["--json"]])
 def test_send_to_it_is_refused_with_exit_3_and_writes_nothing(run, root, extra):
     made(run, root)
@@ -80,7 +75,6 @@ def test_send_to_it_is_refused_with_exit_3_and_writes_nothing(run, root, extra):
     assert snapshot(root) == before
 
 
-@waiting
 def test_it_cannot_send_to_itself(run, root):
     made(run, root)
     before = snapshot(root)
@@ -90,7 +84,6 @@ def test_it_cannot_send_to_itself(run, root):
     assert snapshot(root) == before
 
 
-@waiting
 @pytest.mark.parametrize("extra", [[], ["--dry-run"]])
 def test_a_reply_to_mail_from_it_is_refused_and_writes_nothing(run, root, extra):
     made(run, root)
@@ -103,7 +96,6 @@ def test_a_reply_to_mail_from_it_is_refused_and_writes_nothing(run, root, extra)
     assert snapshot(root) == before
 
 
-@waiting
 def test_request_send_to_it_is_refused_but_the_draft_may_be_made(world):
     code, _, err = world.lm("init", NOBODY, "--send-only")
     assert code == 0, err
@@ -117,7 +109,6 @@ def test_request_send_to_it_is_refused_but_the_draft_may_be_made(world):
     assert world.files() == before
 
 
-@waiting
 def test_request_answer_to_it_is_refused_and_writes_nothing(world):
     code, _, err = world.lm("init", NOBODY, "--send-only")
     assert code == 0, err
@@ -129,7 +120,6 @@ def test_request_answer_to_it_is_refused_and_writes_nothing(world):
     assert world.files() == before
 
 
-@waiting
 def test_start_says_why_on_standard_error_but_keeps_its_exit_0(run, root):
     """start never breaks a session's start (PLAN.md): a mailbox it cannot serve is said, exit 0."""
     made(run, root)
@@ -154,7 +144,6 @@ DUTY_VERBS = [
 ]
 
 
-@waiting
 @pytest.mark.parametrize("verb,argv", DUTY_VERBS, ids=[" ".join(a[:2]) for _, a in DUTY_VERBS])
 def test_the_duty_verbs_refuse_it_with_exit_3_and_write_nothing(run, root, monkeypatch, verb,
                                                                 argv):
@@ -172,7 +161,6 @@ def test_the_duty_verbs_refuse_it_with_exit_3_and_write_nothing(run, root, monke
     assert snapshot(root) == before
 
 
-@waiting
 def test_duty_status_all_shows_it_as_send_only_without_counts(run, root):
     made(run, root)
     sent_from_it(run, root)
@@ -182,7 +170,6 @@ def test_duty_status_all_shows_it_as_send_only_without_counts(run, root):
                    + NOBODY + "  send-only (never read)\n")
 
 
-@waiting
 def test_duty_status_all_json_marks_only_the_send_only_entry(run, root):
     made(run, root)
     code, out, err = run("duty", "status", "--all", "--json", "--root", str(root))

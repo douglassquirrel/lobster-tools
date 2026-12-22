@@ -223,6 +223,7 @@ $R/video-tools/sent/2026-10-10-1252-video-tools-re-request-1-a-tool-to-count-wor
     sent/               a copy of every message this project sent, as delivered
     duty/               present while one session is on duty watching the mailbox
     duty-log/           retired duty folders, renamed here, never deleted
+    send-only           present only in a send-only mailbox (init --send-only): never read
 ```
 
 A message moves `new/` → `open/` → `done/` (or straight to `done/`), always by rename. Nothing is
@@ -324,7 +325,17 @@ lobster-mail --help; lobster-mail <verb> --help
 
 - **`init NAME`** makes the mailbox and, if missing, the root and its `README.md`. Refuses a name
   with a path separator (exit 2) or a mailbox that exists (exit 3), so a typo for an existing name
-  is noticed. The root is never created by any other verb.
+  is noticed. The root is never created by any other verb. **`init NAME --send-only`** makes a
+  mailbox that only sends, such as a web page's `do-not-reply`: the same folders and a file
+  `send-only`. Mail goes from it as from any mailbox (its copies in its `sent/`, so `list --sent`
+  shows them), but `send`, `reply`, `request send` and `request answer` to it are refused, exit 3,
+  writing nothing, with `--dry-run` too; and as nobody reads it, `wait`, `checkin`, `duty`,
+  `handover` and `status` refuse `--as` it, exit 3 (`start` says the same on standard error and
+  keeps its exit 0). Nothing turns an existing mailbox into a send-only one, or back.
+  ```
+  $ ./lobster-mail send --as tracker --to do-not-reply --subject "Re: Chase" answer.md
+  lobster-mail send: do-not-reply is a send-only mailbox: it is never read, so no mail goes to it; nothing was sent   [exit 3]
+  ```
 - **`send`** writes the message to `<THEM>/tmp/`, renames it into `<THEM>/new/` (so a reader never
   sees a part-written file), then writes a copy the same way into `<ME>/sent/`, and prints the id,
   both paths and the file's SHA-256. Refuses a recipient with no mailbox (exit 3) and an empty or
@@ -379,7 +390,9 @@ lobster-mail --help; lobster-mail <verb> --help
   stale duty is reported as stale and left where it is, never retired, and nothing is moved.
   Exit 0 whatever it finds, an empty root included (`No mailboxes in ROOT`); a missing root folder
   is exit 3. `--stale` works as for `status`. `--all` with `--as`, or on `take`, `beat` or
-  `release`, is exit 2.
+  `release`, is exit 2. A send-only mailbox is one line, `NAME  send-only (never read)`, with no
+  duty, counts, handover or pace; in `--json` its entry has `"send_only": true` as well (the
+  others have no such key).
   ```
   $ ./lobster-mail duty status --all
   book-tools      nobody on duty  new 1  open 0  handover waiting  pace normal
@@ -2325,7 +2338,7 @@ and a non-zero exit code. Standard output carries only results.
 |------|---------|----------|
 | 0 | Success, or with `--dry-run` everything checked and nothing done; `start` always, so a session start never breaks (its failure is said on both streams) | |
 | 2 | Bad arguments | no verb or an unknown one; `--as`, `--to`, `--subject` or `--session` missing; an empty or multi-line subject; an empty or missing body; a name with a path separator; no mail root configured; `duty status --all` with `--as`, or `--all` on another `duty` action; a pace other than eager, normal or relaxed; a status that is empty, over 60 characters or not one line, with `--clear` as well, or an `--until` that is not a time with a zone or has no status with it |
-| 3 | A precondition is not met | no such mailbox (sender, recipient or `--as`); the root folder is missing (`duty status --all`); the mailbox already exists (`init`); no such message; the message is not in the folder the verb moves from; the duty is held by another session, or nobody holds it (`status` setting or clearing); the duty is being taken or given up right now (run again) |
+| 3 | A precondition is not met | no such mailbox (sender, recipient or `--as`); mail to a send-only mailbox, or a duty verb `--as` one; the root folder is missing (`duty status --all`); the mailbox already exists (`init`); no such message; the message is not in the folder the verb moves from; the duty is held by another session, or nobody holds it (`status` setting or clearing); the duty is being taken or given up right now (run again) |
 | 4 | Could not write or rename | permission, disk full, a file that appeared under the chosen name; the partial file in `tmp/` is named and left when this run wrote one |
 | 5 | A message is not as expected, or nothing came | the body's hash differs on `read` or `ack`; `reply` to a file with no `From`; `watch` or `wait` timed out; `checkin` found nothing new (with `--from`: nothing from the named senders, others' mail counted in brackets); a pace file holding no level (`pace`); a status file that is not a status (`status`; `duty status` shows it as none) |
 | 6 | The pace changed while `wait` watched | run `pace` and follow what it prints, then watch again as it says |
@@ -2762,6 +2775,10 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   end in exit 4 (before, every restart counted as work). New exit 5: the newest reading in `USAGE_READINGS` (default
   `~/.bernstein/usage-readings.jsonl`) shows `weekly` 100 or more and its week not over: tell Squirrel, and do not start it
   again until told. `--dry-run` has a line about the readings file.
+- 22 December 2026: `lobster-mail init NAME --send-only` (Request 07) makes a mailbox that only sends. Mail to it
+  (`send`, `reply`, `request send`, `request answer`) is refused with exit 3, writing nothing; `wait`, `checkin`, `duty`,
+  `handover` and `status` refuse `--as` it (exit 3; `start` says why and keeps exit 0). `duty status --all` shows it as
+  `send-only (never read)`, and its `--json` entry gains `"send_only": true`; other entries are unchanged.
 
 ## Contributing
 
