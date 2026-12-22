@@ -258,6 +258,9 @@ def run(args):
         not_ignored(to, project)
     lines = history.split(was)
     ranges, why = chosen(args, lines)
+    layout = history.layout_line(lines) if args.verb == "diary" else None
+    if layout:
+        print(layout)
     if not ranges:
         print("Nothing to move: %s. Nothing written." % why)
         return EXIT_OK

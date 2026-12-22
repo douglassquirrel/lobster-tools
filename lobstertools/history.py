@@ -92,14 +92,57 @@ def end_of(found, heading, total):
     return next((h.line for h in found if h.line > heading.line and h.level <= heading.level), total)
 
 
+NEITHER = ('no "## Log" heading, and no "## " heading with a date; entries are headings, and a dated '
+           "list item is not taken (where one ends, and its year when it gives none, would be "
+           "guesses): give the lines to move with move-history plan FILE --lines A-B")
+LOG_SAID = ('entries: the "###" headings under "## Log"; the dated "## " headings outside it are not '
+            'entries')
+DATED_SAID = 'entries: the dated "## " headings (there is no "## Log")'
+
+
+def logs_in(found):
+    return [h for h in found if h.level == 2 and re.match(r"log\b", h.text, re.IGNORECASE)]
+
+
+def dated_level_two(found):
+    """The `## ` headings with a date in them, "Where things stand" never one, with their dates."""
+    pairs = [(h, date_in(h.text)) for h in found if h.level == 2 and not h.text.startswith(STANDS)]
+    return [(h, date) for h, date in pairs if date]
+
+
+def layout_line(lines):
+    """The line a diary run prints to say which headings are its entries, where that could be
+    in doubt (Request 126); None for a diary with `## Log` and nothing else dated at its level."""
+    found = headings(lines)
+    dated = dated_level_two(found)
+    if logs_in(found):
+        return LOG_SAID if dated else None
+    return DATED_SAID if dated else None
+
+
+def dated_entries(lines, found):
+    """With no `## Log` (the non-code and feeler layout): each dated `## ` heading with all that
+    follows it, to the next one or a `# ` heading; one with no date goes with the one before it,
+    and all before the first dated one stays."""
+    dated = dated_level_two(found)
+    if not dated:
+        raise Refused(NEITHER)
+    first = dated[0][0].line
+    end = next((h.line for h in found if h.level == 1 and h.line > first), len(lines))
+    dated = [(h, date) for h, date in dated if h.line < end]
+    edges = [h.line for h, _ in dated] + [end]
+    return [Entry(edges[n], edges[n + 1], date, heading.text)
+            for n, (heading, date) in enumerate(dated)]
+
+
 def entries(lines):
     """The entries under `## Log`, in the file's order: each dated `###` heading with all that
     follows it. One with no date goes with the one before it; those before the first date, with
-    the first dated one."""
+    the first dated one. With no `## Log`, the dated `## ` headings (`dated_entries`)."""
     found = headings(lines)
-    logs = [h for h in found if h.level == 2 and re.match(r"log\b", h.text, re.IGNORECASE)]
+    logs = logs_in(found)
     if not logs:
-        raise Refused('no "## Log" heading')
+        return dated_entries(lines, found)
     if len(logs) > 1:
         raise Refused('"## Log" is there twice, on lines %d and %d'
                       % (logs[0].line + 1, logs[1].line + 1))

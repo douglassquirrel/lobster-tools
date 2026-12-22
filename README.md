@@ -2247,6 +2247,15 @@ HISTORY is added to when it is there and made, with its folder, when it is not.
   a `###` heading with a date in it and everything under it; one with no date goes with the one before it,
   and a heading inside a code block is not a heading. The newest entry always stays, and nothing above
   `## Log` moves. If the dates run backwards in what would move, it refuses and names the two headings.
+  **A diary with no `## Log`**, as the non-code and feeler templates write one, has its entries as `## `
+  headings with a date in them: there each dated `## ` heading is an entry, to the next one (or to a `# `
+  heading); one with no date goes with the one before it; `## Where things stand` is never an entry; the
+  title and all before the first dated `## ` heading stay. The run's first line says which it took:
+  `entries: the dated "## " headings (there is no "## Log")`. When the file has `## Log` it wins, and if
+  there are dated `## ` headings too the first line says `entries: the "###" headings under "## Log"; the
+  dated "## " headings outside it are not entries`. A diary with neither, such as one of dated list
+  items under one heading, is refused (where a list item ends, and its year when it gives none, would
+  be guesses): move such lines with `plan FILE --lines A-B`.
 - **`plan`** moves the sections named, each to the next heading of its level or higher, and the lines
   given (counted from 1, both ends moved), as many of each as you like. `--section` takes the whole
   heading, or a beginning that only one heading has. It works on any Markdown file, a diary's odd corners
@@ -2811,6 +2820,10 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   sides (`asked:` waiting, claimed, answered, done or missing; `asker:` sent, answered or closed), days since the thread's
   newest message, `--for PROJECT`, `--open` and `--json`, reading only, from any folder. Also: `request` now refuses a
   shortened flag (`--ope` for `--open`), exit 2; write the flag in full.
+- 22 December 2026: `move-history diary` (Request 126) works on a diary with no `## Log`, as the non-code and feeler
+  templates lay one out: its dated `## ` headings are the entries, and the first line of the run says so. A diary with
+  `## Log` is moved as before (with a first line only when it also has dated `## ` headings). A diary of dated list items
+  is refused as before, now with the reason and `plan FILE --lines A-B` as the way to move it.
 
 ## Contributing
 

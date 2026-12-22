@@ -13,7 +13,6 @@ LOG_SAID = ('entries: the "###" headings under "## Log"; the dated "## " heading
             'entries')
 DATED_SAID = 'entries: the dated "## " headings (there is no "## Log")'
 
-waiting = pytest.mark.xfail(strict=True, reason="waiting for the code")
 
 
 def entries(data):
@@ -24,7 +23,6 @@ def said(data):
     return history.layout_line(history.split(data))
 
 
-@waiting
 def test_with_no_log_the_dated_level_two_headings_are_the_entries():
     found = entries(DATED)
     assert [(e.start, e.end, e.date) for e in found] == [
@@ -32,7 +30,6 @@ def test_with_no_log_the_dated_level_two_headings_are_the_entries():
     assert found[0].heading == "1 March 2026, 10:00Z: Seeds"
 
 
-@waiting
 def test_an_undated_heading_goes_with_the_entry_before_and_where_things_stand_is_never_one():
     data = (b"# D\n## Where things stand, 20 March 2026\nok\n## 1 March 2026\na\n## Notes\nn\n"
             b"## 2 March 2026\nb\n")
@@ -40,7 +37,6 @@ def test_an_undated_heading_goes_with_the_entry_before_and_where_things_stand_is
         (3, 7, DAY(2026, 3, 1)), (7, 9, DAY(2026, 3, 2))]
 
 
-@waiting
 def test_the_entries_end_at_a_level_one_heading():
     data = b"## 1 March 2026\na\n## 2 March 2026\nb\n# Appendix\nz\n## 9 March 2026\ny\n"
     assert [(e.start, e.end) for e in entries(data)] == [(0, 2), (2, 4)]
@@ -51,7 +47,6 @@ def test_a_log_heading_wins_over_dated_headings_outside_it():
     assert [(e.start, e.end) for e in entries(data)] == [(3, 5), (5, 7)]
 
 
-@waiting
 def test_a_file_with_neither_is_refused_with_the_reason_and_another_way():
     data = b"# Diary\n## Entries\n- 15:38Z (22 Dec) \xe2\x80\x94 did a thing\n- 16:00Z (22 Dec) \xe2\x80\x94 more\n"
     with pytest.raises(history.Refused) as refused:
@@ -62,7 +57,6 @@ def test_a_file_with_neither_is_refused_with_the_reason_and_another_way():
         "guesses): give the lines to move with move-history plan FILE --lines A-B")
 
 
-@waiting
 @pytest.mark.parametrize("data, line", [
     (DATED, DATED_SAID),
     (b"## 9 March 2026 above\nx\n## Log\n### 1 March 2026\na\n", LOG_SAID),
