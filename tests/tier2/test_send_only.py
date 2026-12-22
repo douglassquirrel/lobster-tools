@@ -129,8 +129,20 @@ def test_request_answer_to_it_is_refused_and_writes_nothing(world):
     assert world.files() == before
 
 
+@waiting
+def test_start_says_why_on_standard_error_but_keeps_its_exit_0(run, root):
+    """start never breaks a session's start (PLAN.md): a mailbox it cannot serve is said, exit 0."""
+    made(run, root)
+    sent_from_it(run, root)
+    before = snapshot(root)
+    code, out, err = run("start", "--as", NOBODY, "--root", str(root))
+    assert code == 0
+    assert err == "lobster-mail start: %s\n" % NO_DUTY
+    assert out.startswith("== Mail for %s ==\nThe mailbox could not be read" % NOBODY)
+    assert snapshot(root) == before
+
+
 DUTY_VERBS = [
-    ("start", ["start", "--as", NOBODY]),
     ("wait", ["wait", "--as", NOBODY, "--session", "desk", "--timeout", "60"]),
     ("checkin", ["checkin", "--as", NOBODY, "--session", "desk"]),
     ("duty", ["duty", "take", "--as", NOBODY, "--session", "desk"]),
