@@ -12,8 +12,6 @@ import sys
 
 import pytest
 
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
-
 HERE = pathlib.Path(__file__).resolve().parent
 STUB = HERE.parent / "stubs" / "pmset"
 COMMAND = HERE.parents[1] / "heat"

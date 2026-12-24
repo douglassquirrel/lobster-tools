@@ -5,8 +5,6 @@ import os
 
 import pytest
 
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
-
 
 @pytest.fixture
 def heat():

@@ -14,14 +14,12 @@ source, before any test runs it."""
 import pathlib
 import re
 
-import pytest
-
 PACKAGE = pathlib.Path(__file__).resolve().parents[2]
 SOURCES = (sorted((PACKAGE / "lobstertools").glob("*.py"))
            + [PACKAGE / "lobster-mail", PACKAGE / "session-check", PACKAGE / "prepare-venv", PACKAGE / "fetch-deb",
               PACKAGE / "request", PACKAGE / "job", PACKAGE / "wait-for-file", PACKAGE / "secrets",
               PACKAGE / "each", PACKAGE / "script-guard", PACKAGE / "battery", PACKAGE / "move-history",
-              PACKAGE / "keep-warm"])
+              PACKAGE / "keep-warm", PACKAGE / "heat"])
 DELETE = re.compile(r"os\.remove\b|os\.unlink\b|shutil\.rmtree\b|\.unlink\(|\brmdir\b")
 RUNS = re.compile(r"\bsubprocess\b|\bos\.system\b|\bos\.popen\b|\bos\.exec|\bos\.spawn")
 
@@ -193,7 +191,6 @@ def test_move_history_asks_git_only_through_check_pys_run_git():
     assert not RUNS.search((PACKAGE / "lobstertools" / "history.py").read_text("utf-8"))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_heat_is_read_with_the_others_and_starts_no_program_of_its_own():
     assert PACKAGE / "heat" in SOURCES
     source = (PACKAGE / "lobstertools" / "heat.py").read_text("utf-8")

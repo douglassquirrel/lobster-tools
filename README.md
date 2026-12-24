@@ -84,6 +84,11 @@ before its prompt cache goes cold: it returns after 50 minutes with no request, 
 no real turn it says so and is not started again. It reads only the times of the session's requests from
 its transcript, and writes nothing.
 
+The fourteenth is **`heat`**, for a session on a Mac that is travelling or working hard: `heat status`
+says in one line how hot the Mac is by macOS's own level, 0 (nominal) to 4 (sleeping), and `heat wait
+--at-or-above 2`, run in the background, returns once it is that hot; `heat wait --below 2` returns
+once it has cooled. It only reads, and does nothing about the heat but say so.
+
 ## Requirements
 
 - macOS with the command-line developer tools, which give `/usr/bin/python3` (Python 3.9 or
@@ -105,6 +110,7 @@ cd lobster-tools
 ./request --help
 ./job --help
 ./wait-for-file --help
+./heat --help
 ```
 
 The command is run as `./lobster-mail` from the checkout, as every example below does; nothing
@@ -819,6 +825,7 @@ turn.
 **On a Mac running on its battery**, a Claude Code session can also keep `battery wait --below N`
 running as a background command, to be told when the charge is low: see "`battery`". It is for a
 session on the Mac, not for the desktop app's virtual machine, which cannot read the battery.
+In the same way `heat wait --at-or-above LEVEL` tells it when the Mac is hot: see "`heat`".
 
 ### `session-check`: a session's start and end checks
 
@@ -2235,6 +2242,67 @@ battery: nothing to report: in 3 seconds the Mac was never on its battery with t
 | 4 | The battery cannot be read: not a Mac; `pmset` not found, failing or not answering in 10 seconds; output not understood (shown, without the battery's id). `wait` only: a Mac with no battery |
 | 5 | `wait`: the timeout passed with nothing to report |
 
+### `heat`: say how hot the Mac is, and wait for a level
+
+```
+heat status [--json]
+heat wait (--at-or-above LEVEL | --below LEVEL) [--timeout SECONDS]
+heat --help
+```
+
+For a session on a Mac. macOS keeps a heat level of its own, which any program may read with no
+password: **0 nominal, 1 moderate, 2 heavy, 3 trapping, 4 sleeping** (Apple's names, from
+`OSThermalNotification.h`; the higher, the more macOS is holding the Mac back to cool it). `heat` reads
+that level. It writes, changes, stops and installs nothing, so there is no `--dry-run`; what a session
+does about the heat is for that session's own rules.
+
+- **`heat status`** prints one line: the level with its name, and whether the Mac is on its battery or
+  on mains power, with the charge. `--json` gives the same as fields: `level`, `name`, `power`
+  (`battery` or `mains`) and `percent` (null on a Mac with no battery). If the heat can be read and the
+  battery cannot, the heat is still given, exit 0, with `battery or mains power not known` (`power` and
+  `percent` null) and the reason on standard error.
+- **`heat wait --at-or-above LEVEL`** returns, exit 0, with the same line once the level is LEVEL or
+  more; **`heat wait --below LEVEL`** once it is under LEVEL. Either returns at once if it is so already.
+  At the timeout (`--timeout`, 2700 seconds unless given; 0 never gives up) it exits 5 with nothing on
+  standard output, and says on standard error what the level is now.
+- **It does not poll the Mac.** It asks macOS to be told when the level changes and sleeps until then,
+  so a change that does not matter (from 1 back to 0, say) wakes `heat` but not the session. It also
+  reads the level again after a minute with no word, in case a change was not announced or the Mac slept.
+- **It does not guess.** If the level cannot be read, or macOS gives a number that is not one of the
+  five, it exits 4 and gives no level.
+- **No temperature in degrees.** No way was found to read the chip's temperature with no password and
+  nothing installed. The one that can be read so is the battery's, not the chip's, and Apple does not
+  document its unit; so `heat` prints none.
+
+For a Claude session on the Mac: run `heat wait --at-or-above 2` as a background command, and when it
+returns with exit 0 tell the person you work for what it printed, then wait for it to cool with `heat
+wait --below 2`; when it returns with exit 5, run it again without a word.
+
+What it prints (the figures are invented):
+
+```
+$ heat status
+Heat level 1, moderate; on battery, charge 71%.
+$ heat status --json
+{"level": 1, "name": "moderate", "power": "battery", "percent": 71}
+$ heat wait --at-or-above 2
+Heat level 2, heavy; on battery, charge 64%.
+$ heat wait --below 2 --timeout 600
+heat: nothing to report: in 600 seconds the level was never under 2 (heavy); it is now 3, trapping. Run it again to keep watching.
+$ heat wait --at-or-above 5
+usage: heat wait [-h] (--at-or-above LEVEL | --below LEVEL)
+                 [--timeout SECONDS]
+heat wait: error: --at-or-above must be a whole number from 0 to 4 (0 nominal, 1 moderate, 2 heavy, 3 trapping, 4 sleeping), not '5'
+```
+
+| Code | Meaning |
+|------|---------|
+| 0 | `status`: the line is on standard output. `wait`: the level asked for is reached; the line is on standard output |
+| 2 | Bad arguments: no verb; a LEVEL that is not 0 to 4; `--below 0`, which could never be; both or neither of `--at-or-above` and `--below`; an option shortened or given twice; a negative `--timeout` |
+| 4 | The level cannot be read: not a Mac; macOS's notification service refused or stopped; a number that is not a level |
+| 5 | `wait`: the timeout passed and the level asked for was not reached |
+| 130 | Stopped with Ctrl-C |
+
 ### `move-history`: move old history out of a diary or plan
 
 ```
@@ -2447,7 +2515,10 @@ is not a temporary one), and call the hook in-process with invented projects, in
 `lobster.conf` files and a scratch mail root; and wait-for-file's and job wait's replace the clock and the sleep;
 battery's link the stand-in `tests/stubs/pmset` (a `/bin/sh` script that prints the invented output a
 test wrote for that look and records its arguments) onto `PATH`, replace the wall clock and the
-sleep, and start `battery` as a program in two. Tests pin the
+sleep, and start `battery` as a program in two;
+heat's replace macOS's notification library with a fake that answers invented levels, and the wall clock and
+the pause, and use the same `pmset` stand-in;
+and start `heat` as a program in one. Tests pin the
 architectural line: the source names no delete, and no way of running a program but `subprocess`
 inside `run_git` in `check.py`, which takes only reading git verbs (`stash` only as `stash list`),
 and inside `run_program` in `prepare.py`, which takes only `python3 -m venv
@@ -2458,7 +2529,8 @@ never through a shell (and no signal sent but from `alive` and `stop_job` there)
 `run_command` in `secrets.py`, which starts the command a person gives `secrets run`, never through
 a shell, and inside `run_item` in `each.py`, which starts the command a person gives `each`, never
 through a shell, and inside `run_pmset` in `battery.py`, which runs `pmset -g batt` and takes no
-argument from outside (`move-history` asks git through `run_git`, reading verbs only);
+argument from outside (`move-history` asks git through `run_git`, reading verbs only, and `heat` starts no
+program of its own);
 every verb leaves the same set
 of message files (bytes and names) or adds exactly the two it says; session-check leaves the
 project and the mail root byte for byte the same and gives git only reading verbs, but for the
@@ -2540,6 +2612,13 @@ waiting to its timeout, exit 5, as it should on mains power. Not checked: the Ma
 with the battery full or not charging, a real sleep of the Mac during a `wait`, a Mac with no
 battery, and a `wait` left running for hours.
 
+And (24 December 2026) `heat` on a real Mac: `status` and `--json`, agreeing with `notifyutil -g`; a `wait`
+returning at once; one giving up after 3 real seconds, exit 5; the refusals; Ctrl-C. Then `heat`'s own wait
+on a made-up notification name, posted to four times a second apart: it read each change, returned at the
+level asked for within a tenth of a second, and used 6 thousandths of a second of processor time. Not
+checked: a real change of the Mac's own level, so whether macOS announces every one, and a real sleep of
+the Mac during a `wait`.
+
 And (10 December 2026) `session-check start`'s part "From your claws", with the real command and
 real git on invented projects in a scratch folder: the first start (both files whole, the copies
 recorded and the same as the files byte for byte), a second (nothing new), one after a claw added a
@@ -2600,6 +2679,8 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   no flag for the charger being plugged in or unplugged, does not report Low Power Mode, and has no
   daemon: nothing watches unless a `battery wait` is running. Not checked: whether a background
   `battery wait` outlives the Claude Code session that started it.
+- `heat` cannot tell a cool Mac from one whose macOS never sets the level (a virtual Mac, perhaps): macOS
+  answers 0 for both. It gives no degrees, and there is no history: only the level now.
 - `move-history` knows an entry by a `###` heading under one `## Log`, and a date written `19 December
   2026` or `2026-12-19`. A diary laid out otherwise is refused; `move-history plan --lines` still moves
   any lines of it. It does not shorten "Where things stand", commit anything, or judge what is finished.
@@ -2840,6 +2921,10 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
 - 22 December 2026: `move-history diary` (Request 128): a diary whose only entry holds 10 or more list items starting with a
   time or a date is refused, exit 2, with the reason and the `plan FILE --to HISTORY --lines A-B` way. Before, it said
   "Nothing to move", exit 0, and the file never shrank.
+- 24 December 2026: a fourteenth command, `heat`, for a session on the Mac: `heat status` says how hot the Mac is by
+  macOS's own level (0 nominal to 4 sleeping), and `heat wait --at-or-above LEVEL` or `--below LEVEL`, run in the
+  background, returns when it gets there (exit 5 at the timeout, 4 when the level cannot be read); see "`heat`". It only
+  reads. Nothing that exists changes.
 
 ## Contributing
 
