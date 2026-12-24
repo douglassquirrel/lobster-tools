@@ -2088,7 +2088,8 @@ root (`LOBSTER_MAIL_ROOT`, or `MAIL_ROOT` in `~/.lobster-tools.conf`), so the co
 the guard is working and who slips: the time (UTC), the project (`SELF` in `lobster.conf`, else the
 folder's name), its kind, the session id, the helper agent's id and type when the hook is given them,
 the reason, and the first 300 characters of the command. The folder's name starts with a dot so
-that `lobster-mail duty status --all` passes over it. If the log cannot be written, the refusal
+that `lobster-mail duty status --all` passes over it. If it cannot be logged, for whatever reason (a
+malformed `~/.lobster-tools.conf`, a folder that cannot be written), the refusal
 still stands, with a line saying so. `--check` logs nothing. Nothing else is ever written.
 
 **Putting it in a project.** In the project's `.claude/settings.json`, beside the `SessionStart`
@@ -2925,6 +2926,10 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   macOS's own level (0 nominal to 4 sleeping), and `heat wait --at-or-above LEVEL` or `--below LEVEL`, run in the
   background, returns when it gets there (exit 5 at the timeout, 4 when the level cannot be read); see "`heat`". It only
   reads. Nothing that exists changes.
+- 24 December 2026: `script-guard` now refuses every command it has judged refused, also when the refusal cannot be
+  logged. Before, a `~/.lobster-tools.conf` that was malformed, not UTF-8 or not readable (or a command or project name
+  that could not be written to the log) made it say "refused" and then let the command run. It now says "this refusal is
+  not logged" and why. Nothing to do: the hook takes effect at the next command.
 
 ## Contributing
 

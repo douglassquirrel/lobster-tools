@@ -137,10 +137,8 @@ def test_a_fault_of_its_own_allows_the_command_with_one_line(desk, monkeypatch):
 
 
 NOT_LOGGED = "script-guard: this refusal is not logged: "
-WAITING = pytest.mark.xfail(strict=True, reason="waiting for the code")
 
 
-@WAITING
 @pytest.mark.parametrize("root_set", [False, True])
 def test_a_malformed_config_file_leaves_the_refusal_standing_and_says_it_is_not_logged(
         desk, root_set):
@@ -153,7 +151,6 @@ def test_a_malformed_config_file_leaves_the_refusal_standing_and_says_it_is_not_
     assert desk.log("pond") is None
 
 
-@WAITING
 def test_a_config_file_that_is_not_utf_8_leaves_the_refusal_standing(desk):
     (desk.home / ".lobster-tools.conf").write_bytes(b"\xff\xfe\n")
     code, out, err = desk.hook("sleep 60", desk.ganglion())
@@ -162,7 +159,6 @@ def test_a_config_file_that_is_not_utf_8_leaves_the_refusal_standing(desk):
     assert err.count("\n") == 3
 
 
-@WAITING
 def test_a_config_file_that_cannot_be_read_leaves_the_refusal_standing(desk):
     path = desk.home / ".lobster-tools.conf"
     path.write_text("MAIL_ROOT=%s\n" % desk.root, "utf-8")
@@ -174,7 +170,6 @@ def test_a_config_file_that_cannot_be_read_leaves_the_refusal_standing(desk):
         path.chmod(0o600)
 
 
-@WAITING
 def test_a_command_that_cannot_be_written_as_utf_8_is_still_refused(desk):
     code, out, err = desk.hook("sleep 60 # \ud800", desk.ganglion())
     assert (code, out) == (2, "")
@@ -182,7 +177,6 @@ def test_a_command_that_cannot_be_written_as_utf_8_is_still_refused(desk):
     assert err.count("\n") == 3
 
 
-@WAITING
 def test_a_project_name_that_cannot_be_a_file_name_leaves_the_refusal_standing(desk):
     pond = desk.project("pond", "KIND=non-code\nSELF=po\0nd\n")
     code, out, err = desk.hook("sleep 60", pond)

@@ -628,13 +628,24 @@ def project_settings(project):
 
 def log_refusal(settings, project, data, reason, command):
     """One JSON line appended to .script-guard/PROJECT.log under the mail root ("Settled" 84, open
-    question 110), or a line on standard error saying why it could not be."""
-    root = config.resolve_root(None, os.environ.get("LOBSTER_MAIL_ROOT"),
-                               config.read_conf(os.path.expanduser("~")))
-    if not root:
-        say("%s: this refusal is not logged: no mail root (LOBSTER_MAIL_ROOT, or MAIL_ROOT in "
-            "~/.lobster-tools.conf)" % PROG)
-        return
+    question 110), or a line on standard error saying why it could not be. No fault here is passed
+    on: the command is judged already, and main allows a command on any fault ("Settled" 112)."""
+    reading = "~/.lobster-tools.conf: "
+    try:
+        conf = config.read_conf(os.path.expanduser("~"))
+        reading = ""
+        root = config.resolve_root(None, os.environ.get("LOBSTER_MAIL_ROOT"), conf)
+        if not root:
+            say("%s: this refusal is not logged: no mail root (LOBSTER_MAIL_ROOT, or MAIL_ROOT in "
+                "~/.lobster-tools.conf)" % PROG)
+            return
+        write_log(root, settings, project, data, reason, command)
+    except Exception as error:  # noqa: BLE001  (whatever the fault, the refusal stands)
+        say("%s: this refusal is not logged: %s%s"
+            % (PROG, reading, getattr(error, "strerror", None) or error))
+
+
+def write_log(root, settings, project, data, reason, command):
     name = os.path.basename(settings.get("SELF") or os.path.basename(project.rstrip("/")))
     line = {"time": os.environ.get("LOBSTER_GUARD_NOW")
             or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -644,12 +655,9 @@ def log_refusal(settings, project, data, reason, command):
             line[key[:-3] if key == "agent_id" else key] = data[key]
     line.update({"reason": reason, "command": command[:300]})
     folder = os.path.join(root, ".script-guard")
-    try:
-        os.makedirs(folder, exist_ok=True)
-        with open(os.path.join(folder, name + ".log"), "a", encoding="utf-8") as handle:
-            handle.write(json.dumps(line, ensure_ascii=False) + "\n")
-    except OSError as error:
-        say("%s: this refusal is not logged: %s" % (PROG, error.strerror or error))
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, name + ".log"), "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(line, ensure_ascii=False) + "\n")
 
 
 def hook(stdin):
