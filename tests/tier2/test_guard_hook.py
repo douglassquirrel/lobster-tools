@@ -2,6 +2,8 @@
 refuse, exit 0 and nothing on standard error to allow, and every refusal logged ("Settled" 84)."""
 import json
 
+import pytest
+
 GANGLION_MESSAGE = (
     "script-guard refused this command: sleep. A ganglion writes no scripts and types no loops "
     "(its rule 11).\n"
@@ -132,3 +134,58 @@ def test_a_fault_of_its_own_allows_the_command_with_one_line(desk, monkeypatch):
     monkeypatch.setattr("lobstertools.guard.judge", broken)
     assert desk.hook("sleep 60", desk.claw()) == (
         0, "", "script-guard: a fault of its own (RuntimeError: invented); allowed\n")
+
+
+NOT_LOGGED = "script-guard: this refusal is not logged: "
+WAITING = pytest.mark.xfail(strict=True, reason="waiting for the code")
+
+
+@WAITING
+@pytest.mark.parametrize("root_set", [False, True])
+def test_a_malformed_config_file_leaves_the_refusal_standing_and_says_it_is_not_logged(
+        desk, root_set):
+    if not root_set:
+        desk.monkeypatch.delenv("LOBSTER_MAIL_ROOT")
+    (desk.home / ".lobster-tools.conf").write_text("not a setting\n", "utf-8")
+    assert desk.hook("sleep 60", desk.ganglion()) == (
+        2, "", GANGLION_MESSAGE + NOT_LOGGED + "~/.lobster-tools.conf: line 1 of the config file "
+        "is not KEY=value: 'not a setting'\n")
+    assert desk.log("pond") is None
+
+
+@WAITING
+def test_a_config_file_that_is_not_utf_8_leaves_the_refusal_standing(desk):
+    (desk.home / ".lobster-tools.conf").write_bytes(b"\xff\xfe\n")
+    code, out, err = desk.hook("sleep 60", desk.ganglion())
+    assert (code, out) == (2, "")
+    assert err.startswith(GANGLION_MESSAGE + NOT_LOGGED + "~/.lobster-tools.conf: 'utf-8' codec")
+    assert err.count("\n") == 3
+
+
+@WAITING
+def test_a_config_file_that_cannot_be_read_leaves_the_refusal_standing(desk):
+    path = desk.home / ".lobster-tools.conf"
+    path.write_text("MAIL_ROOT=%s\n" % desk.root, "utf-8")
+    path.chmod(0)
+    try:
+        assert desk.hook("sleep 60", desk.ganglion()) == (
+            2, "", GANGLION_MESSAGE + NOT_LOGGED + "~/.lobster-tools.conf: Permission denied\n")
+    finally:
+        path.chmod(0o600)
+
+
+@WAITING
+def test_a_command_that_cannot_be_written_as_utf_8_is_still_refused(desk):
+    code, out, err = desk.hook("sleep 60 # \ud800", desk.ganglion())
+    assert (code, out) == (2, "")
+    assert err.startswith(GANGLION_MESSAGE + NOT_LOGGED + "'utf-8' codec can't encode")
+    assert err.count("\n") == 3
+
+
+@WAITING
+def test_a_project_name_that_cannot_be_a_file_name_leaves_the_refusal_standing(desk):
+    pond = desk.project("pond", "KIND=non-code\nSELF=po\0nd\n")
+    code, out, err = desk.hook("sleep 60", pond)
+    assert (code, out) == (2, "")
+    assert err.startswith(GANGLION_MESSAGE + NOT_LOGGED)
+    assert err.count("\n") == 3
