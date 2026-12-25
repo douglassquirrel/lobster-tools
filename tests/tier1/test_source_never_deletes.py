@@ -12,8 +12,11 @@ run_pmset takes no argument list from outside ("Settled" 91). `job turn --clean`
 run_git in cleancopy.py and nowhere else: it makes a worktree in the temporary folder and removes that one ("Settled" 122);
 what it gives git is pinned in tests/tier2/test_job_turn_clean.py. commit-green runs the project's own pytest and ruff, and git
 to commit the files named, from start in green.py and nowhere else ("Settled" 122; pinned in tests/tier1/test_green_pure.py).
+running.py and terminal.py, for other projects' code, run the program their caller gives them, from _watched and from Terminal, and
+signal that program and its own group alone ("Settled" 124); no code that handles mail uses them.
 Pinned by reading the
 source, before any test runs it."""
+import ast
 import pathlib
 import re
 
@@ -50,9 +53,37 @@ def test_whole_py_removes_only_what_it_made_or_set_aside_itself():
 def test_nothing_but_check_py_and_prepare_py_names_a_way_to_run_a_program():
     found = ["%s:%d: %s" % (p.name, n, t.strip()) for p in SOURCES
              if p.name not in ("check.py", "prepare.py", "fetchdeb.py", "job.py", "secrets.py",
-                              "each.py", "battery.py", "cleancopy.py", "green.py")
+                              "each.py", "battery.py", "cleancopy.py", "green.py", "running.py", "terminal.py")
              for n, t in lines(p) if RUNS.search(t)]
     assert found == []
+
+
+def places(name, pattern):
+    """{the outermost function or class: the lines in it that PATTERN is in}, of the module NAME, its docstrings and comments aside."""
+    text = (PACKAGE / "lobstertools" / name).read_text("utf-8")
+    found, tree = {}, ast.parse(text)
+    said = {number for node in ast.walk(tree) if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+            for number in range(node.lineno, node.end_lineno + 1)}
+    for node in tree.body:
+        for number, line in enumerate(text.splitlines(), 1):
+            if node.lineno <= number <= node.end_lineno and number not in said and pattern.search(line.partition("  #")[0]):
+                found.setdefault(getattr(node, "name", ""), []).append(line.strip().split("(")[0])
+    return found
+
+
+def test_running_py_runs_a_program_only_in_watched_and_signals_only_its_group():
+    assert places("running.py", RUNS) == {"": ["import subprocess"], "_watched": ["child = subprocess.Popen"]}
+    assert places("running.py", re.compile(r"os\.kill|send_signal|\.kill\(|\.terminate\(")) == {
+        "_waited_for": ["os.killpg", "child.send_signal"], "_group_goes_on": ["os.killpg"]}
+
+
+def test_terminal_py_runs_a_program_and_signals_it_only_in_terminal():
+    assert set(places("terminal.py", RUNS)) == {"", "Terminal"} and set(places("terminal.py", SIGNALS)) == {"Terminal"}
+
+
+def test_no_code_of_the_commands_uses_what_is_for_other_projects_programs():
+    users = [path.name for path in SOURCES if path.name != "running.py" and re.search(r"(?m)^\s*(from|import)\b.*\b(running|terminal)\b", path.read_text("utf-8"))]
+    assert users == []
 
 
 def runs_outside(name, function):
@@ -100,7 +131,7 @@ SIGNALS = re.compile(r"\bos\.kill\b|\bos\.killpg\b")
 
 
 def test_nothing_but_job_py_sends_a_signal():
-    found = ["%s:%d: %s" % (p.name, n, t.strip()) for p in SOURCES if p.name != "job.py"
+    found = ["%s:%d: %s" % (p.name, n, t.strip()) for p in SOURCES if p.name not in ("job.py", "running.py", "terminal.py")
              for n, t in lines(p) if SIGNALS.search(t)]
     assert found == []
 

@@ -2816,9 +2816,10 @@ Keep-warm: idle 4 hours. Mail bernstein "Idle: still needed?" and do not start m
 The Tier 3 check of these, on invented transcripts and the real clock (a request 49 minutes 30 seconds
 old returned after 61 seconds), is `kept-scripts/tier3-keep-warm-2026-12-21.sh` in the project's folder.
 
-### Two files for another project's code: `whole.py` and `stopeach.py`
+### Files for another project's code: `whole.py`, `running.py`, `stopeach.py`, `terminal.py`
 
-Not commands: two files of `lobstertools/` that another Python project may copy, each alone, into its own code (Python 3.9 or newer, the standard library).
+Not commands: files of `lobstertools/` that another Python project may copy into its own code (Python 3.9 or newer, the standard library), each alone, but `running.py`
+together with `whole.py`.
 Keep the lines at the top, which say where the copy is from and its date. A copy, since projects here do not import each other, and some code runs on servers
 where this checkout is not.
 
@@ -2840,6 +2841,28 @@ gets a `KeyboardInterrupt` looks before it says which.
 
 After an error, any error, everything is as it was before. Where that cannot be, `NotPut`, an `OSError`, names in `left` what is left behind; its `done` is `True` when the new files are in
 place all the same, and only an old one could not be removed or the disk did not confirm the last write.
+
+**`running.py`** runs a program and, when your command is stopped meanwhile, gives it its time:
+
+```python
+def then(ended):                                    # at a stop, before the stop goes its way
+    running.say(ended)                              # a line on standard error, where there is something to say
+    running.clear_up(["ssh", "-o", "BatchMode=yes", "server", "rm -r jobs/17"], limit=60)
+
+done = running.run(["server-copy", "film", "server:jobs/17"], time=70, after=running.LEAVE, told=then)
+```
+
+- **`run`** gives back `code`, `out`, `err` (bytes) and `how` it ended. At a Ctrl-C, a SIGTERM, a closed window or a SIGQUIT, or after `limit` seconds, the program is asked to end **once**, with the
+  signal `ask` (SIGTERM; SIGINT for pytest; `None` for one that must not be cut, git say), and given `time` seconds. Further stops are only noted. Then it is killed with what is in its group (`KILL`), or left and named
+  with its process number and the files it writes to (`LEAVE`). After `told` the stop goes its way, to the handler that was there before: it is never lost.
+- **`clear_up`** is for what must be cleared up after a stop: no stop asks it to end. A Ctrl-C leaves the *waiting*; the clearing up goes on by itself, and is named.
+- **Once is certain,** since the program has a session of its own, where no signal of the terminal's reaches it. The price: it cannot ask anything at the terminal (a password, a passphrase, ssh's question about a
+  host it does not know), Ctrl-Z does not hold it, and it runs on when your command is killed outright (SIGKILL).
+- **A program that itself uses `run`** must be given more `time` than it gives. What has a session of its own is not seen from outside: "still runs in its group" is all that can be known.
+- What the program writes goes to files, so none that is left ends for want of a reader. It works in the main thread alone, and says so in another. It does not show what the program writes while it runs.
+
+**`terminal.py`** is for tests: a command at a real terminal, stopped as a person stops it, so that the system decides who hears of it. `Terminal(argv)`, then `ctrl_c()` (the command and all in its group),
+`close()` (the window closed), `term()` (the command alone), `wait(seconds)` for the exit code, `text()` for what was shown. A test that signals the command alone does not see what a Ctrl-C does to what it has started.
 
 **`stopeach.py`** is for tests: it runs a function again and again, and stops it at each of its calls to the system in turn, which it finds by running:
 
@@ -3418,6 +3441,8 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
 - 25 December 2026: `commit-green` refuses when a test whose mark came off was skipped or left out; passes a stop on to pytest, so that fixtures are taken down;
   names, after a run that was killed, the test files that may be left with their marks off or on; and no longer lists a file named that has not changed.
 - 25 December 2026: `job turn --clean` ends a git that hangs, after 5 minutes or at a second stop, and gives up the turn.
+- 25 December 2026: two more files for another project's code: `running.py` (a program run, and at a stop asked once and given its time; it needs `whole.py`, whose
+  `held_back` now gives the stops that have come) and `terminal.py` (for tests: a command at a real terminal). No command changes.
 
 
 ## Contributing

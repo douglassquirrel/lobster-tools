@@ -57,9 +57,9 @@ def held_back():
     """SIGINT, SIGTERM, SIGHUP and SIGQUIT, and every other signal that has a handler in Python, which might raise, are only noted in here;
     after it each that came is sent anew, in turn, to the handler that was there before, until one of them raises. Nothing is written
     meanwhile, and a stop that was ignored stays so. In another thread than the main one, where Python never acts on a stop, it does
-    nothing."""
+    nothing. It gives the list of the signals that have come so far, for who waits inside it and looks at it."""
     if threading.current_thread() is not threading.main_thread():
-        yield
+        yield []
         return
     came = []
 
@@ -91,7 +91,7 @@ def held_back():
 
     try:
         put(dict.fromkeys(ours, note))
-        yield
+        yield came
     finally:
         try:
             put(before)
