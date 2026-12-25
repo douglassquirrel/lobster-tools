@@ -575,9 +575,9 @@ lobster-mail --help; lobster-mail <verb> --help
   reason goes to standard error too); a part that cannot be read (`open/`, the duty, the pace) is one line,
   `-- Could not read …`, and the rest follows. It moves nothing but handovers, and closes them last, once all
   is printed: a `start` cut short leaves the handover for the next one. A handover whose body does not
-  match its checksum is printed, and said to be altered on standard output. Claude Code's documentation says
-  that a hook's output over 10,000 characters reaches the session only as a file's name and the first
-  2,000 characters: keep a handover short.
+  match its checksum is printed, and said to be altered on standard output. Of a hook's output over 10,000
+  characters Claude Code shows the session only the first 2,000 and the name of a file with the rest (tried with
+  9,000 and 12,000, 25 December 2026): keep a handover short.
 
   In a run that a timer of the Claude desktop app started (a scheduled task opens in the project's folder, so the
   hook runs there too), `start --project` takes nothing: the handover is for the project's next session. It prints
@@ -3158,3 +3158,7 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
 Python 3.9 standard library only; dev tooling (`pytest`, `pytest-cov`, `ruff`) in a gitignored
 `.venv/` from `requirements-dev.txt`. Every change to behaviour starts with a failing test. MIT
 licence (`LICENSE`).
+
+A suite slow because its tests start a stand-in program again and again can answer it inside the test's own process
+instead: `tests/tier2/git_in_process.py` does so for `git`, and only the tests marked `git_program` start it as a program.
+It took this suite from 96 to 35 seconds.
