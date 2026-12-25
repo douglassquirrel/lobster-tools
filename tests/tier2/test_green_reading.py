@@ -172,7 +172,6 @@ def test_a_last_run_that_ended_badly_is_refused(den):
 # 5. A stop while git commits waits for git
 
 @pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGHUP, signal.SIGINT])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_stop_while_git_commits_is_acted_on_after_and_the_commit_is_told(den, signum):
     committed(den, TWO)
     den.toy.while_committing = lambda: os.kill(os.getpid(), signum)

@@ -2547,7 +2547,8 @@ made by the program that read the result.
 - **`-m TEXT FILE... -- TESTS...`** takes those marks off the TESTS (files, or `FILE::test_name`, `FILE::TestClass`: then only the marks of what is named),
   with the line that brought `pytest` in once nothing uses it, runs the project's `ruff check .` and then the TESTS, and commits the FILEs and the files of
   the TESTS only if `ruff` is clean, no test fails, none still waits for the code and each of the TESTS named has one that passed; tests skipped or
-  expected to fail are counted. A file that was removed can be named.
+  expected to fail are counted, and where only some tests of a file were named it says which were run. A file that was removed can be named. A file of
+  tests before the `--` is refused, since it would be committed without having run.
 - **Whenever nothing is committed, the test files are put back as they were,** marks included, after Ctrl-C, SIGTERM or a closed terminal too, and it
   says what failed and which files it put back. A file that somebody changes while the tests run is refused, not written over, and named. Files are
   written whole, beside and renamed into place, and as each was first it is kept in `.git/commit-green/first/`.
@@ -2555,6 +2556,8 @@ made by the program that read the result.
   time; a second is refused. On no branch (a commit checked out, a rebase under way) it refuses.
 - **Only the files named are committed,** whatever else is staged; what else has changed is named in a line, so that you see what
   the commit leaves out. The repository's own hooks run as for any commit. Nothing is pushed.
+- **The commit is looked at once it is made.** Where it is not as it was tested (an edit saved at the last moment, a hook that rewrites or adds a file), or
+  git failed after making it, it says so and ends with 1: the commit is there, and what to do about it is yours to say.
 - pytest's output is kept in the repository's own folder, `.git/commit-green/pytest.txt`, written over by the next run. Where the project's settings ask
   for coverage, `--no-cov` is given, since a part of a suite would miss a limit on it.
 
@@ -2584,8 +2587,8 @@ Changed and not in this commit: NOTES.md
 
 | Code | Meaning |
 |------|---------|
-| 0 | Committed; with `--dry-run`, it would be |
-| 1 | Not green, or nothing that waits (`--tests`), or a file changed meanwhile, or another `commit-green` at work: nothing is committed |
+| 0 | Committed as tested; with `--dry-run`, it would be, and the files are back as they were |
+| 1 | Not green, or nothing that waits (`--tests`), or a file changed meanwhile, or another `commit-green` at work: nothing is committed. Or the commit is made and is not as it was tested, or a file could not be put back: it says so |
 | 2 | Bad arguments: no `-m`, or an empty one; no `--` and tests; a file that is not there, is outside the project or is not a test where one is asked for; none of the files has changed |
 | 3 | No git repository, or no `.venv/bin/pytest` or `.venv/bin/ruff` in the project |
 | 4 | git did not commit (a hook, say): what it said; or the project is on no branch |

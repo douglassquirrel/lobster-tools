@@ -37,7 +37,6 @@ def test_a_mark_in_a_string_is_not_taken_out():
     assert green.unmarked("t.py", text) == text
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_git_and_the_two_programs_are_given_nothing_but_their_argument_lists():
     from lobstertools import green
     good = [["git", "rev-parse", "--show-toplevel"], ["git", "rev-parse", "--short", "HEAD"],

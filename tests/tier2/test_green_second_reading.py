@@ -3,6 +3,7 @@ import contextlib
 import io
 import os
 import signal
+import sys
 
 import pytest
 from green_helpers import MARK, Den
@@ -30,32 +31,34 @@ def code_form(den, *before):
 
 
 class Gone(io.StringIO):
-    """A standard error whose terminal has gone."""
+    """A standard error whose terminal has gone. Python writes out what is left in it as it ends, and then ends with 120."""
 
     def write(self, text):
+        raise OSError(5, "Input/output error")
+
+    def flush(self):
         raise OSError(5, "Input/output error")
 
 
 # 1. A stop kept back writes nothing, and one that comes while it ends does nothing
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_closed_terminal_while_git_commits_lets_git_finish(den):
     den.toy.while_committing = lambda: os.kill(os.getpid(), signal.SIGHUP)
     with contextlib.redirect_stderr(Gone()), contextlib.redirect_stdout(io.StringIO()):
         code = den.main(["-m", "f", "code.py", "--", TESTS])
+        sys.stderr.flush()
     assert code == 129 and len(den.toy.commits) == 1
     assert MARK not in den.read(TESTS)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_closed_terminal_while_the_tests_run_puts_the_file_back(den):
     den.toy.while_testing = lambda: os.kill(os.getpid(), signal.SIGHUP)
     with contextlib.redirect_stderr(Gone()), contextlib.redirect_stdout(io.StringIO()):
         code = den.main(["-m", "f", "code.py", "--", TESTS])
+        sys.stderr.flush()
     assert (code, den.toy.commits, den.read(TESTS)) == (129, [], WAITS)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_second_stop_while_it_says_what_it_did_changes_nothing(den):
     class Stopping(io.StringIO):
         def write(self, text):
@@ -70,7 +73,6 @@ def test_a_second_stop_while_it_says_what_it_did_changes_nothing(den):
 
 # 2. A dry run says what it could not put back
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_dry_run_that_could_not_put_a_file_back_says_so_and_does_not_end_well(den, monkeypatch):
     replace, done = os.replace, []
 
@@ -86,7 +88,6 @@ def test_a_dry_run_that_could_not_put_a_file_back_says_so_and_does_not_end_well(
     assert "commit-green: tests/test_x.py could not be put back (No space left on device): as it was, it is in " in err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_stop_while_a_dry_run_puts_its_files_back_is_acted_on(den, monkeypatch):
     replace, done = os.replace, []
 
@@ -104,7 +105,6 @@ def test_a_stop_while_a_dry_run_puts_its_files_back_is_acted_on(den, monkeypatch
 
 # 3. What was committed is looked at
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_edit_that_got_into_the_commit_untested_is_said(den):
     den.toy.hook = lambda: den.write("code.py", "an edit\n")
     code, out, err = code_form(den)
@@ -112,7 +112,6 @@ def test_an_edit_that_got_into_the_commit_untested_is_said(den):
     assert err == "commit-green: the commit is made, but not as it was tested: code.py differs in it\n"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_hook_that_changes_the_commit_alone_or_adds_to_it_is_said(den):
     def hook():
         den.toy.head["code.py"] = b"formatted\n"
@@ -124,7 +123,6 @@ def test_a_hook_that_changes_the_commit_alone_or_adds_to_it_is_said(den):
     assert err == "commit-green: the commit is made, but not as it was tested: code.py differs in it; NOTES.md is in it too\n"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_edit_after_the_commit_is_nothing_to_speak_of(den):
     den.toy.after = lambda: den.write("code.py", "the next thing\n")
     code, out, err = code_form(den)
@@ -132,7 +130,6 @@ def test_an_edit_after_the_commit_is_nothing_to_speak_of(den):
     assert ["git", "rev-parse", "--verify", "--quiet", "HEAD"] in den.toy.calls
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_git_that_fails_once_the_commit_is_made_does_not_undo_the_word_of_it(den):
     den.toy.ends_badly = "fatal: repository has been updated, but unable to write new index file\n"
     code, out, err = code_form(den)
@@ -143,7 +140,6 @@ def test_a_git_that_fails_once_the_commit_is_made_does_not_undo_the_word_of_it(d
 
 # 4. A test file before the -- is not committed unrun
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_test_file_named_as_code_is_refused(den):
     den.write("tests/test_y.py", "def test_red():\n    pass\n")
     code, _, err = den.run("-m", "f", "code.py", "tests/test_y.py", "--", TESTS)
@@ -159,7 +155,6 @@ def test_a_test_file_named_on_both_sides_or_removed_is_no_matter(den):
     assert code == 0, err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_what_was_run_of_a_file_is_said_when_it_was_not_all(den):
     code, out, _ = den.run("-m", "f", "code.py", "--", TESTS + "::test_a", TESTS + "::test_old")
     assert code == 0 and "  of tests/test_x.py only test_a, test_old was run\n" in out
@@ -167,7 +162,6 @@ def test_what_was_run_of_a_file_is_said_when_it_was_not_all(den):
 
 # 5. An edit made before the marking is not written over
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_edit_saved_while_the_failures_are_looked_at_is_not_written_over(den, monkeypatch):
     den.write(TESTS, NEW)
     den.toy.failing = {"test_new"}
@@ -186,7 +180,6 @@ def test_an_edit_saved_while_the_failures_are_looked_at_is_not_written_over(den,
 
 # 6. The tests and the hooks have git as it is
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_file_names_are_given_as_they_are_without_a_setting_for_the_programs(den, monkeypatch):
     seen, run = [], den.toy.run
     monkeypatch.setattr(den.toy, "run", lambda argv, env, **more: seen.append(env) or run(argv, **more))
@@ -200,7 +193,6 @@ def test_file_names_are_given_as_they_are_without_a_setting_for_the_programs(den
 
 # 7. A stop never kills git
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_stop_during_git_status_waits_for_it_and_status_takes_no_lock(den, monkeypatch):
     git, ended = den.toy.git, []
 
@@ -219,7 +211,6 @@ def test_a_stop_during_git_status_waits_for_it_and_status_takes_no_lock(den, mon
 
 # 8. Only our own mark waits for the code
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_another_expected_failure_is_not_taken_for_a_test_that_waits(den):
     den.write(TESTS, OLD + "\n\n" + MARK.replace("waiting for the code", "a fault of macOS") + "def test_mac():\n    pass\n")
     den.toy.failing = {"test_mac"}
