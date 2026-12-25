@@ -10,7 +10,8 @@ command a person gives it once per item, from run_item in each.py and nowhere el
 battery runs `pmset -g batt`, which only reads, from run_pmset in battery.py and nowhere else, and
 run_pmset takes no argument list from outside ("Settled" 91). `job turn --clean` runs git, the one git here that writes, from
 run_git in cleancopy.py and nowhere else: it makes a worktree in the temporary folder and removes that one ("Settled" 122);
-what it gives git is pinned in tests/tier2/test_job_turn_clean.py.
+what it gives git is pinned in tests/tier2/test_job_turn_clean.py. commit-green runs the project's own pytest and ruff, and git
+to commit the files named, from start in green.py and nowhere else ("Settled" 122; pinned in tests/tier1/test_green_pure.py).
 Pinned by reading the
 source, before any test runs it."""
 import pathlib
@@ -21,7 +22,7 @@ SOURCES = (sorted((PACKAGE / "lobstertools").glob("*.py"))
            + [PACKAGE / "lobster-mail", PACKAGE / "session-check", PACKAGE / "prepare-venv", PACKAGE / "fetch-deb",
               PACKAGE / "request", PACKAGE / "job", PACKAGE / "wait-for-file", PACKAGE / "secrets",
               PACKAGE / "each", PACKAGE / "script-guard", PACKAGE / "battery", PACKAGE / "move-history",
-              PACKAGE / "keep-warm", PACKAGE / "heat", PACKAGE / "diary"])
+              PACKAGE / "keep-warm", PACKAGE / "heat", PACKAGE / "diary", PACKAGE / "commit-green"])
 DELETE = re.compile(r"os\.remove\b|os\.unlink\b|shutil\.rmtree\b|\.unlink\(|\brmdir\b")
 RUNS = re.compile(r"\bsubprocess\b|\bos\.system\b|\bos\.popen\b|\bos\.exec|\bos\.spawn")
 
@@ -40,7 +41,7 @@ def test_the_source_names_no_delete():
 def test_nothing_but_check_py_and_prepare_py_names_a_way_to_run_a_program():
     found = ["%s:%d: %s" % (p.name, n, t.strip()) for p in SOURCES
              if p.name not in ("check.py", "prepare.py", "fetchdeb.py", "job.py", "secrets.py",
-                              "each.py", "battery.py", "cleancopy.py")
+                              "each.py", "battery.py", "cleancopy.py", "green.py")
              for n, t in lines(p) if RUNS.search(t)]
     assert found == []
 
@@ -67,6 +68,11 @@ def test_each_py_starts_a_program_only_inside_run_item():
 
 def test_check_py_runs_a_program_only_inside_run_git():
     assert runs_outside("check.py", "run_git") == []
+
+
+def test_green_py_runs_a_program_only_inside_start():
+    assert runs_outside("green.py", "start") == []
+    assert (PACKAGE / "lobstertools" / "green.py").read_text("utf-8").count("subprocess.run(") == 1
 
 
 def test_cleancopy_py_runs_a_program_only_inside_run_git():

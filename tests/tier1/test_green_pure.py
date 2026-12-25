@@ -4,7 +4,6 @@ import pytest
 MARK = '@pytest.mark.xfail(strict=True, reason="waiting for the code")'
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_marks_go_in_above_the_lines_given_and_come_out_leaving_the_text_as_it_was():
     from lobstertools import green
     text = "import pytest\n\ndef test_a():\n    pass\n\nclass T:\n\t@x\n\tdef test_b(self):\n\t\tpass"
@@ -14,7 +13,6 @@ def test_marks_go_in_above_the_lines_given_and_come_out_leaving_the_text_as_it_w
     assert green.unmarked(marked) == text
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_windows_line_ends_are_kept():
     from lobstertools import green
     text = "import pytest\r\ndef test_a():\r\n    pass\r\n"
@@ -25,7 +23,6 @@ def test_windows_line_ends_are_kept():
 @pytest.mark.parametrize("text", ["def test_a():\n    pass\n", '"""Words."""\ndef test_a():\n    pass\n',
                                   "import os\nimport pytest as p\ndef test_a():\n    pass\n",
                                   "def helper():\n    import pytest\ndef test_a():\n    pass\n"])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_pytest_is_brought_in_where_its_name_is_not_there_and_goes_again(text):
     from lobstertools import green
     marked = green.marked(text, {text.splitlines().index("def test_a():")})
@@ -34,14 +31,12 @@ def test_pytest_is_brought_in_where_its_name_is_not_there_and_goes_again(text):
     assert green.unmarked(marked) == text
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_mark_in_a_string_is_not_taken_out():
     from lobstertools import green
     text = "import pytest\nMARK = '%s'\n" % MARK
     assert green.unmarked(text) == text
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_git_and_the_two_programs_are_given_nothing_but_their_argument_lists():
     from lobstertools import green
     good = [["git", "rev-parse", "--show-toplevel"], ["git", "rev-parse", "--short", "HEAD"],

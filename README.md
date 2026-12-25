@@ -94,6 +94,10 @@ once it has cooled. It only reads, and does nothing about the heat but say so.
 The fifteenth is **`diary`**: `diary add` puts an entry at the end of a project's `DIARY.md` with the date
 and time read from the clock, so no time in a diary is typed from memory. It only ever adds.
 
+The sixteenth is **`commit-green`**, a commit that waits for its tests: with `--tests` it marks the tests that fail as waiting for
+the code and commits them alone; without, it takes the marks off and commits the code only if `ruff` is clean and the tests named
+have just passed. It commits only the files named, and never pushes.
+
 ## Requirements
 
 - macOS with the command-line developer tools, which give `/usr/bin/python3` (Python 3.9 or
@@ -2521,6 +2525,66 @@ diary: NONE.md cannot be read: No such file or directory; nothing written (run i
 A time in the middle of a sentence is still yours to read from the clock (`date -u +%H:%MZ`). The variable
 `LOBSTER_DIARY_NOW` gives another time: it is the tests' own, never for a real diary.
 
+### `commit-green`: commit only what its tests have just passed on
+
+```
+commit-green --tests -m TEXT FILE...              (the tests, before the code)
+commit-green -m TEXT FILE... -- TESTS...          (the code, once it is green)
+commit-green --dry-run …                          (all but the commit)
+```
+
+For a Python project that works tests first and has `pytest` and `ruff` in its `.venv`. A test run and a commit typed in one line
+of shell can commit over a red test, when the commit does not wait or a pipe hides the result; here the commit is
+made by the program that read the result.
+
+- **`--tests`** runs the test files named, puts `@pytest.mark.xfail(strict=True, reason="waiting for the code")` above each test that
+  fails, runs them again to see that each now waits, and commits those files alone, "Tests: " put before the message when it is
+  not there. Helpers, stand-ins and `conftest.py` under `tests/` can be named too; any other file is refused. A file that does
+  not import `pytest` is given it, on a line that says why.
+  It refuses when nothing fails, when a marked test passes already, when some cases of one parametrized test pass and others fail (split
+  it), and when a file cannot be loaded: import what the code does not have yet inside the test.
+- **`-m TEXT FILE... -- TESTS...`** takes those marks off the TESTS (files, or `FILE::test_name`), with the line that brought `pytest` in,
+  runs the project's `ruff check .` and then the TESTS, and commits the FILEs and the files of the TESTS only if `ruff` is clean, no test
+  fails and at least one passes. A file that was removed can be named.
+- **Whenever nothing is committed, the test files are put back as they were,** marks included, after Ctrl-C or SIGTERM too, and it says
+  what failed. A file that somebody changes while the tests run is refused, and not written over.
+- **Only the files named are committed,** whatever else is staged; what else has changed is named in a line, so that you see what
+  the commit leaves out. The repository's own hooks run as for any commit. Nothing is pushed.
+- pytest's output is kept in the repository's own folder, `.git/commit-green/pytest.txt`, written over by the next run. Where the project's settings ask
+  for coverage, `--no-cov` is given, since a part of a suite would miss a limit on it.
+
+**What it cannot tell** is whether the tests named are the right ones: the whole suite still has to run before anything is
+pushed. Nor does it make breaking code on purpose, to see a test fail, a way of working: a test is seen to fail before its code is written.
+
+From the check with real git, pytest and ruff (25 December 2026), on an invented project:
+
+```
+$ commit-green --tests -m "fish are doubled" tests/test_otter.py
+Committed 2d20ba4 Tests: fish are doubled
+  tests/test_otter.py: test_fish_are_doubled waits for the code
+Changed and not in this commit: NOTES.md
+$ commit-green -m "otter: double the fish" otter.py -- tests/test_otter.py
+commit-green: 1 of 2 tests failed; nothing is committed, and the marks are back:
+  tests/test_otter.py: test_fish_are_doubled: AssertionError: assert ('/' and 6 == 4)
+All of it: …/den/.git/commit-green/pytest.txt
+[exit 1]
+$ commit-green -m "otter: double the fish" otter.py -- tests/test_otter.py
+Committed 77cce91 otter: double the fish
+  otter.py
+  tests/test_otter.py
+  ruff is clean; 2 tests passed
+Changed and not in this commit: NOTES.md
+```
+
+| Code | Meaning |
+|------|---------|
+| 0 | Committed; with `--dry-run`, it would be |
+| 1 | Not green, or nothing that waits (`--tests`), or a file changed meanwhile: nothing is committed |
+| 2 | Bad arguments: no `-m`, or an empty one; no `--` and tests; a file that is not there, is outside the project or is not a test where one is asked for; none of the files has changed |
+| 3 | No git repository, or no `.venv/bin/pytest` or `.venv/bin/ruff` in the project |
+| 4 | git did not commit (a hook, say): what it said |
+| 130, 143 | Stopped by Ctrl-C or SIGTERM: nothing is committed |
+
 ### `move-history`: move old history out of a diary or plan
 
 ```
@@ -2724,7 +2788,8 @@ stand-in `tests/stubs/python3` (a `/bin/sh` script, never written by a test) ont
 fakes `-m venv`, the import check and `-m pip install` and records every call; fetch-deb's link
 `tests/stubs/apt-get` and `tests/stubs/dpkg-deb` the same way; job's tests run the stand-in job
 `tests/stubs/jobstub` (a `/bin/sh` script, by its full path) and start `job run` as a program in a
-few, and those of `job turn --clean` ask the stand-in git `tests/stubs/worktreestub` about a toy repository; secrets' tests
+few, and those of `job turn --clean` ask the stand-in git `tests/stubs/worktreestub` about a toy repository; commit-green's have
+a toy git, `pytest` and `ruff` in `tests/tier2/green_helpers.py`, the toy `pytest` held to the real one by three tests; secrets' tests
 run the stand-in `tests/stubs/secretstub` the same way, against a scratch root
 with every name and value invented; each's tests link the stand-in `tests/stubs/eachstub` (a
 `/bin/sh` script that records its arguments and standard input, fails, is killed or holds on
@@ -2748,7 +2813,9 @@ never through a shell (and no signal sent but from `alive` and `stop_job` there)
 `run_command` in `secrets.py`, which starts the command a person gives `secrets run` or `job turn`, never
 through a shell, and inside `run_item` in `each.py`, which starts the command a person gives `each`, never
 through a shell, and inside `run_pmset` in `battery.py`, which runs `pmset -g batt` and takes no
-argument from outside, and inside `run_git` in `cleancopy.py`, which takes only the six argument lists `job turn --clean`
+argument from outside, and inside `start` in `green.py`, which takes only the project's own `ruff check .` and `pytest` on the
+tests named, and what `commit-green` asks of git, two of which write: `add --intent-to-add` and `commit --only`, each with the files
+named; and inside `run_git` in `cleancopy.py`, which takes only the six argument lists `job turn --clean`
 gives git, two of which write: `worktree add` of a copy in the temporary folder, and `worktree remove` of a folder so named
 (`move-history` asks git through `run_git` in `check.py`, reading verbs only, and `heat` starts no
 program of its own);
@@ -3205,6 +3272,8 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
 - 25 December 2026: `job turn --clean COMMIT -- COMMAND` runs COMMAND on a clean copy of COMMIT, taken away afterwards, so that work can
   go on in the project's folder: `job turn --clean HEAD -- {project}/.venv/bin/pytest`. The run's line in the record has the
   full `commit`. Without the flag nothing changes.
+- 25 December 2026: a sixteenth command, `commit-green`, commits tests alone while they wait for the code, and code only when `ruff` is
+  clean and the tests named have just passed; see "`commit-green`". Nothing that exists changes.
 
 
 ## Contributing

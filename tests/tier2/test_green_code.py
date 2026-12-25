@@ -1,5 +1,7 @@
 """commit-green -m TEXT FILE... -- TESTS...: the code is committed only when ruff and the tests named pass."""
 import json
+import os
+import signal
 
 import pytest
 from green_helpers import MARK, Den
@@ -26,7 +28,6 @@ def refused(den, *argv, code=1):
     return err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_marks_come_off_and_code_and_tests_are_committed(den):
     den.write("README.md", "more\n")
     code, out, err = den.run("-m", "f gives two", "code.py", "--", TESTS)
@@ -37,7 +38,6 @@ def test_the_marks_come_off_and_code_and_tests_are_committed(den):
                    "Changed and not in this commit: README.md\n")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_ruff_and_pytest_are_the_projects_own_and_nothing_is_pushed(den):
     den.run("-m", "f", "code.py", "--", TESTS)
     bin_ = str(den.top / ".venv" / "bin")
@@ -48,14 +48,12 @@ def test_ruff_and_pytest_are_the_projects_own_and_nothing_is_pushed(den):
     assert not [call for call in den.toy.calls if "push" in call]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_no_cov_is_given_only_where_the_project_asks_for_coverage(den):
     den.write("pyproject.toml", "")
     den.run("-m", "f", "code.py", "--", TESTS)
     assert not [call for call in den.toy.calls if "--no-cov" in call]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_test_that_fails_commits_nothing_and_says_which(den):
     den.toy.failing = {"test_new"}
     assert refused(den, "-m", "f", "code.py", "--", TESTS) == (
@@ -64,7 +62,6 @@ def test_a_test_that_fails_commits_nothing_and_says_which(den):
         "All of it: %s\n" % (den.top / ".git" / "commit-green" / "pytest.txt"))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_what_ruff_refuses_commits_nothing_and_no_test_is_run(den):
     den.toy.lint = "F401 unused import\nFound 1 error.\n"
     assert refused(den, "-m", "f", "code.py", "--", TESTS) == (
@@ -73,13 +70,11 @@ def test_what_ruff_refuses_commits_nothing_and_no_test_is_run(den):
     assert not [call for call in den.toy.calls if call[0].endswith("pytest")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_no_test_that_ran_is_not_green(den):
     den.write(TESTS, "x = 1\n")
     assert "no test ran" in refused(den, "-m", "f", "code.py", "--", TESTS)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_line_that_brought_pytest_for_the_marks_goes_with_them(den):
     den.write(TESTS, "import pytest  # noqa: I001  (commit-green: for the marks)\nimport os\n\n\n" + MARK +
               "def test_new():\n    pass\n")
@@ -87,7 +82,6 @@ def test_the_line_that_brought_pytest_for_the_marks_goes_with_them(den):
     assert den.read(TESTS) == "import os\n\n\ndef test_new():\n    pass\n"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_another_mark_stays(den):
     other = '@pytest.mark.xfail(strict=True, reason="a fault of macOS")\n'
     den.write(TESTS, WAITS + "\n\n" + other + "def test_mac():\n    pass\n")
@@ -95,21 +89,18 @@ def test_another_mark_stays(den):
     assert den.read(TESTS) == OFF + "\n\n" + other + "def test_mac():\n    pass\n"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_one_test_can_be_named_and_its_file_is_committed(den):
     den.toy.failing = {"test_old"}
     assert den.run("-m", "f", "code.py", "--", TESTS + "::test_new")[0] == 0
     assert sorted(den.toy.commits[0][1]) == ["code.py", TESTS]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_that_was_removed_can_be_named(den):
     (den.top / "code.py").rename(den.top.parent / "code.py")
     assert den.run("-m", "f goes", "code.py", "--", TESTS)[0] == 0
     assert den.toy.commits[0][1]["code.py"] is None
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_changed_while_the_tests_ran_is_refused(den):
     den.toy.while_testing = lambda: den.write("code.py", "half of an edit\n")
     code, _, err = den.run("-m", "f", "code.py", "--", TESTS)
@@ -118,7 +109,6 @@ def test_a_file_changed_while_the_tests_ran_is_refused(den):
     assert den.read("code.py") == "half of an edit\n"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_ctrl_c_puts_the_marks_back(den):
     def stop():
         raise KeyboardInterrupt
@@ -138,14 +128,12 @@ def test_ctrl_c_puts_the_marks_back(den):
     (["-m", "f", "tests", "--", TESTS], "tests is a folder: name its files"),
     (["-m", "f", "code.py", "--", "code.py"], "code.py is not a file of tests (test_*.py)"),
     (["--tests", "-m", "f", "--", TESTS], "--tests takes its files without a --")])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_wrong_use_is_refused_before_anything_runs(den, argv, why):
     (den.top.parent / "out.py").write_text("x")
     assert refused(den, *argv, code=2) == "commit-green: %s\n" % why
     assert not [call for call in den.toy.calls if call[0] != "git"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_files_that_have_not_changed_are_refused(den):
     den.write("code.py", "def f():\n    return 1\n")
     den.write(TESTS, OFF)
@@ -154,7 +142,6 @@ def test_files_that_have_not_changed_are_refused(den):
         "commit-green: none of the files named has changed since the last commit\n")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_no_repository_and_no_venv_are_said(den):
     (den.top / ".venv" / "bin" / "ruff").rename(den.top / "ruff")
     assert "there is no .venv/bin/ruff in" in refused(den, "-m", "f", "code.py", "--", TESTS, code=3)
@@ -162,7 +149,6 @@ def test_no_repository_and_no_venv_are_said(den):
     assert "is in no git repository" in den.run("-m", "f", "code.py", "--", TESTS)[2]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_dry_run_commits_nothing_and_puts_the_marks_back(den):
     before = den.snapshot()
     code, out, _ = den.run("--dry-run", "-m", "f", "code.py", "--", TESTS)
@@ -170,7 +156,15 @@ def test_dry_run_commits_nothing_and_puts_the_marks_back(den):
     assert den.toy.commits == [] and den.snapshot() == before
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_shortened_flag_is_refused(den):
     assert den.run("--test", "-m", "f", TESTS)[0] == 2
     assert json.loads(den.snapshot())[TESTS] == WAITS
+
+
+def test_a_stop_puts_the_marks_back_too(den):
+    den.toy.while_testing = lambda: os.kill(os.getpid(), signal.SIGTERM)
+    before = signal.getsignal(signal.SIGTERM)
+    code, _, err = den.run("-m", "f", "code.py", "--", TESTS)
+    assert (code, den.toy.commits, den.read(TESTS)) == (143, [], WAITS)
+    assert err == "commit-green: stopped; nothing is committed\n"
+    assert signal.getsignal(signal.SIGTERM) == before
