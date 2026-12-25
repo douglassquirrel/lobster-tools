@@ -415,20 +415,28 @@ class Check:
 
     def diary(self, me, mail_root):
         path = os.path.join(self.project, "DIARY.md")
-        if not os.path.isfile(path):
-            self.add(fact("DIARY.md: none in the project folder"))
-            return None
-        with open(path, "rb") as handle:
-            lines = handle.read().count(b"\n")
+        lines = None
+        if os.path.isfile(path):
+            with open(path, "rb") as handle:
+                lines = handle.read().count(b"\n")
         try:
             if mail_root is None:
                 raise mail.Failure(mail.EXIT_USAGE, self.root_problem)
             given = last_handover_lines(mail_root, me)
         except mail.Failure as failure:
-            self.add(cannot("the mailbox %s could not be read, so the diary cannot be compared "
-                            "with the last handover: %s" % (me, failure)))
+            if lines is None:
+                self.add(cannot("DIARY.md is not there, and whether there was one cannot be told, since the "
+                                "mailbox %s could not be read: %s" % (me, failure)))
+            else:
+                self.add(cannot("the mailbox %s could not be read, so the diary cannot be compared "
+                                "with the last handover: %s" % (me, failure)))
             return lines
-        if given is False:
+        if lines is None and given:
+            self.add(problem("DIARY.md is not there; the last handover gave %d lines. Tell the person before "
+                             "writing a new one." % given, first=True))
+        elif lines is None:
+            self.add(fact("DIARY.md: none in the project folder"))
+        elif given is False:
             self.add(fact("DIARY.md: %d lines; no handover found to compare with" % lines))
         elif given is None:
             self.add(fact("DIARY.md: %d lines; the last handover gave no length" % lines))

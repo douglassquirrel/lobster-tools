@@ -112,7 +112,7 @@ class Queue:
     def ids(self, which):
         try:
             names = os.listdir(self.folder(which))
-        except OSError:
+        except FileNotFoundError:
             return []
         return sorted(n for n in names if JOB_ID.match(n))
 
@@ -476,6 +476,9 @@ def cancel_running(queue, ident, command, dry_run):
 def wait(queue, args):
     if args.timeout < 0:
         raise Failure(EXIT_USAGE, "--timeout must be 0 or more, not %g" % args.timeout)
+    if not os.path.isdir(queue.path):
+        raise Failure(EXIT_MISSING, "there is no queue %s: %s is not a folder (job add makes a queue)"
+                      % (queue.name, queue.path))
     before = set(queue.ids("done"))
     start = now()
 
@@ -485,18 +488,21 @@ def wait(queue, args):
             return ["Job %s ended: %s" % (ident, describe_end(queue, ident)) for ident in ended]
         running, waiting = queue.ids("running"), queue.ids("waiting")
         if not running and not waiting:
-            return ["Queue %s is empty: nothing waiting or running" % queue.name]
+            return ["Queue %s is empty: nothing waiting or running%s" % (queue.name, last_job(queue))]
         if queue.runner_active():
             return None
         for ident in running:
             state = left_state(queue, ident)
+            said = "J" + interrupted(queue, ident, state)[1:]
+            if queue.where(ident) != "running":     # it ended, and its runner too, while this looked
+                return look()
             if state != STILL_RUNS:
-                return ["J" + interrupted(queue, ident, state)[1:]]
+                return [said]
         if not running:
             if now() - start < GRACE:
                 return None
-            return ["Queue %s has %d waiting and no runner; start one in the background with:"
-                    % (queue.name, len(waiting)), "  %s" % queue.runner_line()]
+            return ["Queue %s has %d waiting and no runner%s; start one in the background with:"
+                    % (queue.name, len(waiting), last_job(queue)), "  %s" % queue.runner_line()]
         return None
 
     found = waitfile.wait_until(look, now, sleep, args.timeout, 0, 1)
@@ -508,6 +514,12 @@ def wait(queue, args):
     for line in found:
         print(line)
     return EXIT_OK
+
+
+def last_job(queue):
+    """How the last job that ended did so: it may have ended, or failed, just before job wait began."""
+    done = queue.ids("done")
+    return "; the last job, %s, ended: %s" % (done[-1], describe_end(queue, done[-1])) if done else ""
 
 
 def describe_end(queue, ident):

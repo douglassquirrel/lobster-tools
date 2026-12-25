@@ -378,6 +378,10 @@ lobster-mail --help; lobster-mail <verb> --help
   claimed it first, exit 3 says where it is now. Only a message your own `ack` returned is yours
   to deal with.
 - **`done ID`** renames from `new/` or `open/` to `done/`.
+
+  Neither ever writes over a file: when the folder it goes to holds one of that name, or `new/` and `open/` both hold
+  it (a `note.md` dropped in twice by hand), nothing is moved, exit 3, with the one to rename. A file of another
+  kind (`note.txt`) goes by the name it is listed under.
 - **`thread ID`** prints the chain of replies around a message, oldest first, with the folder
   each is in; a link to a message not in this mailbox is printed as such.
 - **`watch`** looks in `new/` every `--every` seconds (default 2) until something is there, then
@@ -477,9 +481,11 @@ lobster-mail --help; lobster-mail <verb> --help
    ]
   }
   ```
-- **A duty caught while it changes.** Taking a duty makes `duty/` and then writes its two files;
-  a reader may look in between. Any verb that reads a duty then refuses with exit 3 rather than
-  guess: `the duty of ME is being taken or given up right now; run again`. Run it again a moment
+- **A duty caught while it changes.** `duty/` appears with both its files at once, but a reader may look while it
+  is given up, or two may take it at one moment. Any verb that reads a duty then refuses with exit 3 rather than
+  guess: `the duty of ME is being taken or given up right now; run again`. A `duty/` that has been without its files
+  for over a minute was left so (an older version stopped half-way, say) and is nobody's: the next to take the duty
+  moves it to `duty-log/` and says so. Run it again a moment
   later. `start` says the same in its Duty part and still exits 0; `handover` sends its note and
   says "Nothing released: …" (exit 0); `duty status --all` marks that one mailbox
   `duty_changing`. A duty given up (renamed away) just as it is read is simply nobody on duty.
@@ -907,7 +913,8 @@ folder, at the start only).
 - **The diary**: `DIARY.md`'s length in lines beside the length the last handover gave (its
   `Diary-Lines:` header from `handover --diary`, failing that "N lines" within a few words after
   "DIARY.md" in its text). A diary shorter than that is the first line printed, unless `move-history`
-  moved the difference since and its history file still holds it.
+  moved the difference since and its history file still holds it; so is one that is not there at all, when the
+  last handover gave it a length.
 - **What waits**: items in `inbox/` other than `README.md` and `done/`; files at the top of
   `dreams/`.
 - **At the end** also: each commit not pushed, by its one line; whether `DIARY.md` has changes not
@@ -1658,7 +1665,8 @@ project's folder (or given `--project`): the mailbox is `--as`, else `SELF` in t
   PROJECT NN`** does the same for one it was asked, with the line for its PLAN.md heading.
 - **`answer PROJECT NN FILE`** replies to the request PROJECT numbered NN, as `lobster-mail reply`
   does (`-` for standard input). **`close NN`** moves every reply to the project's own request NN
-  that is in `new/` or `open/` to `done/`, as `lobster-mail done` does.
+  that is in `open/` to `done/`, as `lobster-mail done` does; while one still waits in `new/`, which nobody has
+  read, it closes nothing and names it (exit 3).
 
 It never edits, moves back or deletes a message or a request file, never reads another project's
 mailbox, and decides nothing: a session still reports each request and each reply to the person it
@@ -1701,7 +1709,7 @@ and the asker's again:
 
 ```
 $ request close 01
-Done 2026-11-18-0926-helper-re-request-01-a-tool-to-count-words: new/ -> done/
+Done 2026-11-18-0926-helper-re-request-01-a-tool-to-count-words: open/ -> done/
 $ request close 01
 request close: every reply to request 01 is in done/ already
 [exit 3]
@@ -1752,7 +1760,9 @@ Nothing is deleted or rewritten. Keep `jobs/` out of git (a line in `.gitignore`
   starts and ends.
 - **`wait`** returns when a job ends (exit 0, naming each job that ended and how), or at once when
   the queue is empty, or when the running job was interrupted. When jobs wait and no runner takes the
-  queue within five seconds, it says so and prints the line to start one (exit 0). Exit 5 at the
+  queue within five seconds, it says so and prints the line to start one (exit 0). Both name the last job and how
+  it ended, since it may have ended, or failed, just before `wait` began. A queue that is not there (a name
+  misspelt, another folder) is exit 4 with its path. Exit 5 at the
   timeout (default 2700 seconds, 45 minutes; 0 waits as long as it takes). It reads only, and knows a
   job has ended by its folder moving to `done/`, never by matching command lines.
 - **`list`** shows what is done (how it ended, how long it took), running (since when, its process),
@@ -1833,7 +1843,7 @@ Sent SIGTERM to job 0006 (process group 84193): sleep 30; its runner records how
 | 1 | `run`: a job failed or was interrupted, and the queue stopped; `cancel --running`: the signal could not be sent; a file or folder of the queue could not be read or written |
 | 2 | Bad arguments: no command after `--`, or no `--`; a queue name that could leave its folder; an id that is not a number; a negative `--timeout` |
 | 3 | Not now: another `run` holds the queue; a job is still running with no runner; `cancel` of a job running (without `--running`), already ended or already cancelled; `cancel --running` of one that has ended with no runner, of which it is not known whether it runs, or whose process number was not recorded |
-| 4 | `cancel`: no job with that number in the queue |
+| 4 | `cancel`: no job with that number in the queue; `wait`: no such queue |
 | 5 | `wait`: nothing ended before the timeout |
 
 ### `job turn`: one command at a time over every project
@@ -2180,7 +2190,8 @@ reads the command and the project's `lobster.conf`, and refuses (exit 2, with th
 error, which the session sees) what that kind of project may not run:
 
 - **A ganglion** (`KIND=non-code`), which writes no scripts and types no loops (its rule 11): a loop
-  (`for`, `while`, `until`, `select`); `sleep`; an interpreter (`python`, `python3`, a venv's `python`,
+  (`for`, `while`, `until`, `select`, zsh's `repeat` and `foreach`, after `time` too); `sleep`; an interpreter
+  (`python`, `python3`, a venv's `python`,
   `perl`, `ruby`, `node`, `osascript`, `php`, `lua`, `Rscript`) unless only asked `--version` or
   `--help`; a shell given a script or standard input (`sh build.sh`, `bash <<EOF`, `… | zsh`); a shell
   function definition; and a file starting with `#!` run by its path from the project folder or a
@@ -2197,7 +2208,8 @@ It reads the command as the shell would, with a reader of its own: quotes, backs
 `||`, `|`, `&`, newlines, `( )`, `{ }`, `$( )`, backticks, `<( )`, heredocs (quoted or not) and
 redirections. Only the words the shell would run as commands are judged, so a commit message, a
 quoted argument, a file named `while.txt`, `grep 'for '`, `sed`, `awk` and a heredoc's body written to
-a file all pass. What runs inside `$( )`, backticks, an unquoted heredoc's `$( )`, `bash -c '…'` and
+a file all pass, as do the words of an array (`names=(sleep for)`). What runs inside `$( )`, backticks (also within
+`${ }` and `$(( ))`), an unquoted heredoc's `$( )`, `bash -c '…'` and
 `eval` is judged by the same rules. Wrappers are looked through and the command they run is judged:
 `env`, `nohup`, `time`, `command` (not `command -v`), `exec`, `nice`, `timeout`, `caffeinate`, `xargs`,
 `find -exec`/`-execdir`/`-ok`, `job add --`, `each --` and `secrets run --`. `xargs` and `find -exec`
@@ -3134,6 +3146,11 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   stops `check`, `ack`, `wait` or `duty status --all`: it is listed as "cannot be read". Nothing to change in a hook.
 - 25 December 2026: a mistake in `~/.lobster-tools.conf` no longer stops the mail or `secrets` when the root is given by its flag
   or its variable, and a wrong size limit no longer ends `session-check` with exit 2: it is told, and the default used.
+- 25 December 2026: `request close` refuses while a reply waits in `new/`: `ack` and read it first. `ack` and `done` never write
+  over a file of the same name, and take a `note.txt` by its name. A `duty/` left half made no longer keeps a mailbox from
+  being watched. `session-check` tells first of a diary that has gone. `job wait` names the last job and how it ended, and
+  refuses a queue that is not there, exit 4 (it said "empty", exit 0). `script-guard` knows `repeat` and `foreach`, a loop
+  after `time` and what runs inside `${ }`, and no longer takes the words of an array for commands.
 
 
 ## Contributing

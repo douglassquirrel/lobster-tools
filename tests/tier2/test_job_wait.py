@@ -40,7 +40,6 @@ def test_says_at_once_when_the_queue_is_empty(scene, monkeypatch):
 LAST = "the last job, 0001, ended: exit 3 after 0s: %s A 3" % STUB
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_empty_queue_names_the_last_job_and_how_it_ended(scene, monkeypatch):
     Clock(monkeypatch)
     scene.add("A", 3)
@@ -48,7 +47,6 @@ def test_an_empty_queue_names_the_last_job_and_how_it_ended(scene, monkeypatch):
     assert scene.run("wait") == (0, "Queue default is empty: nothing waiting or running; %s\n" % LAST, "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_queue_that_stopped_at_a_failure_says_so(scene, monkeypatch):
     Clock(monkeypatch)
     scene.add("A", 3)
@@ -58,13 +56,11 @@ def test_a_queue_that_stopped_at_a_failure_says_so(scene, monkeypatch):
                                     "  %s run\n" % (LAST, shlex.quote(COMMAND)), "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_queue_that_is_not_there_is_refused_with_its_path(scene):
     assert scene.run("wait", "--queue", "nigth") == (
         4, "", "job: there is no queue nigth: %s is not a folder (job add makes a queue)\n" % (scene.queue.parent / "nigth"))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("verb", ["wait", "list"])
 def test_a_folder_of_the_queue_that_cannot_be_read_is_said_not_taken_as_empty(scene, verb):
     scene.add("A")
@@ -76,7 +72,6 @@ def test_a_folder_of_the_queue_that_cannot_be_read_is_said_not_taken_as_empty(sc
         folder.chmod(0o755)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_job_that_ends_while_wait_looks_is_not_called_interrupted(scene, monkeypatch):
     """The runner ends the last job, and itself, between two of the looks that wait takes at the queue."""
     Clock(monkeypatch)

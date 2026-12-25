@@ -15,12 +15,13 @@ import time
 from lobstertools import config
 
 NON_CODE, CODE = "non-code", "code"
-LOOPS = ("for", "while", "until", "select")
+LOOPS = ("for", "while", "until", "select", "repeat", "foreach")     # the last two are zsh's
+OVER_WORDS = ("for", "select", "foreach")      # the loops whose head is a list of words, never run
 SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh")
 PYTHON = re.compile(r"python(\d+(\.\d+)?)?\Z")
 OTHER_INTERPRETERS = ("perl", "ruby", "node", "osascript", "php", "lua", "Rscript")
 OPENING = ("if", "then", "elif", "else", "do", "!", "{")
-CLOSING = ("fi", "done", "esac", "}")
+CLOSING = ("fi", "done", "esac", "end", "}")
 ONLY_ASKING = ("--version", "--help", "-V", "-h", "-v")
 OPERATORS = ("&&", "||", ";;", ";&", "|&", ";", "&", "|", "(", ")", "\n")
 REDIRECTS = ("<<<", "<<-", "<<", "<>", "<&", "<", "&>>", "&>", ">>", ">&", ">|", ">")
@@ -169,6 +170,8 @@ class Reader:
         return text[self.i - 1]
 
     def balanced(self, opening, deeper, closing, why):
+        """The text of a ${ } or $(( )), left as it is; each $( ) and backtick within it runs, so it is
+        kept in self.inner."""
         text, start, depth = self.text, self.i, 0
         self.i += len(opening)
         while self.i < len(text):
@@ -181,6 +184,10 @@ class Reader:
             elif text.startswith(deeper, self.i):
                 depth += 1
                 self.i += len(deeper)
+            elif text[self.i] == "\\":
+                self.i += 2
+            elif text[self.i] in "$`":
+                self.dollar_or_char()
             else:
                 self.i += 1
         raise Unreadable(why)
@@ -255,6 +262,26 @@ def commands(text):
     return found
 
 
+def after_time(tokens, i):
+    """The position of the loop or { that follows `time`, just read; None when a program does, which
+    `unwrapped` looks through to. Bash's time takes -p."""
+    j = i
+    while j < len(tokens) and isinstance(tokens[j], Word) and tokens[j].value == "-p":
+        j += 1
+    opens = j < len(tokens) and isinstance(tokens[j], Word) and not tokens[j].quoted and (
+        tokens[j].value in LOOPS + OPENING)
+    return j if opens else None
+
+
+def after_bracket(tokens, i):
+    """The position after the ) that closes a ( just read."""
+    depth = 1
+    while i < len(tokens) and depth:
+        depth += {"(": 1, ")": -1}.get(tokens[i], 0) if not isinstance(tokens[i], Word) else 0
+        i += 1
+    return i
+
+
 def parse(tokens):
     found, current, piped, i = [], Command(), False, 0
 
@@ -270,11 +297,16 @@ def parse(tokens):
         if isinstance(token, Word):
             at_start = not current.words and not current.loop
             if at_start and not token.quoted:
+                if token.value == "time" and after_time(tokens, i) is not None:
+                    i = after_time(tokens, i)
+                    continue
                 if token.value in LOOPS:
                     current.loop = token.value
-                    if token.value in ("while", "until"):
+                    if token.value not in OVER_WORDS:
                         found.append(current)
                         current = Command()
+                    if token.value == "repeat":
+                        i += 1      # how many times
                     continue
                 if token.value in OPENING + CLOSING:
                     continue
@@ -292,7 +324,10 @@ def parse(tokens):
                         i += 1
                     i += 1
                     continue
-            if current.loop and current.loop in ("for", "select"):
+            if current.loop:
+                continue
+            if tokens[i:i + 1] == ["("] and ASSIGNMENT.fullmatch(token.value) and not token.quoted:
+                i = after_bracket(tokens, i + 1)    # an array: its words are not run
                 continue
             if not current.words and ASSIGNMENT.match(token.value) and not token.quoted:
                 continue
@@ -307,6 +342,10 @@ def parse(tokens):
                 current.fed = True
             elif token == "<" and target is not None:
                 current.stdin_file = target.value
+            continue
+        if token == "(" and current.loop and tokens[i:i + 1] != ["("]:
+            i = after_bracket(tokens, i)
+            finish()
             continue
         if token == "(" and len(current.words) == 1 and i < len(tokens) and tokens[i] == ")":
             current.function, current.words = current.words[0], []

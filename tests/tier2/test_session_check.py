@@ -446,7 +446,6 @@ def test_a_project_with_no_diary_says_so(env):
     assert "DIARY.md: none in the project folder" in facts(out)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_diary_that_has_gone_since_the_last_handover_is_told_first(env):
     env.handover("Stopped.\n", diary=str(env.project / "DIARY.md"))
     os.rename(env.project / "DIARY.md", env.tmp / "DIARY.md")
@@ -466,7 +465,6 @@ def test_no_diary_and_a_handover_that_gave_no_length_is_a_fact(env):
     assert "DIARY.md: none in the project folder" in facts(out)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_no_diary_and_a_mailbox_that_cannot_be_read_cannot_be_told(env):
     (env.project / "lobster.conf").write_text("SELF=nobody-here\n", encoding="utf-8")
     os.rename(env.project / "DIARY.md", env.tmp / "DIARY.md")

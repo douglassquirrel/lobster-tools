@@ -40,13 +40,11 @@ ALLOWED_AS_BEFORE = [
 ]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize(("command", "reason"), LOOPS)
 def test_a_loop_is_known_by_every_word_the_shell_has_for_one(command, reason):
     assert judge(command, "non-code") == reason
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("command", INSIDE)
 def test_what_runs_inside_is_judged(command):
     assert judge(command, "code") == "an inline program (python3 -c)"
@@ -57,7 +55,6 @@ def test_what_was_judged_still_is(command):
     assert judge(command, "code") == "an inline program (python3 -c)"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("command", ONLY_WORDS)
 def test_the_words_of_an_array_are_not_judged(command):
     assert judge(command, "non-code") is None
@@ -68,7 +65,6 @@ def test_what_is_only_text_is_still_allowed(command):
     assert judge(command, "non-code") is None
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_words_a_loop_goes_over_in_brackets_are_not_judged():
     assert judge("for f (python3 -c); ls $f", "code") is None
     assert judge("foreach f (sh -c x); python3 -c 1; end", "code") == "an inline program (python3 -c)"
