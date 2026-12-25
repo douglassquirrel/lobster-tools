@@ -174,6 +174,14 @@ def test_a_mark_that_is_not_yes_is_not_urgent(run, root, pond):
     assert "URGENT" not in run("check", "--root", str(root), "--as", "b")[1]
 
 
+@WAITING
+def test_a_thread_shows_an_urgent_message_as_such(run, root, pond):
+    pond.send("Stuck", "--urgent")
+    flags = ("--root", str(root), "--as", "b", "2026-10-10-0900-a-stuck")
+    assert "new/   2026-10-10-0900-a-stuck  a  2026-10-10T09:00:00Z  URGENT: Stuck\n" in run("thread", *flags)[1]
+    assert [entry["urgent"] for entry in json.loads(run("thread", "--json", *flags)[1])] == [True]
+
+
 # What start says of both
 
 @WAITING
