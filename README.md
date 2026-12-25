@@ -2422,7 +2422,9 @@ time before it is the clock's, in UTC with its Z: no flag gives another. It prin
 
 - **`--title TEXT`** makes a heading entry, with the text under it: `## 25 December 2026, 00:52Z — TEXT`; in a
   diary with a `## Log` heading, whose entries are one level down, `###`. `move-history` reads both.
-- **Without it** the entry is one line, `- 00:52Z: TEXT`. Text of more than one line is refused: give it a title.
+- **Without it** the entry is one line, `- 00:52Z: TEXT`, or `- 25 December 2026, 00:52Z: TEXT` when the last date in a
+  heading of the diary is not today's (after midnight, say) or none has one. Text of more than one line is refused:
+  give it a title.
 - **It only adds,** in one write: what the diary held stays, byte for byte. It puts in the newline a last line
   lacks, and a blank line where the entry needs one.
 - **`--dry-run`** prints the line and writes nothing.
@@ -3092,7 +3094,9 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   gathers, `duty status` says until when (`gathering_until` in its JSON). Without the new flags nothing else changes,
   and older and newer versions read each other's mail.
 - 25 December 2026: a fifteenth command, `diary add`, puts an entry in a project's `DIARY.md` with the date and time read
-  from the clock; see "`diary add`". Nothing that exists changes.
+  from the clock; see "`diary add`". Nothing that exists changes. (Later that day: a line without a title gives the day too
+  when the diary's last dated heading is of another day; and `move-history diary` counts a list item that starts with a time
+  with its Z, `15:38Z`, as a dated one, as it did `15:38`.)
 
 ## Contributing
 

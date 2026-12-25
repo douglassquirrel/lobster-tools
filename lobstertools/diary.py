@@ -46,12 +46,13 @@ def entry_of(raw, title):
 
 
 def first_line(lines, title, text, now):
-    """The heading, or the list line, that carries the time."""
+    """The heading, or the list line, that carries the time; a list line under a heading of today needs no day."""
+    headings, time = history.headings(lines), now.strftime("%H:%MZ")
+    moment = "%d %s %d, %s" % (now.day, history.MONTHS[now.month - 1], now.year, time)
     if title is None:
-        return "- %s: %s" % (now.strftime("%H:%MZ"), text)
-    marks = "###" if history.logs_in(history.headings(lines)) else "##"
-    day = "%d %s %d" % (now.day, history.MONTHS[now.month - 1], now.year)
-    return "%s %s, %s — %s" % (marks, day, now.strftime("%H:%MZ"), title.strip())
+        dates = [date for date in (history.date_in(heading.text) for heading in headings) if date]
+        return "- %s: %s" % (time if dates and dates[-1] == now.date() else moment, text)
+    return "%s %s — %s" % ("###" if history.logs_in(headings) else "##", moment, title.strip())
 
 
 def gap(lines, title):
@@ -119,8 +120,8 @@ def parse(argv):
     verbs = parser.add_subparsers(dest="verb", metavar="{add}")
     verbs.required = True
     text = ("Add the entry on standard input to the end of the diary, the time (UTC) read from the clock, and print the "
-            "line that carries it. With --title, a heading and the text under it; without, one line. The diary is only "
-            "added to.")
+            "line that carries it. With --title, a heading and the text under it; without, one line, with the day too "
+            "unless the diary's last dated heading is of today. The diary is only added to.")
     sub = verbs.add_parser("add", help=text, description=text, allow_abbrev=False)
     sub.add_argument("--title", metavar="TEXT", help="make it a heading entry: ## 25 December 2026, 00:52Z — TEXT (### in "
                                                      "a diary with a ## Log heading)")

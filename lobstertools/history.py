@@ -162,7 +162,7 @@ def entries(lines):
 
 
 LIST_ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+(.*)")
-TIME_OR_DATE = re.compile(r"\b\d{1,2}:\d{2}\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2} (?:%s)"
+TIME_OR_DATE = re.compile(r"\b\d{1,2}:\d{2}Z?\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2} (?:%s)"
                           % "|".join(month[:3] for month in MONTHS))
 DATED_ITEMS_MIN = 10   # a diary's one entry holding this many dated list items is refused (Request 128)
 

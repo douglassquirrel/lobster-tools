@@ -41,13 +41,11 @@ def test_a_title_makes_a_heading_with_the_clocks_date_and_time_in_utc(pond):
     assert pond.path.read_text("utf-8") == OLD + "\n" + heading + "\n- Filled: café, $HOME, `x`.\n- Next: fish.\n"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_without_a_title_it_is_one_line_at_the_end(pond):
     assert pond(b"Filled.\n") == (0, "- 25 December 2026, 00:52Z: Filled.\n", "")
     assert pond.path.read_text("utf-8") == OLD + "- 25 December 2026, 00:52Z: Filled.\n"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_line_after_a_paragraph_or_a_heading_has_a_blank_one_before_it(pond):
     pond.path.write_text("# D\n\nWords.\n", "utf-8")
     assert pond(b"Filled.")[0] == 0
@@ -55,7 +53,6 @@ def test_a_line_after_a_paragraph_or_a_heading_has_a_blank_one_before_it(pond):
 
 
 @pytest.mark.parametrize("ending, between", [("", "\n"), ("\n", ""), ("\n\n", "")])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_diary_before_is_a_prefix_of_the_diary_after_whatever_its_ending(pond, ending, between):
     before = ("# D\n\n- One: \r caf\u00e9 \u2028" + ending).encode()
     pond.path.write_bytes(before)
@@ -77,7 +74,6 @@ def test_move_history_reads_what_it_writes_as_entries(pond):
         (24, "24 December 2026, 09:00Z — Dug"), (25, "25 December 2026, 00:52Z — Filled")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_another_diary_is_named_and_a_dry_run_writes_nothing(pond, tmp_path):
     other = tmp_path / "LOG BOOK.md"
     other.write_text("# D\n", "utf-8")
@@ -130,7 +126,6 @@ def test_a_diary_that_cannot_be_written_is_exit_1(pond):
     assert (code, out) == (1, "") and "DIARY.md cannot be written: Permission denied; nothing written" in err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_program_runs_from_any_folder_on_the_real_clock(pond, tmp_path, monkeypatch):
     monkeypatch.delenv("LOBSTER_DIARY_NOW")
     program = os.path.join(os.path.dirname(COMMAND), "diary")
@@ -142,7 +137,6 @@ def test_the_program_runs_from_any_folder_on_the_real_clock(pond, tmp_path, monk
     assert helped.returncode == 0 and "--title" in helped.stdout
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_empty_diary_takes_an_entry_at_its_first_line(pond):
     pond.path.write_bytes(b"")
     assert pond(b"Text.")[0] == 0
@@ -150,8 +144,8 @@ def test_an_empty_diary_takes_an_entry_at_its_first_line(pond):
 
 
 @pytest.mark.parametrize("write, said", [
-    pytest.param(lambda fd, data: 5, ("the disk took only part of it; 5 of the entry's 34 bytes are at its end: look there before "
-                                      "trying again"), marks=pytest.mark.xfail(strict=True)),
+    (lambda fd, data: 5, ("the disk took only part of it; 5 of the entry's 34 bytes are at its end: look there before "
+                          "trying again")),
     (None, "No space left on device; nothing written")])
 def test_a_write_that_fails_or_is_cut_short_says_what_the_diary_holds(pond, monkeypatch, write, said):
     from lobstertools import diary
@@ -178,7 +172,6 @@ def test_under_a_heading_of_today_a_line_has_the_time_alone(pond, headings):
     "## 26 December 2026, 00:10Z — A clock put right\n",
     "## 25 December 2026 — Dug\n\n## 24 December 2026 — Dug\n",
     "## Notes\n\n```\n## 25 December 2026 in a block\n```\n"])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_under_a_heading_of_another_day_or_none_a_line_gives_the_day_too(pond, headings):
     says(pond, headings, "- 25 December 2026, 00:52Z: Text.\n")
 
@@ -190,7 +183,6 @@ def says(pond, headings, line):
     assert pond.path.read_text("utf-8").endswith("- x\n" + line + line)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_move_history_counts_a_line_of_either_form_as_a_dated_item(pond):
     from lobstertools import history
     lines = history.split(b"## 24 December 2026\n\n- 00:52Z: Text.\n- 25 December 2026, 00:52Z: Text.\n")
