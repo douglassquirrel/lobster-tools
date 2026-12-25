@@ -100,3 +100,4 @@ from each_helpers import bench, eachstub_is_never_written_over  # noqa: F401  (e
 from guard_helpers import desk  # noqa: F401  (script-guard's fixture)
 from history_helpers import shed  # noqa: F401  (move-history's scratch project)
 from request_helpers import world  # noqa: F401  (the request tests' scratch world)
+from wait_helpers import fake_time  # noqa: F401  (the tests of wait)
