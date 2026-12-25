@@ -353,7 +353,6 @@ WRAPPED = (b'## Part one\n\n1. A list item whose text runs on and is wrapped (a 
            b'   # NEW, put in the place of the old one"), and goes on.\n\nThe end of part one.\n\n')
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_sections_wrapped_line_that_begins_with_a_hash_moves_with_the_whole_section(shed):
     shed.plan.write_bytes(b"# PLAN\n\n" + WRAPPED + b"## Part two\n\nText.\n")
     code, out, err = shed.run("plan", "PLAN.md", "--to", "old/D.md", "--section", "Part one")
@@ -364,7 +363,6 @@ def test_a_sections_wrapped_line_that_begins_with_a_hash_moves_with_the_whole_se
     assert left.endswith(b'It held "Part one".\n\n## Part two\n\nText.\n')
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_entrys_indented_hash_line_with_a_date_is_not_an_entry_of_its_own(shed):
     entry = b"### 1 March 2026\n\n- Sown (see\n  ### 4 March 2026, below).\n\n"
     shed.diary.write_bytes(b"# Diary\n\n## Log\n\n" + entry + b"### 5 March 2026\n\nOut.\n")

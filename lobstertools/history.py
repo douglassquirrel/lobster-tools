@@ -13,7 +13,9 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augus
           "October", "November", "December")
 DAY_MONTH = re.compile(r"\b(\d{1,2}) (%s) (\d{4})\b" % "|".join(MONTHS))
 ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
-HEADING = re.compile(r" {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*\Z")
+# At the left margin only: Markdown allows one to three spaces, but such a line is in practice
+# the wrapped text of a list item that happens to begin with a "#".
+HEADING = re.compile(r"(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*\Z")
 FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)\Z")
 ITEM = re.compile(r"(\d+)\. ")
 RANGE = re.compile(r"(\d+)(?:-(\d+))?\Z")

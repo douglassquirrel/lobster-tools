@@ -236,7 +236,6 @@ def test_a_history_that_lost_or_changed_a_byte_does_not_hold_what_was_moved():
     assert not history.holds(b"", note)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("indent", [b" ", b"  ", b"   "])
 def test_an_indented_line_that_begins_with_a_hash_is_text_not_a_heading(indent):
     from lobstertools import history

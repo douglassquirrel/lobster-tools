@@ -2330,7 +2330,7 @@ HISTORY is added to when it is there and made, with its folder, when it is not.
 - **`diary`** moves whole entries from the top of `## Log`: those older than `--before DATE` (`2026-12-19`
   or `"19 December 2026"`), or all but the newest that come to `--keep-bytes N` bytes or fewer. An entry is
   a `###` heading with a date in it and everything under it; one with no date goes with the one before it,
-  and a heading inside a code block is not a heading. The newest entry always stays, and nothing above
+  and a heading inside a code block, or not at the left margin, is not a heading. The newest entry always stays, and nothing above
   `## Log` moves. If the dates run backwards in what would move, it refuses and names the two headings.
   **A diary with no `## Log`**, as the non-code and feeler templates write one, has its entries as `## `
   headings with a date in them: there each dated `## ` heading is an entry, to the next one (or to a `# `
@@ -2947,6 +2947,10 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   a run that a timer of the Claude desktop app started (a scheduled task), and says so in one line. Before, such a run
   claimed and closed a waiting handover, and the project's next session found none. Nothing to do: hooks take it up at
   the next run. `start --as NAME` and every ordinary session are as before.
+- 25 December 2026: `move-history` takes a line for a heading only when its `#` is at the left margin, in `plan` and `diary`
+  alike. Before, a wrapped list line that happened to begin with `#`, indented one to three spaces, ended a section early,
+  so only its first part moved. A real heading you indent is now plain text: `--section` cannot name it (`--lines` can).
+
 
 ## Contributing
 
