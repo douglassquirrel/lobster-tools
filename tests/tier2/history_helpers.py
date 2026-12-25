@@ -8,6 +8,7 @@ import pathlib
 import sys
 
 import pytest
+from git_in_process import answer_in_process
 
 NOW = "2026-12-19T03:10:00+00:00"
 STUB = pathlib.Path(__file__).resolve().parents[1] / "stubs" / "gitstub"
@@ -20,7 +21,7 @@ PLAN = (b"# Plan\n\n## Where things stand\n\nFine.\n\n## Beds\n\nDug.\n\n### Dee
 
 
 @pytest.fixture
-def shed(tmp_path, monkeypatch):
+def shed(tmp_path, monkeypatch, request):
     project = tmp_path / "garden-code"
     (project / "old").mkdir(parents=True)
     (project / "DIARY.md").write_bytes(DIARY)
@@ -32,6 +33,7 @@ def shed(tmp_path, monkeypatch):
                                                 os.environ.get("PATH", "")]))
     monkeypatch.setenv("GIT_STUB_LOG", str(tmp_path / "git-calls.jsonl"))
     monkeypatch.setenv("GIT_STUB_SPEC", str(tmp_path / "git-spec.json"))
+    answer_in_process(request, monkeypatch)
     monkeypatch.setenv("LOBSTER_MAIL_NOW", NOW)
     monkeypatch.chdir(project)
 

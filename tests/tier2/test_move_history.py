@@ -18,6 +18,7 @@ MOVED = DIARY[DIARY.index(b"### 1 March"):DIARY.index(b"### 5 March")]
 # What it does
 
 
+@pytest.mark.git_program
 def test_a_diarys_entries_before_a_date_go_to_the_history_byte_for_byte(shed):
     code, _out, err = shed.run(*BEFORE)
     assert (code, err) == (0, "")
@@ -307,6 +308,7 @@ def test_a_history_that_reads_back_wrong_stops_the_run(shed, monkeypatch):
 # The program
 
 
+@pytest.mark.git_program
 def test_only_reading_git_verbs_are_run_and_without_a_lock(shed):
     assert shed.run(*BEFORE)[0] == 0
     calls = [json.loads(x) for x in (shed.tmp / "git-calls.jsonl").read_text("utf-8").splitlines()]

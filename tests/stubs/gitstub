@@ -1,66 +1,90 @@
 #!/usr/bin/env python3
-# The stand-in git of the session-check tests (tests/tier2/test_session_check.py, fixture env), linked
-# onto each test's PATH as `git`: a file kept here, never written by a test (the testing rule, "A
-# stand-in program is a file in the repository"; "Settled" 95). It records every call in GIT_STUB_LOG
-# and answers from the spec the test writes to GIT_STUB_SPEC. No real git, no network.
-import json, os, sys, time
-args = sys.argv[1:]
-with open(os.environ["GIT_STUB_LOG"], "a", encoding="utf-8") as log:
-    log.write(json.dumps({"args": args, "locks": os.environ.get("GIT_OPTIONAL_LOCKS")}) + "\n")
-with open(os.environ["GIT_STUB_SPEC"], encoding="utf-8") as handle:
-    spec = json.load(handle)
-if spec.get("hang"):
-    time.sleep(5)
-repo, verb, rest = args[1], args[2], args[3:]
-mine = spec["repos"].get(repo)
-if mine is None:
-    sys.stderr.write("fatal: not a git repository\n")
-    sys.exit(128)
-named = rest[-1][len(":(literal)"):] if rest and rest[-1].startswith(":(literal)") else None
-if named is not None and verb == "status":              # one file asked about (move-history)
-    sys.stdout.write(mine.get("status_of", {}).get(named, ""))
-    sys.exit(0)
-if named is not None and verb == "ls-files":
-    sys.stdout.write("" if named in mine.get("untracked", []) else named + "\0")
-    sys.exit(0)
-if verb == "status":
-    sys.stdout.write(mine.get("status", "# branch.oid 1\0# branch.head main\0"))
-elif verb == "remote":
-    sys.stdout.write(mine.get("remote", ""))
-elif verb == "cat-file":                                # the sizes (Requests 86 and 82)
-    if mine.get("objects_fails"):
-        sys.stderr.write("fatal: object database went wrong\n")
-        sys.exit(128)
-    sys.stdout.write(mine.get("objects", ""))
-elif verb == "ls-files":
-    sys.stdout.write(mine.get("ls_files", ""))
-elif verb == "rev-list":
-    sys.stdout.write(mine.get("rev_list", ""))
-elif verb == "log" and any(a.startswith("--find-object=") for a in rest):
-    blob = next(a for a in rest if a.startswith("--find-object="))[len("--find-object="):]
-    sys.stdout.write(mine.get("found", {}).get(blob, ""))
-elif verb == "log" and any(a.startswith("--format=%x01") for a in rest):
-    key = "earlier" if "-n" in rest else "history"      # the order of tests and code (Request 60)
-    if key == "earlier" and "-p" in rest:
-        key = "earlier_lines"                           # read with its lines (Request 62)
-    if mine.get(key + "_fails"):
-        sys.stderr.write("fatal: bad revision 'nothere..HEAD'\n")
-        sys.exit(128)
-    sys.stdout.write(mine.get(key, ""))
-elif verb == "log":
-    if mine.get("log") is None:
-        sys.stderr.write("fatal: ambiguous argument\n")
-        sys.exit(128)
-    sys.stdout.write(mine["log"])
-elif verb == "check-ignore":
-    sys.exit(0 if rest[-1] in mine.get("ignored", []) else 1)
-elif verb == "stash" and rest[:1] == ["list"]:
-    if mine.get("stash_hangs"):
+# The stand-in git of the session-check and move-history tests, linked onto each test's PATH as `git`: a file kept
+# here, never written by a test (the testing rule, "A stand-in program is a file in the repository"; "Settled" 95).
+# It records every call in GIT_STUB_LOG and answers from the spec the test writes to GIT_STUB_SPEC. No real git, no
+# network. Most tests have `answer` called in their own process (tests/tier2/git_in_process.py), which spares the
+# start of a Python for each question; those marked git_program run this file, as a program, as git itself would be.
+import json
+import os
+import sys
+import time
+
+UNLESS_SET = "# branch.oid 1\0# branch.head main\0"
+HANGS = "hangs"
+
+
+def record(args, locks):
+    with open(os.environ["GIT_STUB_LOG"], "a", encoding="utf-8") as log:
+        log.write(json.dumps({"args": args, "locks": locks}) + "\n")
+
+
+def spec():
+    with open(os.environ["GIT_STUB_SPEC"], encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def answer(args, told):
+    """What git says to ARGS (`-C REPO VERB ...`) by the spec TOLD: (exit code, output, error), or HANGS."""
+    if told.get("hang"):
+        return HANGS
+    repo, verb, rest = args[1], args[2], args[3:]
+    mine = told["repos"].get(repo)
+    if mine is None:
+        return 128, "", "fatal: not a git repository\n"
+    named = rest[-1][len(":(literal)"):] if rest and rest[-1].startswith(":(literal)") else None
+    if named is not None and verb == "status":              # one file asked about (move-history)
+        return 0, mine.get("status_of", {}).get(named, ""), ""
+    if named is not None and verb == "ls-files":
+        return 0, "" if named in mine.get("untracked", []) else named + "\0", ""
+    if verb == "status":
+        return 0, mine.get("status", UNLESS_SET), ""
+    if verb == "remote":
+        return 0, mine.get("remote", ""), ""
+    if verb == "cat-file":                                  # the sizes (Requests 86 and 82)
+        if mine.get("objects_fails"):
+            return 128, "", "fatal: object database went wrong\n"
+        return 0, mine.get("objects", ""), ""
+    if verb == "ls-files":
+        return 0, mine.get("ls_files", ""), ""
+    if verb == "rev-list":
+        return 0, mine.get("rev_list", ""), ""
+    if verb == "log" and any(a.startswith("--find-object=") for a in rest):
+        blob = next(a for a in rest if a.startswith("--find-object="))[len("--find-object="):]
+        return 0, mine.get("found", {}).get(blob, ""), ""
+    if verb == "log" and any(a.startswith("--format=%x01") for a in rest):
+        key = "earlier" if "-n" in rest else "history"      # the order of tests and code (Request 60)
+        if key == "earlier" and "-p" in rest:
+            key = "earlier_lines"                           # read with its lines (Request 62)
+        if mine.get(key + "_fails"):
+            return 128, "", "fatal: bad revision 'nothere..HEAD'\n"
+        return 0, mine.get(key, ""), ""
+    if verb == "log":
+        if mine.get("log") is None:
+            return 128, "", "fatal: ambiguous argument\n"
+        return 0, mine["log"], ""
+    if verb == "check-ignore":
+        return (0 if rest[-1] in mine.get("ignored", []) else 1), "", ""
+    if verb == "stash" and rest[:1] == ["list"]:
+        if mine.get("stash_hangs"):
+            return HANGS
+        if mine.get("stash_fails"):
+            return 128, "", "fatal: stash list went wrong\n"
+        return 0, "".join("\0".join(s) + "\n" for s in mine.get("stashes", [])), ""
+    return 2, "", "stub git: unexpected verb %s\n" % verb
+
+
+def main():
+    args = sys.argv[1:]
+    record(args, os.environ.get("GIT_OPTIONAL_LOCKS"))
+    said = answer(args, spec())
+    if said == HANGS:
         time.sleep(5)
-    if mine.get("stash_fails"):
-        sys.stderr.write("fatal: stash list went wrong\n")
-        sys.exit(128)
-    sys.stdout.write("".join("\0".join(s) + "\n" for s in mine.get("stashes", [])))
-else:
-    sys.stderr.write("stub git: unexpected verb %s\n" % verb)
-    sys.exit(2)
+        return 0
+    code, output, error = said
+    sys.stdout.write(output)
+    sys.stderr.write(error)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

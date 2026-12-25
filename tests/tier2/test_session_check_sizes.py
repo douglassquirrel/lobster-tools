@@ -61,6 +61,7 @@ def test_a_file_changed_in_the_work_tree_is_measured_there_and_19_mb_is_not_told
 # 2. A blob in the history over GIT_BLOB_WARN, or over GitHub's 100 MB
 
 
+@pytest.mark.git_program
 def test_a_file_of_120_mb_deleted_later_is_still_a_fault_with_its_commit(env):
     inner(env).update(objects=objects(b1=120 * MB), rev_list="c0\nt0 \nb1 server-log/day.log\n",
                       found={"b1": "abc1234\nfed9876\n"})

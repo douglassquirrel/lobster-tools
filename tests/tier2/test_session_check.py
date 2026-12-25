@@ -10,6 +10,7 @@ import pathlib
 import sys
 
 import pytest
+from git_in_process import answer_in_process
 
 from lobstertools import check, mail
 
@@ -47,7 +48,7 @@ LOCAL = {"status": branch(upstream=None), "remote": ""}
 
 
 @pytest.fixture
-def env(tmp_path, monkeypatch):
+def env(tmp_path, monkeypatch, request):
     """HOME, the mail root with the project's mailbox, the stub git on PATH, and an invented
     public tools project: an outer folder with a local history and a checkout inside it."""
     home = tmp_path / "home"
@@ -63,6 +64,7 @@ def env(tmp_path, monkeypatch):
                                                 os.environ.get("PATH", "")]))
     monkeypatch.setenv("GIT_STUB_LOG", str(tmp_path / "git-calls.jsonl"))
     monkeypatch.setenv("GIT_STUB_SPEC", str(tmp_path / "git-spec.json"))
+    answer_in_process(request, monkeypatch)
     root = tmp_path / "mail"
     assert mail.main(["init", "garden-tools", "--root", str(root)]) == 0
     project = tmp_path / "garden-tools-code"
@@ -129,6 +131,7 @@ def facts(out):
 
 # A clean project
 
+@pytest.mark.git_program
 def test_a_clean_project_prints_every_fact_and_exits_0(env):
     env.handover("Stopped. DIARY.md is 10 lines.\n")
     code, out, err = env.run("start")
@@ -200,6 +203,7 @@ def test_a_remote_with_no_upstream_is_told(env):
                          "upstream, so what is not pushed cannot be counted")]
 
 
+@pytest.mark.git_program
 def test_at_the_end_each_commit_not_pushed_is_listed_by_its_line(env):
     checkout = env.spec["repos"][str(env.project / "garden-tools")]
     checkout["status"] = branch(ahead=2)
@@ -363,6 +367,7 @@ def test_in_the_device_shell_each_folder_by_colon_is_looked_for_under_mnt(env):
 
 # Leftovers
 
+@pytest.mark.git_program
 def test_ignored_pycache_folders_are_a_fact_and_those_not_ignored_are_told(env):
     for folder in ("garden-tools/pkg/__pycache__", "garden-tools/tests/__pycache__",
                    "loose/__pycache__", "garden-tools/.venv/lib/__pycache__",
@@ -500,6 +505,7 @@ def tree(folder):
     return found
 
 
+@pytest.mark.git_program
 def test_the_project_and_the_mail_are_byte_for_byte_the_same_and_git_only_read(env):
     (env.project / "garden-tools" / "pkg" / "__pycache__").mkdir(parents=True)
     (env.project / "backlog" / ".locks" / "x").mkdir(parents=True)
@@ -540,6 +546,7 @@ def test_run_git_refuses_every_stash_verb_but_list(args):
         check.run_git("/nowhere", args)
 
 
+@pytest.mark.git_program
 def test_run_git_runs_stash_list(env):
     env.spec["repos"][str(env.project)]["stashes"] = [["stash@{0}", "2026-11-01 09:30:00 +0000",
                                                        "On main: x"]]
@@ -674,6 +681,7 @@ def test_the_diary_lines_header_a_handover_wrote_is_read_back(env):
 
 # Stashes (Request 17; PLAN.md "`session-check` reports any stash")
 
+@pytest.mark.git_program
 def test_two_stashes_in_the_checkout_are_told_newest_first_and_make_exit_1(env):
     env.spec["repos"][str(env.project / "garden-tools")]["stashes"] = [STASH_0, STASH_1]
     env.handover("DIARY.md is 10 lines.\n")

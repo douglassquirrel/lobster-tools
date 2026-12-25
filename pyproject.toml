@@ -3,6 +3,7 @@
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "--cov=lobstertools --cov-report=term-missing"
+markers = ["git_program: start the stand-in git as a program, as git itself is started, not in the test's process"]
 
 [tool.coverage.run]
 branch = true
