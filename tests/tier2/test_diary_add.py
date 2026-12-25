@@ -3,6 +3,7 @@ Invented text only."""
 import contextlib
 import io
 import os
+import re
 import subprocess
 import sys
 
@@ -40,23 +41,26 @@ def test_a_title_makes_a_heading_with_the_clocks_date_and_time_in_utc(pond):
     assert pond.path.read_text("utf-8") == OLD + "\n" + heading + "\n- Filled: café, $HOME, `x`.\n- Next: fish.\n"
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_without_a_title_it_is_one_line_at_the_end(pond):
-    assert pond(b"Filled.\n") == (0, "- 00:52Z: Filled.\n", "")
-    assert pond.path.read_text("utf-8") == OLD + "- 00:52Z: Filled.\n"
+    assert pond(b"Filled.\n") == (0, "- 25 December 2026, 00:52Z: Filled.\n", "")
+    assert pond.path.read_text("utf-8") == OLD + "- 25 December 2026, 00:52Z: Filled.\n"
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_line_after_a_paragraph_or_a_heading_has_a_blank_one_before_it(pond):
     pond.path.write_text("# D\n\nWords.\n", "utf-8")
     assert pond(b"Filled.")[0] == 0
-    assert pond.path.read_text("utf-8") == "# D\n\nWords.\n\n- 00:52Z: Filled.\n"
+    assert pond.path.read_text("utf-8") == "# D\n\nWords.\n\n- 25 December 2026, 00:52Z: Filled.\n"
 
 
 @pytest.mark.parametrize("ending, between", [("", "\n"), ("\n", ""), ("\n\n", "")])
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_diary_before_is_a_prefix_of_the_diary_after_whatever_its_ending(pond, ending, between):
     before = ("# D\n\n- One: \r caf\u00e9 \u2028" + ending).encode()
     pond.path.write_bytes(before)
     assert pond(b"Two.")[0] == 0
-    assert pond.path.read_bytes() == before + between.encode() + b"- 00:52Z: Two.\n"
+    assert pond.path.read_bytes() == before + between.encode() + b"- 25 December 2026, 00:52Z: Two.\n"
 
 
 def test_in_a_diary_with_a_log_an_entry_is_one_level_down(pond):
@@ -73,13 +77,14 @@ def test_move_history_reads_what_it_writes_as_entries(pond):
         (24, "24 December 2026, 09:00Z — Dug"), (25, "25 December 2026, 00:52Z — Filled")]
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_another_diary_is_named_and_a_dry_run_writes_nothing(pond, tmp_path):
     other = tmp_path / "LOG BOOK.md"
     other.write_text("# D\n", "utf-8")
-    assert pond(b"Text.", "--diary", str(other), "--dry-run") == (0, "- 00:52Z: Text.\n", "")
+    assert pond(b"Text.", "--diary", str(other), "--dry-run") == (0, "- 25 December 2026, 00:52Z: Text.\n", "")
     assert other.read_text("utf-8") == "# D\n"
     assert pond(b"Text.", "--diary", str(other))[0] == 0
-    assert other.read_text("utf-8") == "# D\n\n- 00:52Z: Text.\n" and pond.path.read_text("utf-8") == OLD
+    assert other.read_text("utf-8") == "# D\n\n- 25 December 2026, 00:52Z: Text.\n" and pond.path.read_text("utf-8") == OLD
 
 
 @pytest.mark.parametrize("entry, argv, said", [
@@ -125,26 +130,28 @@ def test_a_diary_that_cannot_be_written_is_exit_1(pond):
     assert (code, out) == (1, "") and "DIARY.md cannot be written: Permission denied; nothing written" in err
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_program_runs_from_any_folder_on_the_real_clock(pond, tmp_path, monkeypatch):
     monkeypatch.delenv("LOBSTER_DIARY_NOW")
     program = os.path.join(os.path.dirname(COMMAND), "diary")
     done = subprocess.run([sys.executable, program, "add"], input=b"Text.", cwd=str(tmp_path), check=False,
                           capture_output=True)
     assert done.returncode == 0, done.stderr
-    assert done.stdout.decode()[:2] == "- " and done.stdout.decode()[7:] == "Z: Text.\n"
+    assert re.fullmatch(r"- \d{1,2} [A-Z][a-z]+ \d{4}, \d\d:\d\dZ: Text\.\n", done.stdout.decode())
     helped = subprocess.run([sys.executable, program, "add", "--help"], check=False, capture_output=True, text=True)
     assert helped.returncode == 0 and "--title" in helped.stdout
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_empty_diary_takes_an_entry_at_its_first_line(pond):
     pond.path.write_bytes(b"")
     assert pond(b"Text.")[0] == 0
-    assert pond.path.read_bytes() == b"- 00:52Z: Text.\n"
+    assert pond.path.read_bytes() == b"- 25 December 2026, 00:52Z: Text.\n"
 
 
 @pytest.mark.parametrize("write, said", [
-    (lambda fd, data: 5, ("the disk took only part of it; 5 of the entry's 16 bytes are at its end: look there before "
-                          "trying again")),
+    pytest.param(lambda fd, data: 5, ("the disk took only part of it; 5 of the entry's 34 bytes are at its end: look there before "
+                                      "trying again"), marks=pytest.mark.xfail(strict=True)),
     (None, "No space left on device; nothing written")])
 def test_a_write_that_fails_or_is_cut_short_says_what_the_diary_holds(pond, monkeypatch, write, said):
     from lobstertools import diary
@@ -155,3 +162,37 @@ def test_a_write_that_fails_or_is_cut_short_says_what_the_diary_holds(pond, monk
     monkeypatch.setattr(diary.os, "write", write or full)
     code, out, err = pond(b"Text.")
     assert (code, out, err) == (1, "", "diary: DIARY.md could not be written: %s\n" % said)
+
+
+@pytest.mark.parametrize("headings", [
+    "## 25 December 2026, 00:10Z — Dug\n",
+    "## 24 December 2026, 23:50Z — Dug\n\n## 2026-12-25: Filled\n",
+    "## 25 December 2026, 00:10Z — Dug\n\n### What is left\n"])
+def test_under_a_heading_of_today_a_line_has_the_time_alone(pond, headings):
+    says(pond, headings, "- 00:52Z: Text.\n")
+
+
+@pytest.mark.parametrize("headings", [
+    "## 24 December 2026, 23:50Z — Dug\n",
+    "## 24 December 2026, 23:50Z — Dug\n\n### What is left\n",
+    "## 26 December 2026, 00:10Z — A clock put right\n",
+    "## 25 December 2026 — Dug\n\n## 24 December 2026 — Dug\n",
+    "## Notes\n\n```\n## 25 December 2026 in a block\n```\n"])
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_under_a_heading_of_another_day_or_none_a_line_gives_the_day_too(pond, headings):
+    says(pond, headings, "- 25 December 2026, 00:52Z: Text.\n")
+
+
+def says(pond, headings, line):
+    pond.path.write_text("# DIARY\n\n" + headings + "\n- x\n", "utf-8")
+    assert pond(b"Text.", "--dry-run") == (0, line, "")
+    assert (pond(b"Text."), pond(b"Text.")) == ((0, line, ""), (0, line, ""))
+    assert pond.path.read_text("utf-8").endswith("- x\n" + line + line)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_move_history_counts_a_line_of_either_form_as_a_dated_item(pond):
+    from lobstertools import history
+    lines = history.split(b"## 24 December 2026\n\n- 00:52Z: Text.\n- 25 December 2026, 00:52Z: Text.\n")
+    (entry,) = history.entries(lines)
+    assert history.dated_items(lines, entry) == 2
