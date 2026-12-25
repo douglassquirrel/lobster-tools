@@ -112,7 +112,6 @@ def test_what_fits_is_printed_as_it_ever_was(b):
     assert "too long" not in out and "cut here" not in out and " more: " not in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_long_handover_another_start_closes_meanwhile_is_still_shown(b, monkeypatch):
     """The other start moves it after this one has read it, before this one has made it fit."""
     b.handover(LONG)
@@ -131,7 +130,6 @@ def test_a_long_handover_another_start_closes_meanwhile_is_still_shown(b, monkey
     assert "line 0001 of" in seen and "too long to be shown whole" in seen
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_fault_in_making_it_fit_prints_everything_as_it_is(b, monkeypatch):
     def broken(*_):
         raise IndexError("no such line")

@@ -1489,10 +1489,8 @@ def captured(report):
     return out.getvalue()
 
 
-def handover_part(entry, room=None):
-    """The part of start's report that holds a handover, in no more than ROOM bytes when it is given."""
-    with open(entry["path"], "rb") as handle:
-        data = handle.read()
+def handover_part(entry, data, room=None):
+    """The part of start's report that holds a handover, DATA, in no more than ROOM bytes when it is given."""
     text = data.decode("utf-8", errors="replace")
     head = "-- Handover left by the previous session (%s), claimed and closed now:\n" % entry["id"]
     tail = "" if text.endswith("\n") else "\n"
@@ -1546,13 +1544,14 @@ def report_closed_unseen(box):
 TOO_LONG = "too long to be shown whole here. Before anything else, read all of "
 
 
-def handovers_cut(box, handovers, room):
-    """The handovers in ROOM bytes: the file of each, as it will be once closed, and what goes in of the newest."""
+def handovers_cut(box, handovers, newest, room):
+    """The handovers in ROOM bytes: the file of each, as it will be once closed, and what goes in of the newest,
+    whose bytes are NEWEST: they were read once, since another start may have moved the file by now."""
     lead = ("-- This handover is %sit in:\n" % TOO_LONG if len(handovers) == 1
             else "-- These %d handovers are %seach in:\n" % (len(handovers), TOO_LONG))
     lead += "".join("   %s\n" % os.path.join(box.folder("done"), os.path.basename(entry["path"]))
                     for entry in handovers)
-    return lead + handover_part(handovers[-1], room - shown.size(lead))
+    return lead + handover_part(handovers[-1], newest, room - shown.size(lead))
 
 
 def close_handovers(box, handovers):
@@ -1588,7 +1587,7 @@ def cmd_start(args):
         return EXIT_OK
     now = clock()
     print("== Mail for %s, %s ==" % (box.name, message.format_date(now)))
-    handovers, whole = [], []
+    handovers, data, whole = [], [], []
 
     def read_handovers():
         with part_of_start("the mail in new/"):
@@ -1597,21 +1596,35 @@ def cmd_start(args):
                 print("-- No handover message from the previous session.")
             for entry in found:
                 with part_of_start("the handover %s" % entry["id"]):
-                    whole.append(handover_part(entry))
+                    with open(entry["path"], "rb") as handle:
+                        read = handle.read()
+                    whole.append(handover_part(entry, read))
+                    data.append(read)
                     handovers.append(entry)
         with part_of_start("whether a handover was closed unseen"):
             report_closed_unseen(box)
 
     first = captured(read_handovers)
     ids = [entry["id"] for entry in handovers]
-    room = shown.ROOM - 100 - shown.size(first)        # 100: the title
-    needed = shown.size("".join(whole))
-    for most in shown.FEWER:
-        rest = captured(lambda most=most: rest_of_start(box, now, ids, most))
-        if shown.size(rest) + min(needed, shown.LEAST_HANDOVER) <= room:
-            break
-    room -= shown.size(rest)
-    print_text(first + ("".join(whole) if needed <= room else handovers_cut(box, handovers, room)) + rest)
+
+    def rest(most):
+        return captured(lambda: rest_of_start(box, now, ids, most))
+
+    def fitted():
+        room = shown.ROOM - 100 - shown.size(first)        # 100: the title
+        needed = shown.size("".join(whole))
+        for most in shown.FEWER:
+            after = rest(most)
+            if shown.size(after) + min(needed, shown.LEAST_HANDOVER) <= room:
+                break
+        room -= shown.size(after)
+        return first + ("".join(whole) if needed <= room else handovers_cut(box, handovers, data[-1], room)) + after
+
+    try:
+        text = fitted()
+    except Exception:  # noqa: BLE001  (as in part_of_start: too long is better than nothing at all)
+        text = first + "".join(whole) + rest(None)
+    print_text(text)
     close_handovers(box, handovers)
     return EXIT_OK
 
