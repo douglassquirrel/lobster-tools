@@ -2849,7 +2849,7 @@ stopped, failed or made other calls than the first, or when no call was seen at 
 it cannot stand for.
 
 **`after_each` returns the places it stopped at: look whether the calls that matter are among them.** It does not see what a program that was started does, another thread, or
-what C code does for itself: `for line in handle`, a function of the system's handed on (`functools.partial(os.replace, a, b)`, `map(os.remove, paths)`), `sqlite3`, `ssl`.
+what C code does for itself: `for line in handle`, a function of the system's handed on (`functools.partial(os.replace, a, b)`, `map(os.stat, paths)`), `sqlite3`, `ssl`.
 A lock that only the end of the program lets go of is still held in the next run.
 
 ## Errors and exit codes

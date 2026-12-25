@@ -107,25 +107,23 @@ class Steps:
     are, and is otherwise left aside."""
 
     def __init__(self, last=None):
-        self.undo, self.last = [], last
+        self.undo, self.last, self.finished = [], last, {}
 
     def rename(self, one, other, name):
         os.replace(one, other)
         self.undo.append((name, os.replace, other, one))
 
     def made(self, path, finished=None):
-        """PATH was made here. FINISHED: the other name of the same finished file; while that is gone, PATH is its last name and stays."""
-        def remove(path):
-            if finished is not None:
-                os.lstat(finished)
-            os.remove(path)
-        self.undo.append((path, remove, path))
+        """PATH was made here. FINISHED: the other name of the same finished file; if that is gone, PATH is its last name, and stays."""
+        self.undo.append((path, os.remove, path))
+        self.finished[path] = finished
 
     def back(self, what, error):
         """Undo all and raise ERROR again, or NotPut when something could not be undone: then what hangs on it is left alone too."""
         left, stuck = [], set()
         for name, do, *paths in reversed(self.undo):
-            if name in stuck or (stuck and name == self.last):
+            other = self.finished.get(name)
+            if name in stuck or (stuck and name == self.last) or (other is not None and not os.path.lexists(other)):
                 left.append(paths[0])
                 continue
             try:

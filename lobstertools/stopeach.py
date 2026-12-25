@@ -14,7 +14,7 @@ the call, which is not made; but `close`, and the end of a `with`, are made and 
 same, and calls about signals are left alone, which no disk makes fail. RUN must make the same calls each time.
 Look at the places returned, whether what matters is among them. Not seen: what a program that was started does, another thread, a class
 called itself (io.FileIO(...)), ctypes, and what C code does for itself: print to a file, `for line in handle`, a function of the system's
-handed on (functools.partial(os.replace, a, b), map(os.remove, paths)), sqlite3, ssl.
+handed on (functools.partial(os.replace, a, b), map(os.stat, paths)), sqlite3, ssl.
 A lock that only the end of the program lets go of is still held in the next run: the test's own process goes on."""
 import signal
 import sys
@@ -45,10 +45,9 @@ def place_of(call):
 
 
 def of_an_earlier_run(frame):
-    """Whether the call made in FRAME is subprocess looking after a program that an earlier, stopped run has left."""
+    """Whether the call made in FRAME is Popen's own looking after a program that an earlier, stopped run has left."""
     outer = frame.f_back
-    return (frame.f_code.co_name == "_internal_poll" and frame.f_globals.get("__name__") == "subprocess"
-            and outer is not None and outer.f_code.co_name in ("_cleanup", "__del__"))
+    return frame.f_code.co_name == "_internal_poll" and outer is not None and outer.f_code.co_name in ("_cleanup", "__del__")
 
 
 def one_run(run, stop, number):
