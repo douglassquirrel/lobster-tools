@@ -16,7 +16,7 @@ import time
 from datetime import datetime
 
 from lobstertools import config, durations, job
-from lobstertools.cleancopy import CannotCopy, CleanCopy
+from lobstertools.cleancopy import LOCAL, CannotCopy, CleanCopy
 from lobstertools.each import Stop
 from lobstertools.secrets import PASSED_ON, Refusal, run_command
 
@@ -400,7 +400,9 @@ def run(command, turns, stop, clean):
 
 
 def start_command(command, turns, stop, folder=None):
-    env = dict(os.environ, **{INSIDE: turns.path}, **({"PWD": folder} if folder else {}))
+    env = dict(os.environ, **{INSIDE: turns.path})
+    if folder:          # nothing of the caller's may send the command's git back to the project's own repository
+        env = {name: value for name, value in dict(env, PWD=folder).items() if name not in LOCAL}
     try:
         return run_command(command, env, None, stop.relay, cwd=folder)
     except Refusal as refused:

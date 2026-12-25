@@ -1912,12 +1912,18 @@ goes to standard error, each line beginning `job turn: `; when it does not wait 
   - **What git does not keep is not in the copy:** a `.venv`, a file in `.gitignore`. At the start of an argument
     `{project}` is the folder you are in, so write `{project}/.venv/bin/pytest`; a command that is not in the commit is
     refused before any waiting, with that hint. A suite that reads files kept out of git will miss them, and a project
-    installed in its own `.venv` in editable form is still imported from its own folder.
+    installed in its own `.venv` in editable form is still imported from its own folder, as is whatever `PYTHONPATH` names;
+    submodules are empty.
+  - **The copy has its own files, not its own repository:** branches, tags, the stash and git's configuration are the project's, so a
+    suite that runs `git stash` or `git config` in its own folder does it to the project's. What the environment says of which
+    repository to use (`GIT_DIR`, `GIT_INDEX_FILE` and the rest of `git rev-parse --local-env-vars`) is not handed on.
   - **The copy is taken away however the command ends,** after a stop too, with whatever the command left in it. Only the copy this run
     made is ever removed: the folder itself, its link to the repository and the mark in git's own list must all be those this
-    run made. When one is not, nothing is removed and it says so.
+    run made. When one is not, or cannot be known, nothing is removed and it says so. If git could delete only part of the folder, it has
+    already dropped the copy from its list: the line then names the folder, to look at and remove by hand. The exit code is the
+    command's all the same.
   - **A run killed outright** (SIGKILL, a power cut) leaves its copy. The next `--clean` run in that repository names it, with the
-    line that removes it, and neither uses nor removes it.
+    line that removes it, and neither uses nor removes it. It says nothing while a process has the number of that run.
 - **`--dry-run`** says whether it would wait, and for whom, and runs and writes nothing.
 - **`--as PROJECT`** is the name shown and recorded: by default `SELF` in the nearest `lobster.conf` from the
   working folder up, else the working folder's name.

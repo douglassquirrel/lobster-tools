@@ -335,7 +335,6 @@ def test_git_is_given_nothing_but_its_few_argument_lists():
 
 # What gardener's helper found on reading 1321ab2 (25 December 2026)
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_copy_removed_half_way_is_named_with_the_folder_to_remove_by_hand(project, monkeypatch):
     """git drops its own entry even when it could not delete the folder, so no line of git's can finish it (M2)."""
     monkeypatch.setenv("TOYGIT_FAIL", "remove")
@@ -348,9 +347,10 @@ def test_a_copy_removed_half_way_is_named_with_the_folder_to_remove_by_hand(proj
         % (os.path.realpath(str(left)), os.path.realpath(str(left))))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_command_in_the_copy_is_not_sent_to_the_projects_own_repository(project, monkeypatch):
     """From a hook, or a session that exported one, the caller's GIT_DIR would have the suite's git work on the project (M5)."""
+    for name in [name for name in os.environ if name.startswith("GIT_")]:
+        monkeypatch.delenv(name)
     for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_PREFIX", "GIT_COMMON_DIR", "GIT_CONFIG_COUNT", "GIT_AUTHOR_NAME"):
         monkeypatch.setenv(name, "x")
     listed = "env | sed -n 's/^\\(GIT_[A-Z_]*\\)=.*/\\1/p' | sort > \"$JOBSTUB_DIR/said\""
@@ -360,7 +360,6 @@ def test_the_command_in_the_copy_is_not_sent_to_the_projects_own_repository(proj
     assert len(project.said().splitlines()) == 7        # without --clean the command has them, as ever
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_copy_whose_run_lives_is_not_called_left_before_it_is_locked(project):
     """git lists a copy with its reason before its files are written, and the lock comes after (M1)."""
     being_made = project.temp / "being-made"
@@ -371,7 +370,6 @@ def test_a_copy_whose_run_lives_is_not_called_left_before_it_is_locked(project):
     assert code == 0 and "was left by" not in err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_no_temporary_folder_is_said_and_the_command_not_run(project, monkeypatch):
     def none():
         raise FileNotFoundError(2, "No usable temporary directory found in ['/tmp']")
@@ -381,7 +379,6 @@ def test_no_temporary_folder_is_said_and_the_command_not_run(project, monkeypatc
                                 "not run\n" % TWO)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_git_gone_at_the_clean_up_leaves_the_commands_exit_code_as_it_was(project, monkeypatch):
     monkeypatch.setenv("PATH", str(project.scene.tmp / "bin"))      # not the Mac's own git
     git = shlex.quote(str(project.scene.tmp / "bin" / "git"))
@@ -393,7 +390,6 @@ def test_git_gone_at_the_clean_up_leaves_the_commands_exit_code_as_it_was(projec
         "-C %s worktree remove --force --force %s" % (left, shlex.quote(str(project.top)), left)]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_git_that_cannot_be_started_is_said_as_one_that_is_not_there_is(project, monkeypatch):
     def refused(*_, **__):
         raise PermissionError(13, "Permission denied")
@@ -401,7 +397,6 @@ def test_a_git_that_cannot_be_started_is_said_as_one_that_is_not_there_is(projec
     assert project.sh("HEAD", SAY)[::2] == (2, "job turn: --clean: git cannot be started: Permission denied\n")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_list_git_cannot_give_is_not_taken_for_an_empty_one(project, monkeypatch):
     monkeypatch.setenv("TOYGIT_FAIL", "list")
     code, _, err = project.sh("HEAD", "exit 3")
@@ -413,7 +408,6 @@ def test_a_list_git_cannot_give_is_not_taken_for_an_empty_one(project, monkeypat
                            "wrong; look, then: git -C " % left)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_copy_goes_though_the_folder_it_was_started_in_is_gone(project, monkeypatch):
     """A change of branch in the project takes a subfolder away while the suite runs (M4)."""
     monkeypatch.chdir(project.top / "sub")
@@ -422,7 +416,6 @@ def test_the_copy_goes_though_the_folder_it_was_started_in_is_gone(project, monk
     assert project.nothing_left()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_name_that_leaves_a_commit_out_is_refused(project):
     code, out, err = project.pond.turn("--clean=^HEAD", "--", "true")
     assert (code, out, err) == (2, "", "job turn: --clean: git knows no commit '^HEAD' here\n")

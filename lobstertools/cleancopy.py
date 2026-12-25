@@ -15,6 +15,8 @@ import stat
 import subprocess
 import tempfile
 
+from lobstertools import job
+
 REASON = "job turn --clean %s: process %d"
 OURS = re.compile(r"job turn --clean [0-9a-f]{16}: process ([0-9]+)\Z")
 COMMIT = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?\Z")
@@ -23,6 +25,10 @@ PROJECT = "{project}"       # at the start of an argument: the project's own fol
 ADD = ["worktree", "add", "--quiet", "--detach", "--lock", "--reason"]
 REMOVE = ["worktree", "remove", "--force", "--force"]       # twice, since the copy is locked
 RESOLVE = ["rev-parse", "--verify", "--quiet", "--end-of-options"]
+# What `git rev-parse --local-env-vars` lists (git 2.55): each says which repository git is to work on.
+LOCAL = frozenset(("GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_OBJECT_DIRECTORY",
+                   "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS",
+                   "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_COMMON_DIR"))
 
 
 class CannotCopy(Exception):
@@ -55,6 +61,8 @@ def run_git(folder, args):
                               env=dict(env, LC_ALL="C", GIT_TERMINAL_PROMPT="0"))
     except FileNotFoundError:
         raise CannotCopy("git is not installed") from None
+    except OSError as problem:
+        raise CannotCopy("git cannot be started: %s" % (problem.strerror or problem)) from None
     error = done.stderr.decode("utf-8", "replace").strip().splitlines()
     return done.returncode, os.fsdecode(done.stdout), error[0] if error else ""
 
@@ -69,9 +77,9 @@ class CleanCopy:
             raise CannotCopy("%s is in no git repository" % folder)
         self.top = out.rstrip("\n")
         code, out, _ = run_git(folder, RESOLVE + [name + "^{commit}"])
-        if code:
-            raise CannotCopy("git knows no commit %r here" % name)
         self.commit = out.strip()
+        if code or not COMMIT.match(self.commit):       # ^NAME is answered too, with a ^ before the commit
+            raise CannotCopy("git knows no commit %r here" % name)
         self.within = os.path.relpath(os.path.realpath(folder), os.path.realpath(self.top))
         if not self.holds(""):
             raise CannotCopy("this folder, %s, is not in commit %s" % (self.within, self.commit))
@@ -91,22 +99,33 @@ class CleanCopy:
 
     def trees(self):
         """(folder, commit, reason) of each worktree of the repository that is locked with a reason."""
+        code, out, error = run_git(self.top, ["worktree", "list", "--porcelain"])
+        if code:
+            raise CannotCopy(error or "git worktree list ended with %d" % code)
         found = []
-        for block in run_git(self.folder, ["worktree", "list", "--porcelain"])[1].split("\n\n"):
+        for block in out.split("\n\n"):
             said = dict(line.partition(" ")[::2] for line in block.splitlines())
             if said.get("locked"):
                 found.append((said.get("worktree"), said.get("HEAD"), said["locked"]))
         return found
 
+    def lists(self, path, reason):
+        return (path, reason) in [(tree, mark) for tree, _, mark in self.trees()]
+
     def by_hand(self, path):
         return "git -C %s %s %s" % (shlex.quote(self.top), " ".join(REMOVE), shlex.quote(path))
 
     def left(self):
-        """What to say of each copy left by a run that was killed."""
+        """What to say of each copy left by a run that was killed. A copy being made is listed before it is locked, so one whose
+        process lives is not spoken of."""
         said = []
-        for path, commit, reason in self.trees():
+        try:
+            trees = self.trees()
+        except CannotCopy as why:
+            return ["whether a run that was killed left a copy is not known: %s" % why]
+        for path, commit, reason in trees:
             ours = OURS.match(reason)
-            if ours and not in_use(path):
+            if ours and not in_use(path) and not job.alive(int(ours.group(1))):
                 said.append("a copy of commit %s was left by a run that was killed (process %s): %s; see that nothing runs "
                             "in it, then: %s" % (commit, ours.group(1), path, self.by_hand(path)))
         return said
@@ -117,8 +136,12 @@ class CleanCopy:
         token = os.urandom(8).hex()
         reason = REASON % (token, os.getpid())
         project = re.sub(r"[^A-Za-z0-9._-]+", "-", os.path.basename(self.top)).strip("-.") or "project"
-        path = os.path.join(os.path.realpath(tempfile.gettempdir()), "%s-%s-%s" % (project, self.commit[:12], token))
-        code, _, error = run_git(self.folder, ADD + [reason, path, self.commit])
+        try:
+            temporary = os.path.realpath(tempfile.gettempdir())
+        except OSError as problem:
+            raise CannotCopy(problem.strerror or str(problem)) from None
+        path = os.path.join(temporary, "%s-%s-%s" % (project, self.commit[:12], token))
+        code, _, error = run_git(self.top, ADD + [reason, path, self.commit])
         if code:
             raise CannotCopy(error or "git worktree add ended with %d" % code)
         mark, held = seen(path), None
@@ -135,15 +158,23 @@ class CleanCopy:
                 os.close(held)
 
     def remove(self, path, mark, reason, say):
-        """Take away the copy this run made, and nothing else."""
+        """Take away the copy this run made, and nothing else. Whatever goes wrong here is only said: the command has run, and its
+        exit code stands."""
         gone = not os.path.lexists(path)        # the command removed it: git still lists it
         changed = not gone and (mark is None or seen(path) != mark)
-        if changed or (path, reason) not in [(p, r) for p, _, r in self.trees()]:
-            say("%s is not removed: it is no longer the copy this run made" % path)
-            return
-        code, _, error = run_git(self.folder, REMOVE + [path])
-        if code:
-            say("the copy is still there: %s; look, then: %s" % (error, self.by_hand(path)))
+        try:
+            if changed or not self.lists(path, reason):
+                say("%s is not removed: it is no longer the copy this run made" % path)
+                return
+            code, _, error = run_git(self.top, REMOVE + [path])
+            if code and self.lists(path, reason):
+                say("the copy is still there: %s; look, then: %s" % (error, self.by_hand(path)))
+            elif code and os.path.lexists(path):        # git drops its entry also when it could not delete all of the folder
+                say("the copy is not wholly removed: %s. git no longer lists it, so no later run will name it: look in %s, see that "
+                    "nothing runs in it, and remove that folder by hand" % (error, path))
+        except CannotCopy as why:
+            say("%s is not removed: whether it is still the copy this run made is not known: %s; look, then: %s"
+                % (path, why, self.by_hand(path)))
 
 
 def seen(path):
