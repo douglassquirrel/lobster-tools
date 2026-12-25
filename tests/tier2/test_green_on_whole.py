@@ -63,7 +63,6 @@ def test_a_ctrl_c_at_the_terminal_has_reached_pytest_already(den, at_terminal):
     assert (code, err, den.toy.sent) == (130, STOPPED, [])
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_pytest_that_does_not_end_is_killed_and_that_is_said(den, no_terminal):
     den.toy.while_testing, den.toy.stubborn = stop(signal.SIGTERM), True
     code, _, err = code_form(den)
@@ -71,7 +70,6 @@ def test_a_pytest_that_does_not_end_is_killed_and_that_is_said(den, no_terminal)
     assert err == "commit-green: stopped; nothing is committed; " + BY_A_SIGNAL + BACK
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("signum", [signal.SIGHUP, signal.SIGTERM])
 def test_a_pytest_that_the_stop_has_ended_itself_is_spoken_of_too(den, at_terminal, signum):
     """A closed terminal, or `job stop`, reaches the whole group, and pytest dies of it with its fixtures up."""
@@ -80,7 +78,6 @@ def test_a_pytest_that_the_stop_has_ended_itself_is_spoken_of_too(den, at_termin
     assert (code, err) == (128 + signum, "commit-green: stopped; nothing is committed; " + BY_A_SIGNAL + BACK)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_second_stop_does_not_wait_for_pytest(den, no_terminal, monkeypatch):
     from green_helpers import Child
     monkeypatch.setattr(Child, "send_signal", lambda self, signum: os.kill(os.getpid(), signal.SIGTERM))
@@ -159,7 +156,6 @@ LOOK = "commit-green: tests/test_x.py was not put back by an earlier run, so loo
 AGAIN = "commit-green: look at tests/test_x.py first, then run this again; nothing is committed\n"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_what_a_killed_run_left_is_said_and_refused_once_and_its_first_text_kept_apart(den):
     killed(den, FREED)
     code, _, err = code_form(den)
@@ -172,7 +168,6 @@ def test_what_a_killed_run_left_is_said_and_refused_once_and_its_first_text_kept
     assert kept(den, "first-2", "tests", "test_x.py").read_text() == WAITS and kept(den, "first-1").is_dir()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_that_is_not_named_now_is_spoken_of_and_nothing_refused(den):
     den.write("tests/test_y.py", "def test_y():\n    pass\n")
     killed(den, FREED)
@@ -180,7 +175,6 @@ def test_a_file_that_is_not_named_now_is_spoken_of_and_nothing_refused(den):
     assert code == 0 and err == LOOK + "as it was, it is in %s\n" % kept(den, "first-1", "tests", "test_x.py")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_first_text_that_is_gone_is_no_dead_end(den):
     """What an interrupted run leaves, or somebody who tidied up: the file is named, and its first text is not there."""
     killed(den, FREED)
@@ -189,7 +183,6 @@ def test_a_first_text_that_is_gone_is_no_dead_end(den):
     assert code_form(den)[::2] == (0, "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_run_that_could_not_note_that_it_has_spoken_does_not_block_the_next(den, monkeypatch):
     from lobstertools import whole
     killed(den, FREED)
@@ -211,7 +204,6 @@ def test_nothing_is_said_of_a_file_that_is_as_it_was(den):
     assert code_form(den)[::2] == (0, "") and not kept(den, "first-1").exists()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_nothing_is_said_of_a_file_that_is_as_in_the_last_commit(den):
     """The run was killed after git had committed."""
     den.toy.head[TESTS] = FREED.encode()
@@ -219,7 +211,6 @@ def test_nothing_is_said_of_a_file_that_is_as_in_the_last_commit(den):
     assert code_form(den)[::2] == (0, "") and not kept(den, "first-1").exists()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_edit_saved_while_the_first_text_is_kept_is_not_written_over(den, monkeypatch):
     from lobstertools import whole
     write = whole.write_whole
@@ -260,7 +251,6 @@ def test_a_commit_that_cannot_be_looked_at_is_still_said_to_be_made(den, word):
 NOT_KNOWN = "; whether it made the commit is not known: look at git log\n"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_somebody_elses_commit_is_not_taken_for_ours(den):
     """It comes just before ours, which a hook then refuses."""
     git = den.toy.git
@@ -285,7 +275,6 @@ def test_a_commit_that_may_have_been_made_is_said_to_be_so(den):
     assert code == 4 and err.startswith("commit-green: git ended with 128: fatal: no more memory" + NOT_KNOWN)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_commit_whose_message_a_hook_rewrote_is_still_ours(den):
     """It is known by its parent and by what is in the files, not by its words."""
     den.toy.ends_badly = "fatal: unable to write new index file"
@@ -298,7 +287,6 @@ def test_a_commit_whose_message_a_hook_rewrote_is_still_ours(den):
     assert code == 1 and out.startswith(DONE) and err.startswith("commit-green: the commit is made, but git ended with 128: ")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("change", ["branch", "commit"])
 def test_a_branch_or_a_commit_that_changed_while_the_tests_ran_is_refused(den, change):
     def other():
@@ -313,7 +301,6 @@ def test_a_branch_or_a_commit_that_changed_while_the_tests_ran_is_refused(den, c
     assert err == "commit-green: the project's branch, or its last commit, is another than when the tests began; nothing is committed\n" + BACK
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_edit_after_git_was_told_of_a_new_file_is_refused_and_says_that_git_knows_it(den):
     git = den.toy.git
 
@@ -329,7 +316,6 @@ def test_an_edit_after_git_was_told_of_a_new_file_is_refused_and_says_that_git_k
                    "--intent-to-add)\n" + BACK)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_test_inherited_in_its_file_passes_under_another_name(den, monkeypatch):
     """The mark is on Shared.test_b, by its line; pytest runs it as TestC::test_b."""
     text = "import pytest\n\n\nclass Shared:\n    " + MARK + "    def test_b(self):\n        pass\n\n\nclass TestC(Shared):\n    pass\n"
@@ -340,14 +326,12 @@ def test_a_test_inherited_in_its_file_passes_under_another_name(den, monkeypatch
     assert (code, err) == (0, "") and MARK not in den.read(TESTS)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_without_our_mark_need_not_be_read_by_this_python(den):
     from lobstertools import marks
     text = "def test_a(:\n"
     assert marks.ours("t.py", text) == {} and marks.unmarked("t.py", text) == text
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_put_back_that_the_disk_did_not_confirm_is_back(den, monkeypatch):
     from lobstertools import whole
     write, times = whole.write_whole, []
@@ -410,7 +394,6 @@ EVERY_PLACE = bool(os.environ.get("EVERY_PLACE"))       # all of them take a min
 MORE = [("commits", signal.SIGTERM), ("refuses", signal.SIGTERM), ("refuses", DISK)]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_second_stop_anywhere_does_not_keep_the_marks_from_coming_back(den, no_terminal, monkeypatch):
     stopped_anywhere(den, "stopped", signal.SIGTERM, monkeypatch)
 

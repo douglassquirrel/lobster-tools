@@ -2559,11 +2559,13 @@ made by the program that read the result.
   says what failed and which files it put back. A file that somebody changes while the tests run is refused, not written over, and named. Files are
   written whole, beside and renamed into place, and as each was first it is kept in `.git/commit-green/first/`.
 - **A stop while the tests run** is passed on to pytest as a Ctrl-C, whichever it was, so that its fixtures are taken down. If it has not ended after 10 seconds, or a
-  second stop comes, it is killed, and `commit-green` says so: what a test had started may still run.
+  second stop comes, it is killed. A stop that reaches pytest itself, as a closed terminal or `job stop` does, ends it at once, with its fixtures up. Both are said: what a
+  test had started may still run.
 - **A stop while git commits** waits until git has ended, and it says that the commit was made. One `commit-green` works in a project at a
-  time; a second is refused. On no branch (a commit checked out, a rebase under way) it refuses.
+  time; a second is refused. On no branch (a commit checked out, a rebase under way) it refuses, and also when the branch or its last commit has
+  changed while the tests ran.
 - **After a kill** (SIGKILL, a power cut) a test file can be left with its marks off, or newly on. The next `commit-green` in the project names each such file and
-  where it is as it was, `.git/commit-green/first-1/` (`-2` the next time), and goes on: look at the file's marks.
+  where it is as it was, `.git/commit-green/first-1/` (`-2` the next time). Look at its marks. If the file is among those to be committed now, that run refuses, once.
 - **Only the files named are committed,** whatever else is staged; what else has changed is named in a line, so that you see what
   the commit leaves out. The repository's own hooks run as for any commit. Nothing is pushed.
 - **The commit is looked at once it is made.** Where it is not as it was tested (an edit saved at the last moment, a hook that rewrites or adds a file), or

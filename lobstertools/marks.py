@@ -68,6 +68,8 @@ def marked(path, text, lines):
 
 def ours(path, text, only=("",)):
     """{line, counted from 1: name of the test or class} of each of our marks in TEXT, on what ONLY names ("": all of it)."""
+    if MARK not in text:        # then it need not be read
+        return {}
     split = text.split("\n")
     return {decorator.lineno: name for name, node in functions(tree_of(path, text)) for decorator in node.decorator_list
             if split[decorator.lineno - 1].strip() == MARK and any(one in ("", name) or name.startswith(one + "::") for one in only)}
