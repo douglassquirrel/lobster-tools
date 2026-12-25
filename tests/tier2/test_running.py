@@ -190,12 +190,14 @@ def test_a_program_that_is_not_there_is_an_error_as_ever(tmp_path):
         running.run([str(tmp_path / "none")])
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("ask", [signal.SIGINT, signal.SIGTERM, None])
 def test_after_its_limit_it_is_asked_with_the_signal_named(ask):
     from lobstertools import running
     script = "trap 'echo INT; exit 3' INT; trap 'echo TERM; exit 3' TERM; i=0; while [ $i -lt 25 ]; do sleep 0.01; i=$((i+1)); done; echo end; exit 4"
     done = running.run(sh(script), limit=0.1, ask=ask, time=3)
-    assert (done.code, done.how, done.out) == ((4, "asked", b"end\n") if ask is None else (3, "asked", ask.name[3:].encode() + b"\n"))
+    assert done.why == "limit"
+    assert (done.code, done.how, done.out) == ((4, "itself", b"end\n") if ask is None else (3, "asked", ask.name[3:].encode() + b"\n"))
 
 
 STUBBORN = "trap 'echo heard' TERM; echo $$; i=0; while [ $i -lt 35 ]; do sleep 0.01; i=$((i+1)); done; echo the last step"
@@ -265,6 +267,7 @@ def test_with_standard_error_gone_the_clearing_up_is_done_all_the_same(raising, 
     assert (tmp_path / "done").read_text() == "done\n"
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_clearing_up_has_a_limit_and_is_left_or_killed(capfd):
     from lobstertools import running
     left = running.clear_up(sh("sleep 0.3; echo done"), limit=0.05)
@@ -272,7 +275,8 @@ def test_the_clearing_up_has_a_limit_and_is_left_or_killed(capfd):
     assert (left.how, killed.how, killed.code) == ("left", "killed", -signal.SIGKILL)
     said = capfd.readouterr().err.split("\n")
     assert said[0].startswith("sh (process %d) goes on without us; what it writes is in " % left.pid)
-    assert said[1] == "sh (process %d) had not ended in its time and was killed, with what was in its group" % killed.pid
+    assert said[1] == ("sh (process %d) had not ended in its time and was killed, with what was in its group: what it was to clear up may still be there"
+                       % killed.pid)
     for path in left.files:
         os.unlink(path)
 
@@ -362,3 +366,247 @@ def test_two_levels_the_outer_time_longer_than_the_inner(tmp_path):
         ''' % (ROOT, tmp_path))
     done = running.run([sys.executable, "-c", inner], limit=0.4, time=4)
     assert (done.how, done.code) == ("asked", 9) and (tmp_path / "cleared").read_text() == "cleared\n"
+
+
+# The edges (gardener's fresh reading, 25 December 2026). The program itself stops us, once it is there, so that nothing hangs on the clock.
+
+STOPS_US = "kill -TERM $PPID; "
+ENDS_WHEN_ASKED = "trap 'exit 3' TERM; " + STOPS_US + "while :; do sleep 0.01; done"
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_clearing_up_that_fails_is_said_with_its_last_line(capfd):
+    from lobstertools import running
+    done = running.clear_up(sh("echo first >&2; echo 'the server \033[31mis gone' >&2; exit 255"))
+    assert done.code == 255 and capfd.readouterr().err == (
+        "sh (process %d) ended with 255: what it was to clear up may still be there; its last line: the server ?[31mis gone\n" % done.pid)
+    assert running.clear_up(sh("echo words >&2")).code == 0 and capfd.readouterr().err == ""
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_clearing_up_that_cannot_start_is_said_and_raises_nothing(raising, capfd, tmp_path):
+    from lobstertools import running
+    done = []
+    with pytest.raises(raising, match="SIGTERM"):
+        running.run(sh(ENDS_WHEN_ASKED), told=lambda ended: done.append(running.clear_up([str(tmp_path / "none"), "rm"])))
+    assert [(each.how, each.code, each.pid) for each in done] == [("not started", None, None)]
+    said = capfd.readouterr().err
+    assert "\nnone was not started (FileNotFoundError: " in said and said.endswith("): what it was to clear up may still be there\n")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_with_no_room_for_a_file_the_clearing_up_is_done_all_the_same(monkeypatch, tmp_path, capfd):
+    from lobstertools import running
+
+    def full(*given, **options):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(running.tempfile, "NamedTemporaryFile", full)
+    with pytest.raises(OSError, match="No space left"):
+        running.run(sh("echo x > %s/started" % tmp_path))
+    assert not (tmp_path / "started").exists()
+    done = running.clear_up(sh("echo words; echo done > %s/done" % tmp_path))
+    assert (done.how, done.code, done.out) == ("itself", 0, b"") and (tmp_path / "done").read_text() == "done\n"
+    left = running.clear_up(sh("sleep 0.2"), limit=0.02)
+    assert (left.how, left.files) == ("left", ()) and "what it writes is kept nowhere" in capfd.readouterr().err
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_an_error_in_told_is_said_before_the_stop_covers_it_and_at_a_limit_it_comes_out_itself(raising, capfd):
+    from lobstertools import running
+
+    def told(ended):
+        raise NameError("no such otter")
+
+    with pytest.raises(raising, match="SIGTERM"):
+        running.run(sh(ENDS_WHEN_ASKED), told=told)
+    assert capfd.readouterr().err.endswith("): what was to be done after it failed (NameError: no such otter)\n")
+    with pytest.raises(NameError):
+        running.run(sh("sleep 0.2"), limit=0.02, told=told)
+    assert capfd.readouterr().err == ""
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_program_that_cannot_be_started_as_a_stop_comes_is_told_too(raising, monkeypatch):
+    from lobstertools import running
+    told = []
+
+    def none(*given, **options):
+        os.kill(os.getpid(), signal.SIGTERM)
+        raise FileNotFoundError(2, "No such file or directory")
+
+    monkeypatch.setattr(running.subprocess, "Popen", none)
+    with pytest.raises(raising, match="SIGTERM"):
+        running.run(sh("true"), told=told.append)
+    assert [(ended.how, ended.pid, ended.why) for ended in told] == [("not started", None, "stop")]
+    assert told[0].trouble == "FileNotFoundError: [Errno 2] No such file or directory"
+
+
+class Refuses(subprocess.Popen):
+    """As a program under sudo."""
+    def send_signal(self, number):
+        raise PermissionError(1, "Operation not permitted")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_program_that_may_not_be_asked_is_waited_for_and_told(raising, monkeypatch):
+    from lobstertools import running
+    told = []
+    monkeypatch.setattr(running.subprocess, "Popen", Refuses)
+    with pytest.raises(raising, match="SIGTERM"):
+        running.run(sh(STOPS_US + "sleep 0.1; exit 4"), told=told.append)
+    assert [(ended.how, ended.asked, ended.code, ended.why, ended.trouble) for ended in told] == [
+        ("itself", False, 4, "stop", "it could not be asked to end: Operation not permitted")]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_one_that_may_not_be_killed_is_left_and_named(raising, monkeypatch, capfd):
+    from lobstertools import running
+    told = []
+
+    def refused(group, number):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(running.os, "killpg", refused)
+    with pytest.raises(raising, match="SIGTERM"):
+        running.run(sh("trap '' TERM; " + STOPS_US + "sleep 0.5"), time=0.05, after=running.KILL, told=lambda ended: (told.append(ended), running.say(ended)))
+    (ended,) = told
+    assert (ended.how, ended.code, len(ended.files)) == ("left", None, 2)
+    assert capfd.readouterr().err == "sh (process %d) was asked to end and goes on without us; what it writes is in %s and %s (%s)\n" % (
+        ended.pid, *ended.files, "it could not be killed: Operation not permitted")
+    for path in ended.files:
+        os.unlink(path)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_one_that_ends_just_before_the_kill_has_its_own_code(raising, monkeypatch, tmp_path):
+    """A Mac refuses the signal then: only programs that have ended are left in the group."""
+    from lobstertools import running
+    told = []
+
+    def ended_already(group, number):
+        if number == signal.SIGKILL:
+            (tmp_path / "go").write_text("")
+            time.sleep(0.3)
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(running.os, "killpg", ended_already)
+    with pytest.raises(raising, match="SIGTERM"):
+        running.run(sh("trap '' TERM; %s while [ ! -e %s/go ]; do sleep 0.01; done; exit 6" % (STOPS_US, tmp_path)), time=0.05, told=told.append)
+    assert [(ended.how, ended.code, ended.files) for ended in told] == [("asked", 6, ())]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_one_that_does_not_end_even_when_killed_is_left_after_a_while(monkeypatch, capfd):
+    from lobstertools import running
+    monkeypatch.setattr(running.os, "killpg", lambda group, number: None)
+    monkeypatch.setattr(running, "AFTER_KILL", 0.05)
+    left = running.run(sh("trap '' TERM; sleep 0.6"), limit=0.02, time=0.02)
+    assert (left.how, left.why) == ("left", "limit") and "(it was killed, and has not ended)" in capfd.readouterr().err
+    for path in left.files:
+        os.unlink(path)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize(("system", "error", "more"), [("linux", PermissionError, True), ("darwin", PermissionError, False), ("linux", ProcessLookupError, False)])
+def test_a_group_that_may_not_be_looked_at_is_there_on_linux(monkeypatch, system, error, more):
+    from lobstertools import running
+
+    def answers(group, number):
+        raise error(1, "x")
+
+    monkeypatch.setattr(running.sys, "platform", system)
+    monkeypatch.setattr(running.os, "killpg", answers)
+    ended = running.run(sh("exit 2"))
+    assert (ended.code, ended.more, ended.why) == (2, more, None)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_limit_that_was_reached_is_said_and_told_though_the_program_ended_with_0(capfd):
+    from lobstertools import running
+    tidy = sh("trap 'exit 0' TERM; while :; do sleep 0.01; done")
+    done = running.run(tidy, limit=0.4, time=5)
+    assert (done.code, done.how, done.why) == (0, "asked", "limit")
+    assert capfd.readouterr().err == "sh (process %d) was over its limit and was asked to end; it ended with 0\n" % done.pid
+    told = []
+    assert running.run(tidy, limit=0.4, time=5, told=told.append) == told[0] and capfd.readouterr().err == ""
+    done = running.run(sh("sleep 0.2; exit 4"), limit=0.02, ask=None, time=5)
+    assert capfd.readouterr().err == "sh (process %d) was over its limit; it ended with 4\n" % done.pid
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("wrong", [{"after": "kil"}, {"time": None}, {"time": -1}, {"limit": "5"}, {"told": "say"}, {"ask": "TERM"}])
+def test_what_is_given_wrongly_is_refused_before_the_start(tmp_path, wrong):
+    from lobstertools import running
+    (name, value), = wrong.items()
+    with pytest.raises(ValueError, match="^%s is .*, not %r$" % (name, value)):
+        running.run(sh("echo x > %s/started" % tmp_path), **wrong)
+    assert not (tmp_path / "started").exists()
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_one_that_is_not_asked_is_left_and_not_killed_unless_that_is_said(raising):
+    from lobstertools import running
+    told = []
+    with pytest.raises(raising, match="SIGTERM"):
+        running.run(sh(STOPS_US + "sleep 0.3"), ask=None, time=0.02, told=told.append)
+    assert [(ended.how, ended.why, ended.asked) for ended in told] == [("left", "stop", False)]
+    for path in told[0].files:
+        os.unlink(path)
+    assert running.run(sh("sleep 5"), limit=0.02, ask=None, time=0.02, after=running.KILL, told=told.append).how == "killed"
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_of_two_names_the_one_that_was_made_is_given(monkeypatch, capfd):
+    from lobstertools import running
+    link = os.link
+
+    def only_one(one, other):
+        if one.endswith(".err"):
+            raise OSError(28, "No space left on device")
+        link(one, other)
+
+    monkeypatch.setattr(running.os, "link", only_one)
+    left = running.clear_up(sh("sleep 0.2"), limit=0.02)
+    (path,) = left.files
+    assert path.endswith(".out.left") and "what it writes is in %s, and the rest nowhere\n" % path in capfd.readouterr().err
+    os.unlink(path)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_its_output_is_read_though_somebody_has_tidied_the_folder(monkeypatch, tmp_path):
+    from lobstertools import running
+    monkeypatch.setattr(running.tempfile, "tempdir", str(tmp_path))
+    done = running.run(sh("echo kept; rm %s/running-*; exit 2" % tmp_path))
+    assert (done.code, done.out) == (2, b"kept\n") and list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_who_waits_is_told_so_once_the_program_has_been_asked_unless_the_terminal_is_held(raising, capfd, monkeypatch):
+    from lobstertools import running
+    told = []
+    with pytest.raises(raising):
+        running.run(sh(ENDS_WHEN_ASKED), time=70, told=told.append)
+    assert capfd.readouterr().err == "waiting up to 70 s for sh (process %d) to end\n" % told[0].pid
+    monkeypatch.setattr(running.select, "select", lambda *given: ([], [], []))
+    with pytest.raises(raising):
+        running.run(sh(ENDS_WHEN_ASKED), time=70, told=told.append)
+    assert told[1].how == "asked" and capfd.readouterr().err == ""
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_readmes_example_removes_nothing_where_the_program_was_left_and_clears_up_before_it_speaks(capsys):
+    import types
+
+    from lobstertools import running
+    text = pathlib.Path(ROOT, "README.md").read_text("utf-8").split("**`running.py`** runs a program")[1]
+    example = text.split("```python\n")[1].split("\ndone = ")[0]
+    done = []
+    names = {"sys": sys, "running": types.SimpleNamespace(LEFT=running.LEFT, say=lambda ended: done.append("say"), clear_up=lambda *given, **options: done.append("clear up"))}
+    exec(example, names)        # noqa: S102  (our own README's)
+    names["then"](types.SimpleNamespace(how=running.KILLED, pid=12))
+    assert done == ["clear up", "say"] and capsys.readouterr().err == ""
+    names["then"](types.SimpleNamespace(how=running.LEFT, pid=12))
+    assert done == ["clear up", "say", "say"]
+    said = capsys.readouterr().err
+    assert "12" in said and "rm -r jobs/17" in said
