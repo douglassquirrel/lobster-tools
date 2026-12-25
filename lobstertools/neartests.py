@@ -1,0 +1,389 @@
+"""near-tests: the test files, or the commands, that a change concerns (PLAN.md "`near-tests`").
+
+It reads the project's Python files with `ast` and follows two kinds of link from file to file: an import, and a name (a string
+that ends in the name of a file of the project: a stand-in, a command a test starts, a file copied to a server). It runs nothing
+of the project's and writes nothing; git is asked through check.run_git, which has reading verbs only."""
+import ast
+import collections
+import os
+import re
+import sys
+import sysconfig
+import warnings
+
+from lobstertools import check, once
+from lobstertools.green import is_test
+
+PROG = "near-tests"
+EXIT_OK, EXIT_USAGE, EXIT_MISSING = 0, 2, 3
+NO_TEST = "no-test-is-concerned"        # no file has this name, so pytest stops at it
+DOTTED = re.compile(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)+")
+ONE_COMMIT = re.compile(r"(?!-)(?!.*\.\.)\S+")
+MOST_NAMED = 10
+NOT_SEEN = ("not seen: a %s that reaches the change by a name put together as it runs, or through a program that is not Python")
+
+Links = collections.namedtuple("Links", "imports names")
+
+
+class Failure(Exception):
+    def __init__(self, code, text):
+        super().__init__(text)
+        self.code = code
+
+
+# What one file's text leads to, on names alone
+
+def standard_modules():
+    """The names of Python's own modules, which a project's file of the same name does not answer to."""
+    folder = sysconfig.get_path("stdlib")
+    found = set(sys.builtin_module_names)
+    for place in (folder, os.path.join(folder, "lib-dynload")):
+        if os.path.isdir(place):
+            found.update(entry.split(".")[0] for entry in os.listdir(place))
+    return found
+
+
+def wanted(tree):
+    """What TREE asks for: [(level, dotted parts)] of its imports, [dotted parts] of its strings, and its strings."""
+    imports, dotted, strings = [], [], []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imports += [(0, alias.name.split(".")) for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module.split(".") if node.module else []
+            imports += [(node.level, module + ([] if alias.name == "*" else [alias.name])) for alias in node.names]
+        elif isinstance(node, ast.Call):
+            called = getattr(node.func, "attr", getattr(node.func, "id", None))
+            first = node.args[0] if node.args else None
+            if called in ("import_module", "__import__") and isinstance(getattr(first, "value", None), str):
+                imports.append((0, first.value.split(".")))
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            strings.append(node.value)
+            if DOTTED.fullmatch(node.value) and not node.value.endswith(".py"):
+                dotted.append(node.value.split("."))
+    return imports, dotted, strings
+
+
+def above(path):
+    """The folders PATH is in, the nearest first and the project's own ("") last."""
+    folder, found = os.path.dirname(path), []
+    while folder:
+        found.append(folder)
+        folder = os.path.dirname(folder)
+    return found + [""]
+
+
+def is_document(path):
+    return "/" not in path and path.endswith(".md")
+
+
+class Files:
+    """The project's files by name: which of them a module's name, or a string, stands for."""
+
+    def __init__(self, paths):
+        self.paths = set(paths)
+        self.standard = standard_modules()
+        self.called, self.holding = collections.defaultdict(set), collections.defaultdict(set)
+        for path in self.paths:
+            folder, name = os.path.split(path)
+            if not is_document(path):       # tests write a README.md of their own: a string is no sign of this one
+                self.called[name].add(path)
+            if name == "__init__.py" and folder:
+                self.holding[os.path.basename(folder)].add(os.path.dirname(folder))
+            elif name.endswith(".py"):
+                self.holding[name[:-3]].add(folder)
+
+    def loaded(self, folder, parts):
+        """The files that importing PARTS from FOLDER loads: each package's __init__.py on the way, and the module."""
+        found = []
+        for part in parts:
+            folder = os.path.join(folder, part)
+            if os.path.join(folder, "__init__.py") in self.paths:
+                found.append(os.path.join(folder, "__init__.py"))
+            elif folder + ".py" in self.paths:
+                return found + [folder + ".py"]
+        return found
+
+    def absolute(self, path, parts, anywhere=True):
+        """The files that `import PARTS` in PATH loads. A folder that is no package may be where Python looks; so may any other
+        (a test's settings, a file run where it was copied to), but there Python's own modules come first."""
+        for folder in above(path):
+            if not folder or os.path.join(folder, "__init__.py") not in self.paths:
+                found = self.loaded(folder, parts)
+                if found:
+                    return found
+        if not anywhere or parts[0] in self.standard:
+            return []
+        beside = self.loaded(os.path.dirname(path), parts)
+        return beside or [file for folder in sorted(self.holding[parts[0]]) for file in self.loaded(folder, parts)]
+
+    def links(self, path, tree):
+        """The Links of PATH, whose text is TREE."""
+        imports, dotted, strings = wanted(tree)
+        found = set()
+        for level, parts in imports:
+            if level:
+                folder = (above(path) + [""] * level)[level - 1]
+                found.update(self.loaded(folder, parts))
+                found.add(os.path.join(folder, "__init__.py"))
+            else:
+                found.update(self.absolute(path, parts))
+        for parts in dotted:
+            found.update(self.absolute(path, parts, anywhere=False))
+        names = set()
+        for text in strings:
+            names |= self.called.get(text.rsplit("/", 1)[-1], set())
+        return Links((found & self.paths) - {path}, names - {path})
+
+    def around(self, path):
+        """What pytest loads with the test file PATH: the conftest.py and __init__.py of each folder it is in."""
+        return {os.path.join(folder, name) for folder in above(path) for name in ("conftest.py", "__init__.py")} & self.paths
+
+
+def reached(starts, links):
+    """STARTS, and every file LINKS ({file: files}) lead to from them."""
+    found, waiting = set(), list(starts)
+    while waiting:
+        file = waiting.pop()
+        if file not in found:
+            found.add(file)
+            waiting += links.get(file, ())
+    return found
+
+
+def backwards(links):
+    found = collections.defaultdict(set)
+    for file, others in links.items():
+        for other in others:
+            found[other].add(file)
+    return found
+
+
+# The project
+
+class Project:
+    def __init__(self):
+        self.here = os.getcwd()
+        self.top = self.here
+        while not os.path.exists(os.path.join(self.top, ".git")):
+            if self.top == os.path.dirname(self.top):
+                raise Failure(EXIT_MISSING, "%s is in no git repository" % self.here)
+            self.top = os.path.dirname(self.top)
+        self.uncommitted = [entry[3:] for entry in
+                            self.git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames")]
+        listed = self.git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
+        self.there = {path for path in listed if os.path.isfile(self.full(path))}
+        self.paths = self.there | set(listed) | set(self.uncommitted)
+        self.unread = {}                # {path: why} of what should be Python and cannot be read as it
+
+    def git(self, *args, refused=None):
+        """What git answers, cut at its NULs; REFUSED: what is said, with exit 2, when git refuses."""
+        try:
+            code, out, error = check.run_git(self.top, args)
+        except check.NoGit:
+            raise Failure(EXIT_MISSING, "git is not there to say what changed") from None
+        except check.GitSilent:
+            raise Failure(EXIT_MISSING, "git did not answer in %d seconds" % check.GIT_TIMEOUT) from None
+        if code:
+            raise Failure(EXIT_USAGE if refused else EXIT_MISSING, "%s: %s" % (refused or "git cannot say what changed", error))
+        return [entry for entry in out.decode("utf-8", "backslashreplace").split("\0") if entry]
+
+    def full(self, path):
+        return os.path.join(self.top, path)
+
+    def path(self, given):
+        """GIVEN, as typed in the folder we are in, as a path from the project's top."""
+        folder, name = os.path.split(os.path.normpath(os.path.join(self.here, given)))
+        return os.path.relpath(os.path.join(os.path.realpath(folder), name), self.top)
+
+    def seen(self, path):
+        """PATH as it is typed in the folder we are in."""
+        return os.path.relpath(self.full(path), self.here)
+
+    def since(self, commit):
+        """What differs from COMMIT, or may: a file changed and changed back is among them."""
+        if not ONE_COMMIT.fullmatch(commit):
+            raise Failure(EXIT_USAGE, "--since takes one commit, not %r" % commit)
+        committed = self.git("log", "--format=", "--name-only", "-z", "--no-renames", "-m", commit + "...HEAD", "--",
+                             refused="git knows no commit %s" % commit)
+        self.paths |= set(committed)
+        return set(committed) | set(self.uncommitted)
+
+    def given(self, names):
+        for name in names:
+            if self.path(name) not in self.paths:
+                raise Failure(EXIT_USAGE, "%s is no file of this project that git lists" % name)
+        return {self.path(name) for name in names}
+
+    def under(self, names):
+        """The files that NAMES, files and folders, stand for."""
+        found = set()
+        for name in names:
+            path = self.path(name)
+            inside = {file for file in self.paths if path in (file, ".") or file.startswith(path + "/")}
+            if not inside:
+                raise Failure(EXIT_USAGE, "%s is no file or folder of this project that git lists" % name)
+            found |= inside
+        return found
+
+    def first_line(self, path):
+        with open(self.full(path), "rb") as handle:
+            return handle.readline(200)
+
+    def is_python(self, path):
+        if "." in os.path.basename(path):
+            return path.endswith(".py")
+        first = self.first_line(path)
+        return first.startswith(b"#!") and b"python" in first
+
+    def tree(self, path):
+        with open(self.full(path), "rb") as handle:
+            text = handle.read()
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")         # another project's odd escapes are not ours to speak of
+                return ast.parse(text)
+        except (SyntaxError, ValueError, RecursionError) as error:
+            self.unread[path] = str(error)
+            return ast.parse("")
+
+    def links(self):
+        """({file: files} by import alone, {file: files} by import and by name)."""
+        files, imports, both = Files(self.paths), {}, {}
+        for path in sorted(self.there):
+            if self.is_python(path):
+                found = files.links(path, self.tree(path))
+                imports[path] = found.imports | (files.around(path) if is_test(path) else set())
+                both[path] = imports[path] | found.names
+        return imports, both
+
+    def commands(self):
+        """The programs at the project's top: files marked as executable that say what runs them."""
+        return [path for path in sorted(self.there) if "/" not in path and os.access(self.full(path), os.X_OK)
+                and self.first_line(path).startswith(b"#!")]
+
+
+# The two answers
+
+def say(text):
+    sys.stderr.write("%s: %s\n" % (PROG, text))
+
+
+def say_unread(project, starts, both):
+    """Name each file that could not be read, if one of STARTS leads to it."""
+    leads = reached(starts, both)
+    for path in sorted(set(project.unread) & leads):
+        say("%s cannot be read as Python, so it counts as changed: %s" % (project.seen(path), project.unread[path]))
+
+
+def tests_near(project, changed, for_pytest):
+    """Print the test files that lead to CHANGED; the reason, when there is none."""
+    _, both = project.links()
+    back = backwards(both)
+    tests = {path for path in project.there if is_test(path)}
+    near = tests & reached(changed | set(project.unread), back)
+    say_unread(project, tests, both)
+    for path in sorted(near):
+        print(project.seen(path))
+    say("%d of %s; %d left out" % (len(near), check.plural(len(tests), "test file"), len(tests) - len(near)))
+    alone = sorted((path for path in changed if not tests & reached([path], back)), key=lambda path: (is_document(path), path))
+    if alone:
+        more = len(alone) - MOST_NAMED
+        say("no test leads to %s%s%s" % (
+            ", ".join(project.seen(path) for path in alone[:MOST_NAMED]), " and %d more" % more if more > 0 else "",
+            " (a document at the top of the project is not looked for)" if is_document(alone[-1]) else ""))
+    if near:
+        say(NOT_SEEN % "test" + ". The whole suite still has to run.")
+    else:
+        no_test("no test leads to what changed", for_pytest)
+
+
+def no_test(why, for_pytest):
+    if for_pytest:
+        print(NO_TEST)
+        say(why + ", so there is no test to name: pytest is given a file that is not there, so that it stops and does not run "
+            "the whole suite")
+    else:
+        say(why + ", so there is no test to name. Given no file, pytest runs the whole suite: --for-pytest prevents it")
+
+
+def commands_near(project, changed, on_server):
+    """Print each command with whether it loads CHANGED, and what of CHANGED the files ON_SERVER load."""
+    imports, both = project.links()
+    sources, commands = changed | set(project.unread), project.commands()
+    load, lead = reached(sources, backwards(imports)), reached(sources, backwards(both))
+    say_unread(project, commands, both)
+    lines = []
+    for path in commands:
+        readable = path in both
+        kind = "loads" if path in load else "names" if path in lead else "neither" if readable else "unread"
+        lines.append((("loads", "names", "neither", "unread").index(kind), "%-8s %s" % (kind, project.seen(path))))
+        if kind == "unread":
+            say("%s is not Python, so what it loads is not known" % project.seen(path))
+    for _, line in sorted(lines):
+        print(line)
+    follow = sorted(sources & reached(on_server, imports))
+    for path in follow:
+        print("%-8s %s" % ("server", project.seen(path)))
+    if on_server and not follow:
+        say("nothing the server loads has changed: its copy need not follow")
+    say(NOT_SEEN % "command")
+
+
+# The command line
+
+def parse(argv):
+    parser = once.Parser(
+        prog=PROG, usage="%(prog)s [-h] [--for-pytest] [--since COMMIT | FILE...]\n"
+        "       %(prog)s [-h] --commands [--server PATH]... [--since COMMIT | FILE...]",
+        description="Print the test files that a change concerns, one a line: those that lead to a changed file by their imports, "
+                    "or by naming a file, through the project's other files too. With --commands, say of each command of the "
+                    "project whether it can load what changed. It reads, and runs nothing of the project's. It cannot see "
+                    "everything: the whole suite still has to run.")
+    parser.add_argument("--since", metavar="COMMIT", help="what changed since COMMIT, committed or not (default: what is not committed)")
+    parser.add_argument("--for-pytest", action="store_true",
+                        help="for `pytest $(near-tests --for-pytest)`: when there is no test to name, print a name pytest does not "
+                             "find, since given none it runs the whole suite")
+    parser.add_argument("--commands", action="store_true", help="the commands at the top of the project, not the tests")
+    parser.add_argument("--server", action="append", default=[], metavar="PATH",
+                        help="with --commands: a file or folder that is copied to a server; what changed of all it loads is named")
+    parser.add_argument("files", nargs="*", metavar="FILE", help="take these as what changed, and do not ask git")
+    args = parser.parse_args(argv)
+    if args.since is not None and args.files:
+        raise Failure(EXIT_USAGE, "give either --since or files, not both")
+    if args.server and not args.commands:
+        raise Failure(EXIT_USAGE, "--server goes with --commands")
+    if args.for_pytest and args.commands:
+        raise Failure(EXIT_USAGE, "--for-pytest goes without --commands")
+    return args
+
+
+def answer(args):
+    project = Project()
+    if args.files:
+        changed = project.given(args.files)
+    else:
+        changed = set(project.uncommitted) if args.since is None else project.since(args.since)
+    on_server = project.under(args.server)
+    nothing = "nothing has changed since %s" % (args.since or "the last commit")
+    if args.commands:
+        if changed:
+            commands_near(project, changed, on_server)
+        else:
+            say(nothing)
+    elif changed:
+        tests_near(project, changed, args.for_pytest)
+    else:
+        no_test(nothing, args.for_pytest)
+
+
+def main(argv=None):
+    try:
+        answer(parse(sys.argv[1:] if argv is None else argv))
+        return EXIT_OK
+    except Failure as failure:
+        say(failure)
+        return failure.code
+    except OSError as error:
+        say("%s: %s" % (error.filename or "the project", error.strerror or error))
+        return EXIT_MISSING

@@ -2,7 +2,6 @@
 import pytest
 from near_helpers import COMMAND
 
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
 NOT_SEEN = ("near-tests: not seen: a command that reaches the change by a name put together as it runs, or through a program that "
             "is not Python\n")
 

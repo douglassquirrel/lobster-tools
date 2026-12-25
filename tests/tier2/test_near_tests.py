@@ -1,7 +1,6 @@
 """near-tests: the test files of a change (in-house-tools' Request 51)."""
 import pytest
 
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
 NOT_SEEN = ("near-tests: not seen: a test that reaches the change by a name put together as it runs, or through a program that is "
             "not Python. The whole suite still has to run.\n")
 
