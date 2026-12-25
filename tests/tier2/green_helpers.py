@@ -86,7 +86,7 @@ class Toy:
         cases, unloadable = [], False
         for path in named:
             path, _, only = path.partition("::")
-            text = (self.top / path).read_text("utf-8")
+            text = (self.top / path).read_text("utf-8-sig")
             if "nothing_there" in text:
                 unloadable = True
                 cases.append(("", path[:-3].replace("/", "."), path, None, "error", "collection failure"))

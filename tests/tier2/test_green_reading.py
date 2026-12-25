@@ -40,7 +40,6 @@ def refused(den, *argv, code=1):
 # 1. Only the marks of the test named come off
 
 @pytest.mark.parametrize(("only", "stays"), [("test_a", "test_b"), ("TestB::test_b", "test_a"), ("TestB", "test_a")])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_naming_one_test_takes_off_its_mark_alone(den, only, stays):
     committed(den, TWO)
     den.toy.failing = {stays}
@@ -52,14 +51,12 @@ def test_naming_one_test_takes_off_its_mark_alone(den, only, stays):
     assert "1 test passed" in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_one_case_of_a_test_cannot_be_named(den):
     committed(den, TWO)
     assert refused(den, "-m", "one", "code.py", "--", TESTS + "::test_a[1]", code=2) == (
         "commit-green: tests/test_x.py::test_a[1] is one case of a test, and its mark is on them all: name it without the [...]\n")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_line_that_brought_pytest_stays_while_something_uses_it(den):
     committed(den, IMPORT + TWO[len("import pytest\n"):])
     den.toy.failing = {"test_b"}
@@ -74,7 +71,6 @@ def test_the_line_that_brought_pytest_stays_while_something_uses_it(den):
 
 # 2. A test file is never left cut short
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_full_disk_leaves_the_test_file_whole(den, monkeypatch):
     committed(den, TWO)
     real = open
@@ -92,7 +88,6 @@ def test_a_full_disk_leaves_the_test_file_whole(den, monkeypatch):
     assert err.startswith("commit-green: tests/test_x.py cannot be written: No space left on device; nothing is committed\n")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_first_text_is_kept_and_named_when_a_file_cannot_be_put_back(den, monkeypatch):
     committed(den, TWO)
     den.toy.failing = {"test_a"}
@@ -109,7 +104,8 @@ def test_the_first_text_is_kept_and_named_when_a_file_cannot_be_put_back(den, mo
     code, _, err = den.run("-m", "f", "code.py", "--", TESTS)
     kept = den.top / ".git" / "commit-green" / "first" / "tests" / "test_x.py"
     assert code == 1 and kept.read_text() == TWO
-    assert err.endswith("commit-green: tests/test_x.py could not be put back (No space left on device): as it was, it is in %s\n" % kept)
+    assert err.endswith("commit-green: tests/test_x.py could not be put back (No space left on device): as it was, it is in %s\n"
+                        "commit-green: left over, and of no more use: %s\n" % (kept, den.top / "tests" / ".test_x.py.commit-green"))
 
 
 def test_a_file_keeps_its_rights_and_nothing_is_left_beside_it(den):
@@ -122,7 +118,6 @@ def test_a_file_keeps_its_rights_and_nothing_is_left_beside_it(den):
 
 # 3. Why a test fails is said, and what was green in the last commit is not marked
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_reason_of_each_failure_is_said_and_one_in_the_set_up_apart(den):
     den.write(TESTS, NEW + "\n\ndef test_wet():\n    pass\n\n\n" + MARK + "def test_before():\n    pass\n")
     den.toy.failing, den.toy.in_setup = {"test_new", "test_before"}, {"test_wet"}
@@ -134,7 +129,6 @@ def test_the_reason_of_each_failure_is_said_and_one_in_the_set_up_apart(den):
         '  tests/test_x.py: test_wet waits for the code, failing before it begins: failed on setup with "NameError: x"']
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_test_that_is_as_in_the_last_commit_and_fails_is_not_marked(den):
     den.write(TESTS, NEW)
     den.toy.failing = {"test_old", "test_new"}
@@ -153,7 +147,6 @@ def test_an_old_test_that_was_rewritten_may_wait(den):
 # 4. pytest's exit code counts with --tests too
 
 @pytest.mark.parametrize(("text", "ends"), [("def tets_new():\n    pass\n", 5), (NEW, 3)])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_first_run_that_ran_nothing_or_broke_off_is_refused(den, text, ends):
     den.write(TESTS, text)
     den.toy.failing, den.toy.ends = {"test_new"}, [ends]
@@ -162,7 +155,6 @@ def test_a_first_run_that_ran_nothing_or_broke_off_is_refused(den, text, ends):
         what, ends, den.top / ".git" / "commit-green" / "pytest.txt")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_last_run_that_did_not_reach_every_waiting_test_is_refused(den):
     den.write(TESTS, NEW)
     den.toy.failing = {"test_new"}
@@ -171,7 +163,6 @@ def test_a_last_run_that_did_not_reach_every_waiting_test_is_refused(den):
     assert "tests/test_x.py: test_new did not run again, marked; nothing is committed\n" in err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_last_run_that_ended_badly_is_refused(den):
     den.write(TESTS, NEW)
     den.toy.failing, den.toy.ends = {"test_new"}, [None, 3]
@@ -181,7 +172,6 @@ def test_a_last_run_that_ended_badly_is_refused(den):
 # 5. A stop while git commits waits for git
 
 @pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGHUP, signal.SIGINT])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_stop_while_git_commits_is_acted_on_after_and_the_commit_is_told(den, signum):
     committed(den, TWO)
     den.toy.while_committing = lambda: os.kill(os.getpid(), signum)
@@ -193,7 +183,6 @@ def test_a_stop_while_git_commits_is_acted_on_after_and_the_commit_is_told(den, 
     assert MARK not in den.read(TESTS)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_closed_terminal_puts_the_marks_back(den):
     committed(den, TWO)
     den.toy.while_testing = lambda: os.kill(os.getpid(), signal.SIGHUP)
@@ -204,7 +193,6 @@ def test_a_closed_terminal_puts_the_marks_back(den):
 
 # 6. Each test named has passed
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_named_none_of_whose_tests_passed_is_refused(den):
     committed(den, TWO)
     den.write("tests/test_y.py", "def test_mac():\n    pass\n")
@@ -213,7 +201,6 @@ def test_a_file_named_none_of_whose_tests_passed_is_refused(den):
         "commit-green: no test of tests/test_y.py passed: skipped, left out by the project's settings, or not there (see ")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_test_that_still_waits_is_refused(den):
     committed(den, TWO.replace("def test_old", MARK.replace(")\n", ")  # soon\n") + "def test_old"))
     den.toy.failing = {"test_old"}
@@ -222,7 +209,6 @@ def test_a_test_that_still_waits_is_refused(den):
                           "take it off by hand; nothing is committed\n")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_what_was_skipped_is_counted(den):
     committed(den, TWO)
     den.toy.skipped = {"test_old"}
@@ -232,7 +218,6 @@ def test_what_was_skipped_is_counted(den):
 
 # 7. No traceback
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_test_file_that_was_removed_can_be_named(den):
     den.write("tests/test_y.py", OLD)
     den.toy.head = dict(den.toy.disk())
@@ -242,14 +227,12 @@ def test_a_test_file_that_was_removed_can_be_named(den):
     assert den.toy.commits[0][1][TESTS] is None
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_removed_test_file_alone_is_refused(den):
     (den.top / TESTS).rename(den.top.parent / "gone")
     for argv in (["-m", "f", "code.py", "--", TESTS], ["--tests", "-m", "f", TESTS]):
         assert refused(den, *argv, code=2) == "commit-green: name at least one file of tests (test_*.py) that is there\n"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_failing_test_that_is_written_in_another_file_is_refused(den, monkeypatch):
     den.write(TESTS, NEW)
     den.toy.failing = {"test_new"}
@@ -262,21 +245,18 @@ def test_a_failing_test_that_is_written_in_another_file_is_refused(den, monkeypa
 
 
 @pytest.mark.parametrize("text", ["\ufeff" + TWO])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_byte_order_mark_is_no_matter(den, text):
     committed(den, text)
     assert den.run("-m", "f", "code.py", "--", TESTS)[0] == 0
     assert den.read(TESTS) == text.replace("    " + MARK, "").replace(MARK, "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_this_python_cannot_read_is_refused_in_words(den):
     committed(den, TWO + "\n\nmatch = x y\n")
     assert refused(den, "-m", "f", "code.py", "--", TESTS).startswith(
         "commit-green: tests/test_x.py cannot be read by the Python that runs commit-green (3.")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_fault_of_its_own_is_said_and_the_files_put_back(den, monkeypatch):
     committed(den, TWO)
     monkeypatch.setattr(den.toy, "ruff", lambda *_: 1 / 0)
@@ -287,7 +267,6 @@ def test_a_fault_of_its_own_is_said_and_the_files_put_back(den, monkeypatch):
 
 # 8. What is said of the marks is so
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_changed_while_its_tests_failed_is_said_to_be_left_as_it_is(den):
     committed(den, TWO)
     den.toy.failing = {"test_a"}
@@ -300,7 +279,6 @@ def test_a_file_changed_while_its_tests_failed_is_said_to_be_left_as_it_is(den):
 
 # To improve, and small
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_second_run_in_the_same_project_is_refused(den):
     committed(den, TWO)
     (den.top / ".git" / "commit-green").mkdir()
@@ -311,7 +289,6 @@ def test_a_second_run_in_the_same_project_is_refused(den):
     assert den.run("-m", "f", "code.py", "--", TESTS)[0] == 0
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_all_that_ruff_says_is_shown(den):
     committed(den, TWO)
     den.toy.lint, den.toy.lint_warns = "F401 unused import\n", "warning: an old setting\n"
@@ -319,7 +296,6 @@ def test_all_that_ruff_says_is_shown(den):
     assert "  F401 unused import\n" in err and "  warning: an old setting\n" in err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_on_no_branch_nothing_is_committed(den):
     committed(den, TWO)
     den.toy.branch = ""
@@ -328,14 +304,12 @@ def test_on_no_branch_nothing_is_committed(den):
         "nothing is committed\n")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_test_file_that_is_a_link_is_refused(den):
     (den.top / TESTS).rename(den.top / "real.py")
     (den.top / TESTS).symlink_to(den.top / "real.py")
     assert refused(den, "--tests", "-m", "f", TESTS, code=2) == "commit-green: tests/test_x.py is a link: name the file itself\n"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_names_go_to_git_as_they_are_and_the_callers_repository_does_not(den, monkeypatch):
     monkeypatch.setenv("GIT_COMMON_DIR", "/elsewhere")
     seen, run = [], den.toy.run

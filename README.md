@@ -2538,16 +2538,21 @@ of shell can commit over a red test, when the commit does not wait or a pipe hid
 made by the program that read the result.
 
 - **`--tests`** runs the test files named, puts `@pytest.mark.xfail(strict=True, reason="waiting for the code")` above each test that
-  fails, runs them again to see that each now waits, and commits those files alone, "Tests: " put before the message when it is
+  fails, runs them again to see that each now waits, and commits those files alone, with the reason each failed, "Tests: " put before the message when it is
   not there. Helpers, stand-ins and `conftest.py` under `tests/` can be named too; any other file is refused. A file that does
   not import `pytest` is given it, on a line that says why.
   It refuses when nothing fails, when a marked test passes already, when some cases of one parametrized test pass and others fail (split
-  it), and when a file cannot be loaded: import what the code does not have yet inside the test.
-- **`-m TEXT FILE... -- TESTS...`** takes those marks off the TESTS (files, or `FILE::test_name`), with the line that brought `pytest` in,
-  runs the project's `ruff check .` and then the TESTS, and commits the FILEs and the files of the TESTS only if `ruff` is clean, no test
-  fails and at least one passes. A file that was removed can be named.
-- **Whenever nothing is committed, the test files are put back as they were,** marks included, after Ctrl-C or SIGTERM too, and it says
-  what failed. A file that somebody changes while the tests run is refused, and not written over.
+  it), when a test fails that is word for word as in the last commit and has no mark there (something broke it), when a failing test is written in
+  another file, when pytest did not run them all, and when a file cannot be loaded: import what the code does not have yet inside the test.
+- **`-m TEXT FILE... -- TESTS...`** takes those marks off the TESTS (files, or `FILE::test_name`, `FILE::TestClass`: then only the marks of what is named),
+  with the line that brought `pytest` in once nothing uses it, runs the project's `ruff check .` and then the TESTS, and commits the FILEs and the files of
+  the TESTS only if `ruff` is clean, no test fails, none still waits for the code and each of the TESTS named has one that passed; tests skipped or
+  expected to fail are counted. A file that was removed can be named.
+- **Whenever nothing is committed, the test files are put back as they were,** marks included, after Ctrl-C, SIGTERM or a closed terminal too, and it
+  says what failed and which files it put back. A file that somebody changes while the tests run is refused, not written over, and named. Files are
+  written whole, beside and renamed into place, and as each was first it is kept in `.git/commit-green/first/`.
+- **A stop while git commits** waits until git has ended, and it says that the commit was made. One `commit-green` works in a project at a
+  time; a second is refused. On no branch (a commit checked out, a rebase under way) it refuses.
 - **Only the files named are committed,** whatever else is staged; what else has changed is named in a line, so that you see what
   the commit leaves out. The repository's own hooks run as for any commit. Nothing is pushed.
 - pytest's output is kept in the repository's own folder, `.git/commit-green/pytest.txt`, written over by the next run. Where the project's settings ask
@@ -2560,16 +2565,17 @@ From the check with real git, pytest and ruff (25 December 2026), on an invented
 
 ```
 $ commit-green --tests -m "fish are doubled" tests/test_otter.py
-Committed 2d20ba4 Tests: fish are doubled
-  tests/test_otter.py: test_fish_are_doubled waits for the code
+Committed 6b6141f on main: Tests: fish are doubled
+  tests/test_otter.py: test_fish_are_doubled waits for the code: AssertionError: assert ('/' and 2 == 4)
 Changed and not in this commit: NOTES.md
 $ commit-green -m "otter: double the fish" otter.py -- tests/test_otter.py
-commit-green: 1 of 2 tests failed; nothing is committed, and the marks are back:
+commit-green: 1 of 2 tests failed; nothing is committed:
   tests/test_otter.py: test_fish_are_doubled: AssertionError: assert ('/' and 6 == 4)
 All of it: …/den/.git/commit-green/pytest.txt
+commit-green: as they were again: tests/test_otter.py
 [exit 1]
 $ commit-green -m "otter: double the fish" otter.py -- tests/test_otter.py
-Committed 77cce91 otter: double the fish
+Committed 8fe6db1 on main: otter: double the fish
   otter.py
   tests/test_otter.py
   ruff is clean; 2 tests passed
@@ -2579,11 +2585,11 @@ Changed and not in this commit: NOTES.md
 | Code | Meaning |
 |------|---------|
 | 0 | Committed; with `--dry-run`, it would be |
-| 1 | Not green, or nothing that waits (`--tests`), or a file changed meanwhile: nothing is committed |
+| 1 | Not green, or nothing that waits (`--tests`), or a file changed meanwhile, or another `commit-green` at work: nothing is committed |
 | 2 | Bad arguments: no `-m`, or an empty one; no `--` and tests; a file that is not there, is outside the project or is not a test where one is asked for; none of the files has changed |
 | 3 | No git repository, or no `.venv/bin/pytest` or `.venv/bin/ruff` in the project |
-| 4 | git did not commit (a hook, say): what it said |
-| 130, 143 | Stopped by Ctrl-C or SIGTERM: nothing is committed |
+| 4 | git did not commit (a hook, say): what it said; or the project is on no branch |
+| 129, 130, 143 | Stopped by a closed terminal, Ctrl-C or SIGTERM: nothing is committed, unless it says that the commit was made |
 
 ### `move-history`: move old history out of a diary or plan
 

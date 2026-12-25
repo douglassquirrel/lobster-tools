@@ -28,7 +28,6 @@ def refused(den, *argv, code=1):
     return err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_marks_come_off_and_code_and_tests_are_committed(den):
     den.write("README.md", "more\n")
     code, out, err = den.run("-m", "f gives two", "code.py", "--", TESTS)
@@ -39,7 +38,6 @@ def test_the_marks_come_off_and_code_and_tests_are_committed(den):
                    "Changed and not in this commit: README.md\n")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_ruff_and_pytest_are_the_projects_own_and_nothing_is_pushed(den):
     den.run("-m", "f", "code.py", "--", TESTS)
     bin_ = str(den.top / ".venv" / "bin")
@@ -56,7 +54,6 @@ def test_no_cov_is_given_only_where_the_project_asks_for_coverage(den):
     assert not [call for call in den.toy.calls if "--no-cov" in call]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_test_that_fails_commits_nothing_and_says_which(den):
     den.toy.failing = {"test_new"}
     assert refused(den, "-m", "f", "code.py", "--", TESTS) == (
@@ -66,7 +63,6 @@ def test_a_test_that_fails_commits_nothing_and_says_which(den):
         "commit-green: as they were again: tests/test_x.py\n" % (den.top / ".git" / "commit-green" / "pytest.txt"))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_what_ruff_refuses_commits_nothing_and_no_test_is_run(den):
     den.toy.lint = "F401 unused import\nFound 1 error.\n"
     assert refused(den, "-m", "f", "code.py", "--", TESTS) == (
@@ -106,7 +102,6 @@ def test_a_file_that_was_removed_can_be_named(den):
     assert den.toy.commits[0][1]["code.py"] is None
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_changed_while_the_tests_ran_is_refused(den):
     den.toy.while_testing = lambda: den.write("code.py", "half of an edit\n")
     code, _, err = den.run("-m", "f", "code.py", "--", TESTS)
@@ -116,7 +111,6 @@ def test_a_file_changed_while_the_tests_ran_is_refused(den):
     assert den.read("code.py") == "half of an edit\n"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_ctrl_c_puts_the_marks_back(den):
     def stop():
         raise KeyboardInterrupt
@@ -169,7 +163,6 @@ def test_a_shortened_flag_is_refused(den):
     assert json.loads(den.snapshot())[TESTS] == WAITS
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_stop_puts_the_marks_back_too(den):
     den.toy.while_testing = lambda: os.kill(os.getpid(), signal.SIGTERM)
     before = signal.getsignal(signal.SIGTERM)

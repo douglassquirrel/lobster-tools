@@ -22,7 +22,6 @@ def refused(den, *argv, code=1):
     return err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_what_fails_is_marked_and_committed_alone(den):
     den.write("code.py", "changed\n")
     code, out, err = den.run("--tests", "-m", "f gives two", "tests/test_x.py")
@@ -141,7 +140,6 @@ def test_a_file_changed_while_its_tests_ran_is_refused_and_not_written_over(den)
     assert den.read("tests/test_x.py").endswith("# somebody else's line\n")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_what_git_refuses_puts_the_files_back(den):
     den.toy.git_refuses = "fatal: a hook says no\n"
     assert refused(den, "--tests", "-m", "f", "tests/test_x.py", code=4) == (
@@ -149,7 +147,6 @@ def test_what_git_refuses_puts_the_files_back(den):
         "commit-green: as they were again: tests/test_x.py\n")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_dry_run_does_all_but_the_commit_and_puts_the_files_back(den):
     before = den.snapshot()
     code, out, _ = den.run("--tests", "--dry-run", "-m", "f", "tests/test_x.py")
