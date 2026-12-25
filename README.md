@@ -577,6 +577,15 @@ lobster-mail --help; lobster-mail <verb> --help
   is printed: a `start` cut short leaves the handover for the next one. A handover whose body does not
   match its checksum is printed, and said to be altered on standard output.
 
+  **A handover closed already** is named, by its newest, in one line when no session has been on duty since the one that
+  left it: another `start` may have closed it, whose output nobody was shown (it happened: two starts, three seconds
+  apart). `start` cannot tell who closed it, so one you closed by hand with `done` is named too. Once a session takes the
+  duty (`wait`, `checkin` or `duty take`) it is named no more; nor is it in a mailbox that nobody was ever on duty for.
+  ```
+  -- No handover message from the previous session.
+  -- A handover was closed at 2026-12-25T12:33:16Z and no session has been on duty since; read it if you have not: …/mail/pond/done/2026-12-25-1233-pond-handover-2026-12-25-12-33z.md
+  ```
+
   **It never prints more than a session is shown.** Of a hook's output over 10,000 characters Claude Code shows the
   session only the first 2,000 and the name of a file with the rest (tried with 9,000 and 12,000, 25 December 2026).
   So `start` keeps within 9,500 bytes. When all of it would be longer, long lists of mail are shortened (urgent
@@ -3168,6 +3177,8 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
 - 25 December 2026: `lobster-mail start` keeps within what Claude Code shows a session of a hook's output. A handover too long for that is
   cut, and its file named in the first lines: read it there. Before, a long one hid the waiting mail and what to do.
   Anything shorter is printed as before.
+- 25 December 2026: `lobster-mail start` also names the last handover when it is closed already and no session has been on duty
+  since, in case the start that closed it was shown to nobody: read the file it names if you have not.
 
 
 ## Contributing

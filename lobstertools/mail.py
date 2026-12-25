@@ -1503,6 +1503,46 @@ def handover_part(entry, room=None):
     return head + text + tail + "\n"
 
 
+def duty_given_up(box):
+    """When the duty was last given up, in seconds, by the names retire_duty gives in duty-log/; None: never."""
+    try:
+        names = os.listdir(box.folder("duty-log"))
+    except FileNotFoundError:
+        return None
+    given_up = None
+    for name in sorted(names):
+        with contextlib.suppress(ValueError):       # not one of retire_duty's
+            given_up = datetime.strptime(name[:19], "%Y-%m-%dT%H-%M-%S").replace(tzinfo=timezone.utc)
+    return given_up and given_up.timestamp()
+
+
+def closed_unseen(box):
+    """The newest handover in done/ that perhaps no session was shown, with the time it was closed (its file's change
+    time), or None: closed since the duty was last given up, with nobody on duty since. Another start may have
+    closed it, and a hook's output can go to nobody: a start cannot tell."""
+    given_up = duty_given_up(box)
+    if given_up is None or os.path.isdir(box.folder("duty")):
+        return None
+    done = box.folder("done")
+    found = []
+    for name in os.listdir(done):
+        closed = os.lstat(os.path.join(done, name)).st_ctime
+        if name.startswith(".") or closed < given_up:
+            continue
+        entry = describe(box, "done", name)
+        if entry["from"] == box.name:
+            found.append((entry["date"], entry["id"], closed, entry["path"]))
+    return max(found)[2:] if found else None
+
+
+def report_closed_unseen(box):
+    found = closed_unseen(box)
+    if found:
+        closed, path = found
+        print("-- A handover was closed at %s and no session has been on duty since; read it if you have not: %s"
+              % (message.format_date(datetime.fromtimestamp(closed, timezone.utc)), path))
+
+
 TOO_LONG = "too long to be shown whole here. Before anything else, read all of "
 
 
@@ -1559,6 +1599,8 @@ def cmd_start(args):
                 with part_of_start("the handover %s" % entry["id"]):
                     whole.append(handover_part(entry))
                     handovers.append(entry)
+        with part_of_start("whether a handover was closed unseen"):
+            report_closed_unseen(box)
 
     first = captured(read_handovers)
     ids = [entry["id"] for entry in handovers]

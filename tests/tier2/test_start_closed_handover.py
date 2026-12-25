@@ -37,7 +37,6 @@ def named(out, name=HID):
         "Z and no session has been on duty since; read it if you have not: %s" % name)]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_second_start_names_the_handover_the_first_closed(b):
     b.session("Stopped at step 4.\n")
     first = b.start()
@@ -48,7 +47,6 @@ def test_a_second_start_names_the_handover_the_first_closed(b):
     assert second.index(NONE) < second.index("-- A handover was closed") < second.index("-- Waiting in new/")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_one_closed_by_hand_is_named_too_since_nothing_tells_who_closed_it(b):
     b.session("Stopped at step 4.\n")
     assert b.run("done", HID)[0] == 0
@@ -71,7 +69,6 @@ def test_after_a_session_that_gave_up_the_duty_only_its_own_handover_is_shown(b)
     assert "Stopped at step 9." in out and "-- A handover was closed" not in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_only_the_newest_is_named(b):
     b.session("Stopped at step 4.\n")
     b.at("2026-10-10T10:00:00+00:00")
@@ -97,7 +94,6 @@ def test_mail_from_others_closed_since_is_no_handover(b, run, root):
     assert "a-hello" not in b.start()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_duty_log_that_cannot_be_read_is_told_and_the_rest_follows(b):
     b.session("Stopped at step 4.\n")
     b.start()
