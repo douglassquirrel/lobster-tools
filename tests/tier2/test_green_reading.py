@@ -4,7 +4,7 @@ import os
 import signal
 
 import pytest
-from green_helpers import MARK, Den
+from green_helpers import MARK, Den, at_second_writing, full_disk
 
 TESTS = "tests/test_x.py"
 OLD = "import pytest\n\n\ndef test_old():\n    pass\n"
@@ -88,24 +88,16 @@ def test_a_full_disk_leaves_the_test_file_whole(den, monkeypatch):
     assert err.startswith("commit-green: tests/test_x.py cannot be written: No space left on device; nothing is committed\n")
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_first_text_is_kept_and_named_when_a_file_cannot_be_put_back(den, monkeypatch):
     committed(den, TWO)
     den.toy.failing = {"test_a"}
-    real = os.replace
-    done = []
-
-    def once(one, other):
-        done.append(other)
-        if len(done) > 1:
-            raise OSError(28, "No space left on device")
-        real(one, other)
-
-    monkeypatch.setattr("os.replace", once)
+    at_second_writing(monkeypatch, den.top / TESTS, full_disk)
     code, _, err = den.run("-m", "f", "code.py", "--", TESTS)
     kept = den.top / ".git" / "commit-green" / "first" / "tests" / "test_x.py"
     assert code == 1 and kept.read_text() == TWO
-    assert err.endswith("commit-green: tests/test_x.py could not be put back (No space left on device): as it was, it is in %s\n"
-                        "commit-green: left over, and of no more use: %s\n" % (kept, den.top / "tests" / ".test_x.py.commit-green"))
+    assert err.endswith("commit-green: tests/test_x.py could not be put back (No space left on device): as it was, it is in %s\n" % kept)
+    assert os.listdir(den.top / "tests") == ["test_x.py"]
 
 
 def test_a_file_keeps_its_rights_and_nothing_is_left_beside_it(den):

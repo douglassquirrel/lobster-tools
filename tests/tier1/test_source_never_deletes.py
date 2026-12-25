@@ -14,6 +14,7 @@ what it gives git is pinned in tests/tier2/test_job_turn_clean.py. commit-green 
 to commit the files named, from start in green.py and nowhere else ("Settled" 122; pinned in tests/tier1/test_green_pure.py).
 Pinned by reading the
 source, before any test runs it."""
+import pytest  # noqa: I001  (commit-green: for the marks)
 import pathlib
 import re
 
@@ -79,9 +80,11 @@ def test_check_py_runs_a_program_only_inside_run_git():
     assert runs_outside("check.py", "run_git") == []
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_green_py_runs_a_program_only_inside_start():
     assert runs_outside("green.py", "start") == []
-    assert (PACKAGE / "lobstertools" / "green.py").read_text("utf-8").count("subprocess.run(") == 1
+    assert re.findall(r"subprocess\.(?!DEVNULL|STDOUT|PIPE|TimeoutExpired)\w+\(?", (PACKAGE / "lobstertools" / "green.py").read_text("utf-8")) == [
+        "subprocess.Popen("]
 
 
 def test_cleancopy_py_runs_a_program_only_inside_run_git():

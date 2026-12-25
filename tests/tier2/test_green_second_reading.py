@@ -6,7 +6,7 @@ import signal
 import sys
 
 import pytest
-from green_helpers import MARK, Den
+from green_helpers import MARK, Den, at_second_writing, full_disk
 
 TESTS = "tests/test_x.py"
 OLD = "import pytest\n\n\ndef test_old():\n    pass\n"
@@ -74,30 +74,14 @@ def test_a_second_stop_while_it_says_what_it_did_changes_nothing(den):
 # 2. A dry run says what it could not put back
 
 def test_a_dry_run_that_could_not_put_a_file_back_says_so_and_does_not_end_well(den, monkeypatch):
-    replace, done = os.replace, []
-
-    def once(one, other):
-        done.append(other)
-        if len(done) > 1:
-            raise OSError(28, "No space left on device")
-        replace(one, other)
-
-    monkeypatch.setattr("os.replace", once)
+    at_second_writing(monkeypatch, den.top / TESTS, full_disk)
     code, out, err = code_form(den, "--dry-run")
     assert code == 1 and out.startswith("Would commit f\n")
     assert "commit-green: tests/test_x.py could not be put back (No space left on device): as it was, it is in " in err
 
 
 def test_a_stop_while_a_dry_run_puts_its_files_back_is_acted_on(den, monkeypatch):
-    replace, done = os.replace, []
-
-    def stopping(one, other):
-        done.append(other)
-        if len(done) == 2:
-            os.kill(os.getpid(), signal.SIGTERM)
-        replace(one, other)
-
-    monkeypatch.setattr("os.replace", stopping)
+    at_second_writing(monkeypatch, den.top / TESTS, lambda: os.kill(os.getpid(), signal.SIGTERM))
     code, _, err = code_form(den, "--dry-run")
     assert (code, den.read(TESTS)) == (143, WAITS)
     assert err == "commit-green: stopped; nothing is committed\ncommit-green: as they were again: tests/test_x.py\n"
@@ -180,9 +164,10 @@ def test_an_edit_saved_while_the_failures_are_looked_at_is_not_written_over(den,
 
 # 6. The tests and the hooks have git as it is
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_file_names_are_given_as_they_are_without_a_setting_for_the_programs(den, monkeypatch):
-    seen, run = [], den.toy.run
-    monkeypatch.setattr(den.toy, "run", lambda argv, env, **more: seen.append(env) or run(argv, **more))
+    seen, popen = [], den.toy.Popen
+    monkeypatch.setattr(den.toy, "Popen", lambda argv, env, **more: seen.append(env) or popen(argv, **more))
     den.write("new.py", "x = 1\n")
     assert den.run("-m", "f", "code.py", "new.py", "--", TESTS)[0] == 0
     assert seen and not any("GIT_LITERAL_PATHSPECS" in env for env in seen)

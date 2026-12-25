@@ -17,7 +17,7 @@ MARK = '@pytest.mark.xfail(strict=True, reason="waiting for the code")\n'
 
 class Toy:
     """What green.py uses of `subprocess`, and the state behind it."""
-    DEVNULL, STDOUT, PIPE = subprocess.DEVNULL, subprocess.STDOUT, subprocess.PIPE
+    DEVNULL, STDOUT, PIPE, TimeoutExpired = subprocess.DEVNULL, subprocess.STDOUT, subprocess.PIPE, subprocess.TimeoutExpired
 
     def __init__(self, top):
         self.top, self.head, self.commits, self.calls = top, {}, [], []
@@ -25,6 +25,10 @@ class Toy:
         self.in_setup, self.skipped, self.lint_warns, self.branch = set(), set(), "", "main"
         self.ends, self.reached, self.while_committing = [], None, lambda: None      # exit codes to give; how many tests are reached
         self.hook, self.after, self.ends_badly = lambda: None, lambda: None, ""     # before git reads the files; once it has committed
+        self.stubborn, self.sent = False, []        # whether a program goes on after a signal; what was sent, and to whom
+
+    def Popen(self, argv, **options):
+        return Child(self, argv, options)
 
     def run(self, argv, cwd, stdout=None, **_):
         self.calls.append(argv)
@@ -53,6 +57,8 @@ class Toy:
             return 0, ".git/commit-green\n"
         if args == ["symbolic-ref", "--quiet", "--short", "HEAD"]:
             return (0, self.branch + "\n") if self.branch else (1, "")
+        if args == ["cat-file", "-p", "HEAD"]:
+            return 0, "tree x\nparent %040d\nauthor A <a@b.c> 1 +0000\n\n%s\n" % (len(self.commits) - 1, self.commits[-1][0])
         if args[:2] == ["cat-file", "-p"] and args[2].startswith("HEAD:"):
             text = self.head.get(args[2][len("HEAD:"):])
             return (128, "fatal: path does not exist in 'HEAD'\n") if text is None else (0, text.decode("utf-8"))
@@ -135,6 +141,32 @@ class Toy:
             yield owner, name, path, line, kind, said
 
 
+class Child:
+    """A program started: it does its work when it is waited for the first time."""
+
+    def __init__(self, toy, argv, options):
+        self.toy, self.argv, self.options, self.name = toy, argv, options, os.path.basename(argv[0])
+        self.returncode, self.begun = None, False
+
+    def communicate(self, timeout=None):
+        if not self.begun:
+            self.begun = True
+            done = self.toy.run(self.argv, **self.options)
+            self.returncode = done.returncode
+            return done.stdout, done.stderr
+        if self.toy.stubborn and self.returncode is None:
+            raise subprocess.TimeoutExpired(self.argv, timeout)
+        self.returncode = 2 if self.returncode is None else self.returncode
+        return b"", b""
+
+    def send_signal(self, signum):
+        self.toy.sent.append((self.name, signum))
+
+    def kill(self):
+        self.returncode = -9
+        self.toy.sent.append((self.name, "kill"))
+
+
 def functions(text):
     """(the classes it is in, name, line counted from 0 of its first decorator or def) of each test."""
     def inside(node, owner):
@@ -192,3 +224,21 @@ class Den:
 
     def snapshot(self):
         return json.dumps({k: v.decode("utf-8") for k, v in self.toy.disk().items()}, sort_keys=True)
+
+
+def full_disk():
+    raise OSError(28, "No space left on device")
+
+
+def at_second_writing(monkeypatch, path, act):
+    """ACT as PATH is written the second time: as it is put back."""
+    replace, times = os.replace, []
+
+    def replacing(one, other):
+        if os.path.realpath(other) == os.path.realpath(path):
+            times.append(one)
+            if len(times) == 2:
+                act()
+        replace(one, other)
+
+    monkeypatch.setattr("os.replace", replacing)
