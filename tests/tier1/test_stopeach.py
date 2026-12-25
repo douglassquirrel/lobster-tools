@@ -1,5 +1,6 @@
 """stopeach.after_each: a function is run again and again, and stopped at each of its calls to the system in turn (Request 66)."""
 import errno
+import fcntl
 import os
 import signal
 import subprocess
@@ -86,8 +87,8 @@ def test_what_only_reckons_or_writes_to_memory_is_no_call(scene):
     import io
 
     from lobstertools import stopeach
-    assert stopeach.after_each(lambda: (os.fspath("a"), os.path.join("a", "b"), io.StringIO().write("x"), os.getpid()),
-                               lambda ended: None, FULL, scene=scene) == []
+    assert stopeach.after_each(lambda: (os.fspath("a"), os.path.join("a", "b"), io.StringIO().write("x"), os.getpid(), os.stat(scene.new)),
+                               lambda ended: None, FULL, scene=scene) == ["posix.stat"]
 
 
 def test_the_handler_and_the_profiler_from_before_are_put_back(scene):
@@ -181,3 +182,171 @@ def test_whatever_look_raises_the_place_is_said(scene):
     with pytest.raises(AssertionError, match=r"stopped at posix\.rename, call 1 of the run .*FileNotFoundError"):
         stopeach.after_each(lambda: (os.rename(scene.text, scene.text + "1"), os.rename(scene.text + "1", scene.text)),
                             lambda ended: os.stat(scene.text), signal.SIGTERM, scene=scene)
+
+
+# What the second reading, of e5195d6, found (gardener, 25 December 2026)
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_wrong_branch_for_ctrl_c_is_found(scene):
+    from lobstertools import stopeach
+
+    def wrong():
+        try:
+            os.replace(scene.new, scene.text)
+            os.listdir(str(scene.folder))
+        except KeyboardInterrupt:
+            os.remove(scene.text)
+
+    with pytest.raises(AssertionError, match=r"stopped at posix\.replace, call 1 of the run"):
+        stopeach.after_each(wrong, lambda ended: os.stat(scene.text), signal.SIGINT, scene=scene)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_keyboard_interrupt_given_as_the_error_does_not_end_the_test(scene):
+    from lobstertools import stopeach
+    stop, ends = KeyboardInterrupt(), []
+    try:
+        places = stopeach.after_each(lambda: os.replace(scene.new, scene.text), ends.append, stop, scene=scene)
+    except KeyboardInterrupt:       # pytest would take it for a real one, and end
+        places = "it came out"
+    assert places == ["posix.replace"] and ends == [None, stop]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_sound_branch_for_ctrl_c_is_run(scene):
+    from lobstertools import stopeach
+    ends = []
+
+    def sound():
+        try:
+            os.rename(scene.text, scene.text + ".old")
+            os.rename(scene.new, scene.text)
+        except KeyboardInterrupt:
+            os.replace(scene.text + ".old", scene.text)
+            raise
+
+    def look(ended):
+        ends.append(ended)
+        assert "text" in there(scene)
+
+    assert stopeach.after_each(sound, look, signal.SIGINT, scene=scene) == ["posix.rename"] * 2
+    assert [isinstance(ended, KeyboardInterrupt) and isinstance(ended, stopeach.Stopped) for ended in ends] == [False, True, True]
+
+
+def test_a_ctrl_c_that_is_not_the_stop_given_ends_the_test(scene):
+    from lobstertools import stopeach
+    times = []
+
+    def interrupted():
+        os.listdir(str(scene.folder))
+        times.append(True)
+        if len(times) == 2:
+            raise KeyboardInterrupt
+        os.listdir(str(scene.folder))
+
+    with pytest.raises(KeyboardInterrupt):
+        stopeach.after_each(interrupted, lambda ended: None, signal.SIGTERM, scene=scene)
+
+
+def lock_by_number(path, work):
+    held = os.open(path, os.O_RDWR | os.O_CREAT)
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        work()
+    finally:
+        os.close(held)
+
+
+def lock_by_with(path, work):
+    with open(path, "w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        work()
+
+
+def lock_by_name_alone(path, work):
+    held = open(path, "w")      # noqa: SIM115  (closed as the function ends, by Python: what is looked at)
+    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    work()
+
+
+@pytest.mark.parametrize("locking", [lock_by_number, lock_by_with])
+def test_a_lock_let_go_of_by_the_function_itself_is_free_after_a_stop(scene, tmp_path_factory, locking):
+    lock_is_let_go_of(scene, tmp_path_factory, locking, signal.SIGTERM)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize(("locking", "stop"), [
+    (lock_by_number, FULL), (lock_by_with, FULL), (lock_by_name_alone, FULL), (lock_by_name_alone, signal.SIGTERM)])
+def test_a_lock_that_the_scene_does_not_touch_is_let_go_of_between_runs(scene, tmp_path_factory, locking, stop):
+    lock_is_let_go_of(scene, tmp_path_factory, locking, stop)
+
+
+def lock_is_let_go_of(scene, tmp_path_factory, locking, stop):
+    from lobstertools import stopeach
+    lock = str(tmp_path_factory.mktemp("lock") / "lock")
+
+    def look(ended):
+        assert not isinstance(ended, BlockingIOError)
+
+    places = stopeach.after_each(lambda: locking(lock, lambda: os.replace(scene.new, scene.text)), look, stop, scene=scene)
+    assert "fcntl.flock" in places and "posix.replace" in places
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_close_that_fails_has_let_go_of_the_file(scene):
+    from lobstertools import stopeach
+    numbers = []
+
+    def closing():
+        numbers.append(os.open(scene.text, os.O_RDONLY))
+        os.close(numbers[-1])
+
+    def look(ended):
+        with pytest.raises(OSError, match="Bad file descriptor"):
+            os.fstat(numbers[-1])
+
+    assert stopeach.after_each(closing, look, FULL, scene=scene) == ["posix.open", "posix.close"]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_error_given_carries_nothing_from_one_run_to_the_next(scene):
+    from lobstertools import stopeach
+    carried, stop = [], OSError(errno.ENOSPC, "No space left on device")
+
+    def again():
+        carried.append((stop.__traceback__, stop.__context__))
+        try:
+            os.stat(scene.text + "?")
+        except FileNotFoundError:
+            os.replace(scene.new, scene.text)
+
+    stopeach.after_each(again, lambda ended: None, stop, scene=scene)
+    assert carried == [(None, None)] * 4 and (stop.__traceback__, stop.__context__) == (None, None)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_run_in_which_no_call_is_seen_is_an_error(scene):
+    import functools
+
+    from lobstertools import stopeach
+    with pytest.raises(AssertionError, match="nothing was stopped: no call to the system was seen in the run"):
+        stopeach.after_each(functools.partial(os.replace, scene.new, scene.text), lambda ended: None, FULL, scene=scene)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_pytest_fail_in_look_is_told_with_its_place(scene):
+    from lobstertools import stopeach
+
+    def look(ended):
+        if ended is not None:
+            pytest.fail("the film is gone")
+
+    with pytest.raises(AssertionError, match=r"stopped at posix\.replace, call 1 of the run .*the film is gone"):
+        stopeach.after_each(lambda: os.replace(scene.new, scene.text), look, FULL, scene=scene)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_what_look_raises_after_the_first_run_is_said_to_be_of_that_run(scene):
+    from lobstertools import stopeach
+    with pytest.raises(AssertionError, match="the first run, which nothing stopped: FileNotFoundError"):
+        stopeach.after_each(lambda: os.remove(scene.text), lambda ended: os.stat(scene.text), FULL, scene=scene)

@@ -479,3 +479,165 @@ def test_on_a_mac_the_drive_itself_is_told_to_write(pond, monkeypatch, whole_as_
     monkeypatch.setattr(fcntl, "fcntl", lambda held, what: told.append(what))
     whole.write_whole(pond.path("film"), b"new")
     assert told == ([fcntl.F_FULLFSYNC] * 2 if hasattr(fcntl, "F_FULLFSYNC") else [])
+
+
+# What the second reading, of e5195d6, found (gardener, 25 December 2026)
+
+WAYS = {
+    "write_whole": (lambda whole, pond: whole.write_whole(pond.path("film"), b"new"), {"film": "old"}, {"film": "new"}),
+    "put_if_free": (lambda whole, pond: whole.put_if_free(pond.path("ready"), pond.path("film")), {"ready": "new"}, {"film": "new"}),
+    "put_together": (lambda whole, pond: put_all(pond), dict(OLD, **READY), NEW)}
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize(("name", "links"), [("write_whole", True), ("put_if_free", True), ("put_if_free", False), ("put_together", True)])
+def test_a_time_limit_that_raises_just_after_any_call_loses_nothing(pond, name, links, request):
+    """SIGALRM with a handler of the caller's own, which raises between a step and the note of it."""
+    from lobstertools import whole
+    if not links:
+        request.getfixturevalue("no_links")
+    run, before, after = WAYS[name]
+
+    def look(ended):
+        assert pond.there() in (before, after) and not isinstance(ended, whole.NotPut)
+
+    stopeach.after_each(lambda: run(whole, pond), look, signal.SIGALRM, scene=lambda: pond.make(**before))
+
+
+@pytest.fixture
+def tidied_away(monkeypatch):
+    """Somebody removes the ready name just as the file has its new one."""
+    link = os.link
+
+    def link_and_tidy(ready, path):
+        link(ready, path)
+        os.unlink(ready)
+
+    monkeypatch.setattr(os, "link", link_and_tidy)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_ready_name_somebody_tidied_away_does_not_cost_the_finished_file(pond, tidied_away):
+    from lobstertools import whole
+    pond.make(ready="new")
+    whole.put_if_free(pond.path("ready"), pond.path("film"))
+    assert pond.there() == {"film": "new"}
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_last_name_of_a_finished_file_is_never_undone(pond, tidied_away, monkeypatch):
+    """The ready name is gone, and then the disk refuses: the file stays under its new name, and that is said."""
+    from lobstertools import whole
+
+    def refused(folder):
+        raise OSError(errno.EIO, "Input/output error")
+
+    pond.make(ready="new")
+    monkeypatch.setattr(whole, "settle", refused)
+    with pytest.raises(whole.NotPut) as caught:
+        whole.put_if_free(pond.path("ready"), pond.path("film"))
+    assert pond.there() == {"film": "new"} and caught.value.left == [pond.path("film")] and not caught.value.done
+
+
+@pytest.fixture
+def drive(pond, monkeypatch):
+    """A drive that answers the full flush with an error: the function sets which."""
+    from lobstertools import whole
+
+    def answers(name):
+        def told(held, what):
+            raise OSError(getattr(errno, name), "said the drive")
+        monkeypatch.setattr(whole.fcntl, "fcntl", told)
+
+    monkeypatch.setattr(whole, "FULL", 51)
+    pond.make(**OLD, **READY)
+    return answers
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("answer", ["EIO", "ENOSPC"])
+def test_a_drive_that_says_it_has_not_written_keeps_the_old_files(pond, drive, answer):
+    drive(answer)
+    with pytest.raises(OSError, match="said the drive"):
+        put_all(pond)
+    assert pond.there() == dict(OLD, **READY)
+
+
+@pytest.mark.parametrize("answer", ["EINVAL", "ENOTSUP", "EOPNOTSUPP", "ENOTTY"])
+def test_a_disk_that_does_not_know_the_full_flush_is_passed_over(pond, drive, answer):
+    drive(answer)
+    put_all(pond)
+    assert pond.there() == NEW
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_one_place_by_two_spellings_of_its_folder_is_refused(tmp_path):
+    from lobstertools import whole
+    (tmp_path / "Out").mkdir()
+    if not (tmp_path / "out").exists():
+        pytest.skip("this disk tells Out from out")
+    for name in ("a.r", "b.r"):
+        (tmp_path / name).write_text(name)
+    with pytest.raises(ValueError, match="comes twice"):
+        whole.put_together([(tmp_path / "a.r", tmp_path / "Out" / "x")], (tmp_path / "b.r", tmp_path / "out" / "x"))
+    assert (tmp_path / "a.r").read_text() == "a.r" and (tmp_path / "b.r").read_text() == "b.r" and not os.listdir(tmp_path / "Out")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("twins", [("credits", "licences"), ("credits.r", "licences.r")])
+def test_two_names_of_one_file_may_both_be_old_or_both_be_ready(pond, twins):
+    pond.make(**OLD, **READY)
+    os.remove(pond.path(twins[1]))
+    os.link(pond.path(twins[0]), pond.path(twins[1]))
+    put_all(pond)
+    assert pond.there() == NEW
+
+
+def test_a_ready_file_that_is_a_target_too_by_another_name_is_refused(pond):
+    pond.make(**OLD, **READY)
+    os.remove(pond.path("credits"))
+    os.link(pond.path("film.r"), pond.path("credits"))
+    with pytest.raises(ValueError, match="comes twice"):
+        put_all(pond)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_every_signal_with_a_handler_of_the_programs_own_is_held_back_and_no_other():
+    from lobstertools import whole
+    rang = []
+    before = signal.signal(signal.SIGALRM, lambda signum, frame: rang.append(signum))
+    try:
+        with whole.held_back():
+            signal.raise_signal(signal.SIGALRM)
+            assert rang == [] and signal.getsignal(signal.SIGUSR1) == signal.SIG_DFL
+        assert rang == [signal.SIGALRM]
+    finally:
+        signal.signal(signal.SIGALRM, before)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_stop_noted_is_acted_on_also_when_putting_a_handler_back_raises(acted, monkeypatch):
+    from lobstertools import whole
+    real, rang, before = signal.signal, [], [signal.getsignal(one) for one in STOPS]
+
+    def ringing(signum, handler):
+        if handler in before and not rang:
+            rang.append(True)
+            raise Alarm("rang")
+        return real(signum, handler)
+
+    with pytest.raises(Alarm), whole.held_back():
+        signal.raise_signal(signal.SIGTERM)
+        monkeypatch.setattr(signal, "signal", ringing)
+    monkeypatch.undo()
+    assert acted == [signal.SIGTERM]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_not_put_comes_out_of_another_process_as_it_was():
+    import pickle
+
+    from lobstertools import whole
+    error = pickle.loads(pickle.dumps(whole.NotPut("x is put, but ", OSError(errno.EIO, "said the disk"), ["y"], done=True)))
+    assert (type(error), str(error), error.left, error.done, error.errno) == (
+        whole.NotPut, "x is put, but said the disk; left behind: y", ["y"], True, errno.EIO)
