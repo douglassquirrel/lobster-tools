@@ -114,7 +114,6 @@ def test_a_run_that_never_comes_to_its_end_is_given_up(scene):
         stopeach.after_each(stubborn, lambda ended: None, FULL, scene=scene, most=10)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_error_is_not_put_in_place_of_a_call_about_signals_but_a_signal_comes_after_one(scene):
     """No disk or network makes those fail, and one left out would leave the test's own process with its signals shut off."""
     from lobstertools import stopeach

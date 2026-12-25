@@ -50,7 +50,6 @@ def no_links(monkeypatch):
 
 # write_whole
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_is_written_whole_and_keeps_its_mode(pond):
     from lobstertools import whole
     pond.make(film="old")
@@ -59,7 +58,6 @@ def test_a_file_is_written_whole_and_keeps_its_mode(pond):
     assert pond.there() == {"film": "new"} and os.stat(pond.path("film")).st_mode & 0o777 == 0o640
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_that_was_not_there_has_the_mode_any_new_file_has(pond):
     from lobstertools import whole
     (pond.folder / "plain").write_text("x")
@@ -67,7 +65,6 @@ def test_a_file_that_was_not_there_has_the_mode_any_new_file_has(pond):
     assert os.stat(pond.path("film")).st_mode == os.stat(pond.path("plain")).st_mode
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_link_stays_a_link_and_its_file_is_written(pond):
     from lobstertools import whole
     pond.make(real="old")
@@ -76,7 +73,6 @@ def test_a_link_stays_a_link_and_its_file_is_written(pond):
     assert os.readlink(pond.path("film")) == "real" and pond.there() == {"film": "new", "real": "new"}
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @EITHER
 def test_a_file_stopped_anywhere_is_the_old_or_the_new_and_nothing_is_beside_it(pond, stop):
     from lobstertools import whole
@@ -90,7 +86,6 @@ def test_a_file_stopped_anywhere_is_the_old_or_the_new_and_nothing_is_beside_it(
     assert {"posix.fsync", "posix.replace"} <= set(places)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_what_could_not_be_removed_is_named(pond, monkeypatch):
     from lobstertools import whole
     pond.make(film="old")
@@ -110,7 +105,6 @@ def test_what_could_not_be_removed_is_named(pond, monkeypatch):
 
 # put_if_free
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_free_name_is_given_and_a_taken_one_is_not(pond):
     from lobstertools import whole
     pond.make(ready="new")
@@ -122,12 +116,10 @@ def test_a_free_name_is_given_and_a_taken_one_is_not(pond):
     assert pond.there() == {"film": "theirs", "ready": "new"}
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_on_a_disk_without_links_too(pond, no_links):
     test_a_free_name_is_given_and_a_taken_one_is_not(pond)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_name_somebody_takes_just_before_stays_theirs(pond, monkeypatch):
     from lobstertools import whole
     link = os.link
@@ -143,7 +135,6 @@ def test_a_name_somebody_takes_just_before_stays_theirs(pond, monkeypatch):
     assert pond.there() == {"film": "theirs", "ready": "new"}
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @EITHER
 @pytest.mark.parametrize("links", [True, False])
 def test_a_name_stopped_anywhere_is_whole_or_free(pond, stop, links, request):
@@ -171,7 +162,6 @@ def together(pond):
     whole.put_together([(pond.path(name + ".r"), pond.path(name)) for name in ("licences", "credits", "film")])
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("before", [OLD, {}, {"film": "old"}, {"credits": "old"}])
 def test_several_files_are_put_and_nothing_is_left_beside_them(pond, before):
     pond.make(**before, **READY)
@@ -179,17 +169,19 @@ def test_several_files_are_put_and_nothing_is_left_beside_them(pond, before):
     assert pond.there() == NEW
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @EITHER
 @pytest.mark.parametrize("before", [OLD, {}, {"film": "old", "credits": "old"}])
 def test_several_files_stopped_anywhere_are_all_the_old_or_all_the_new(pond, stop, before):
+    from lobstertools import whole
+
     def look(ended):
-        assert pond.there() in (NEW, dict(before, **READY))
+        named = {os.path.basename(path) for path in ended.left} if isinstance(ended, whole.NotPut) else set()
+        there = {name: text for name, text in pond.there().items() if name not in named}
+        assert there in (NEW, dict(before, **READY))
 
     stopeach.after_each(lambda: together(pond), look, stop, scene=lambda: pond.make(**before, **READY))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_main_file_is_never_there_without_the_others_even_after_a_kill(pond, monkeypatch):
     """A kill cannot be caught: what a run has done up to each of its renames is looked at from outside."""
     replace, seen = os.replace, []
@@ -206,7 +198,6 @@ def test_the_main_file_is_never_there_without_the_others_even_after_a_kill(pond,
     assert seen == [NEW]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_old_file_set_aside_that_cannot_be_removed_is_named_and_the_new_ones_stay(pond, monkeypatch):
     from lobstertools import whole
 
@@ -232,7 +223,6 @@ def acted():
         signal.signal(signum, handler)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("signum", STOPS)
 def test_a_stop_is_acted_on_after_the_steps_and_once(acted, signum):
     from lobstertools import whole
@@ -245,7 +235,6 @@ def test_a_stop_is_acted_on_after_the_steps_and_once(acted, signum):
     assert [signal.getsignal(one) for one in STOPS] == handlers
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_one_inside_another_waits_for_the_outer_one(acted):
     from lobstertools import whole
     with whole.held_back():
@@ -255,7 +244,6 @@ def test_one_inside_another_waits_for_the_outer_one(acted):
     assert acted == [signal.SIGHUP]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_stop_that_was_ignored_stays_ignored(acted):
     from lobstertools import whole
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
@@ -265,7 +253,6 @@ def test_a_stop_that_was_ignored_stays_ignored(acted):
     assert acted == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_error_in_the_steps_comes_through_and_the_stop_too(acted):
     from lobstertools import whole
     with pytest.raises(KeyError), whole.held_back():
@@ -274,7 +261,6 @@ def test_an_error_in_the_steps_comes_through_and_the_stop_too(acted):
     assert acted == [signal.SIGTERM]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_in_another_thread_it_holds_nothing_and_harms_nothing(acted):
     from lobstertools import whole
     done = []
@@ -289,7 +275,6 @@ def test_in_another_thread_it_holds_nothing_and_harms_nothing(acted):
     assert done == [True]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_stopped_anywhere_the_steps_are_all_done_or_none_and_the_handlers_are_back(pond):
     from lobstertools import whole
     before = [signal.getsignal(one) for one in STOPS if one != signal.SIGTERM]
@@ -307,7 +292,6 @@ def test_stopped_anywhere_the_steps_are_all_done_or_none_and_the_handlers_are_ba
     stopeach.after_each(steps, look, signal.SIGTERM, scene=lambda: pond.make(a="x"))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_program_started_inside_can_still_be_stopped(pond):
     from lobstertools import whole
     with whole.held_back():

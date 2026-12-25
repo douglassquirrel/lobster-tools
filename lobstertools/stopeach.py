@@ -9,7 +9,7 @@ Python 3.9 or newer, so a project may take a copy along: keep these lines.
 
 The calls are found by running, with sys.setprofile, and are not listed by who writes the test: files, folders, programs started, locks,
 signal handlers, in whatever module they are made. A signal comes just after a call has ended; an error stands in place of the call, which
-is not made. Not seen: a call that a program started makes, one made in another thread, and one that C code makes for itself."""
+is not made (but for calls about signals, which no disk makes fail). Not seen: a call that a program started makes, one made in another thread, and one that C code makes for itself."""
 import signal
 import sys
 
@@ -44,7 +44,7 @@ def one_run(run, stop, number):
         if not event.startswith("c_"):
             return
         place = place_of(call)
-        if place is None:
+        if place is None or (place.startswith("_signal.") and isinstance(stop, BaseException)):
             return
         if event == "c_call":
             calls.append(place)

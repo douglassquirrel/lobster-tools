@@ -2807,6 +2807,39 @@ Keep-warm: idle 4 hours. Mail bernstein "Idle: still needed?" and do not start m
 The Tier 3 check of these, on invented transcripts and the real clock (a request 49 minutes 30 seconds
 old returned after 61 seconds), is `kept-scripts/tier3-keep-warm-2026-12-21.sh` in the project's folder.
 
+### Two files for another project's code: `whole.py` and `stopeach.py`
+
+Not commands: two files of `lobstertools/` that another Python project may copy, each alone, into its own code (Python 3.9 or newer, the standard library).
+Keep the lines at the top, which say where the copy is from and its date. A copy, since projects here do not import each other, and some code runs on servers
+where this checkout is not.
+
+**`whole.py`** puts files in place so that no stop (Ctrl-C, SIGTERM, a closed terminal) and no full disk leaves a part of one:
+
+- `write_whole(path, data)`: the old file or the new, never a part. Written beside it, to the disk (`fsync`), and renamed. It keeps its mode; a link stays a link.
+- `put_if_free(ready, path)`: a finished file gets its name, or `FileExistsError` when somebody has it, and both stay. On a disk without hard links (exFAT) too: there a
+  kill at the wrong moment can leave an empty file of that name.
+- `put_together([(ready, path), ..., (ready, main)])`: finished files get their names, all or none, the main one last. The old main one is set aside first, so that even a
+  kill leaves no main file without the others; the old files are then beside, as `.NAME.old-…`.
+- `with held_back(): ...`: a stop that comes in it is acted on after it, by the handler that was there before. The first three do this by themselves. A
+  program started in it can be stopped as ever.
+
+After an error everything is as it was before. What could not be put back or removed is named: `NotPut`, an `OSError`, with the paths in `left`. "The files are put, but …; left
+behind" means that the new files are in place and only an old one is left over. All files are to be on one disk.
+
+**`stopeach.py`** is for tests: it runs a function again and again, and stops it at each of its calls to the system in turn, which it finds by running:
+
+```python
+def look(ended):                                    # what must hold, however the run ended
+    assert path.read_text() in ("old", "new")
+
+stopeach.after_each(run, look, signal.SIGTERM, scene=make_the_files)
+stopeach.after_each(run, look, OSError(errno.ENOSPC, "No space left on device"), scene=make_the_files)
+```
+
+A signal comes just after a call has ended; an error stands in place of the call. When `look` finds something wrong, the test fails with the place: "stopped at posix.close, call 7
+of the run". It found such a gap in `whole.py` itself as it was written. It does not see what a program that was started does, nor another thread, and
+it cannot stand for a kill (SIGKILL), after which nothing of the function runs.
+
 ## Errors and exit codes
 
 Every failure is one line on standard error, `lobster-mail <verb>: <what happened> (<what to do>)`,
@@ -2885,7 +2918,7 @@ sleep, and start `battery` as a program in two;
 heat's replace macOS's notification library with a fake that answers invented levels, and the wall clock and
 the pause, and use the same `pmset` stand-in;
 and start `heat` as a program in one. Tests pin the
-architectural line: the source names no delete, and no way of running a program but `subprocess`
+architectural line: the source names no delete (but in `whole.py`, of files it has itself just made or set aside; no code that handles mail uses it), and no way of running a program but `subprocess`
 inside `run_git` in `check.py`, which takes only reading git verbs (`stash` only as `stash list`),
 and inside `run_program` in `prepare.py`, which takes only `python3 -m venv
 --system-site-packages DIR`, `python -m pip install -r FILE` and an import line of module names,
@@ -3358,6 +3391,8 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   clean and the tests named have just passed; see "`commit-green`". Nothing that exists changes.
 - 25 December 2026: a seventeenth command, `near-tests`, prints the test files that a change concerns, for `pytest $(near-tests --for-pytest)` before
   the whole suite, and with `--commands` the commands that can load it; see "`near-tests`". Nothing that exists changes.
+- 25 December 2026: two files for another project's code, to be copied: `whole.py` (files written whole, a stop held back over a few steps) and
+  `stopeach.py` (for tests: stops a function at each of its calls to the system). No command changes.
 
 
 ## Contributing
