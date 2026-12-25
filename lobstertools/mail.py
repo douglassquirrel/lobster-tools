@@ -7,6 +7,7 @@ import contextlib
 import errno
 import fcntl
 import hashlib
+import io
 import json
 import os
 import re
@@ -15,7 +16,7 @@ import time
 import unicodedata
 from datetime import datetime, timedelta, timezone
 
-from lobstertools import config, durations, job, keepwarm, message, once
+from lobstertools import config, durations, job, keepwarm, message, once, shown
 
 VERBS = ["init", "send", "reply", "check", "list", "read", "ack", "done", "thread", "watch", "duty",
          "start", "wait", "checkin", "handover", "pace", "status"]
@@ -614,10 +615,12 @@ def gathering_until(box):
         return None
 
 
-def report_new(box, leave_out=()):
+def report_new(box, leave_out=(), most=None):
+    """The mail in new/ but for LEAVE_OUT, its count and the reminder; at MOST so many, then the urgent first."""
     found = [entry for entry in entries(box, "new") if entry["id"] not in leave_out]
-    for entry in found:
-        print(line(entry))
+    listed = found if most is None else sorted(found, key=lambda entry: not entry["urgent"])
+    for text in shown.few([line(entry) for entry in listed], most, "lobster-mail check --as %s" % box.name):
+        print(text)
     if found:
         print("%d new message%s for %s" % (len(found), "" if len(found) == 1 else "s", box.name))
     else:
@@ -1478,14 +1481,38 @@ def part_of_start(what):
         print("-- Could not read %s: %s" % (what, problem))
 
 
-def print_handover(entry):
-    print("-- Handover left by the previous session (%s), claimed and closed now:" % entry["id"])
-    data = print_file(entry["path"])
-    if not data.endswith(b"\n"):
-        print()
+def captured(report):
+    """What REPORT prints, as text."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        report()
+    return out.getvalue()
+
+
+def handover_part(entry, room=None):
+    """The part of start's report that holds a handover, in no more than ROOM bytes when it is given."""
+    with open(entry["path"], "rb") as handle:
+        data = handle.read()
+    text = data.decode("utf-8", errors="replace")
+    head = "-- Handover left by the previous session (%s), claimed and closed now:\n" % entry["id"]
+    tail = "" if text.endswith("\n") else "\n"
     if check_hash(entry["path"], data, "start") != EXIT_OK:
-        print("-- The body of this handover does not match its Body-SHA-256 header: it may be stale or altered.")
-    print()
+        tail += "-- The body of this handover does not match its Body-SHA-256 header: it may be stale or altered.\n"
+    if room is not None:
+        text = shown.cut(text, room - shown.size(head + tail) - 1)
+    return head + text + tail + "\n"
+
+
+TOO_LONG = "too long to be shown whole here. Before anything else, read all of "
+
+
+def handovers_cut(box, handovers, room):
+    """The handovers in ROOM bytes: the file of each, as it will be once closed, and what goes in of the newest."""
+    lead = ("-- This handover is %sit in:\n" % TOO_LONG if len(handovers) == 1
+            else "-- These %d handovers are %seach in:\n" % (len(handovers), TOO_LONG))
+    lead += "".join("   %s\n" % os.path.join(box.folder("done"), os.path.basename(entry["path"]))
+                    for entry in handovers)
+    return lead + handover_part(handovers[-1], room - shown.size(lead))
 
 
 def close_handovers(box, handovers):
@@ -1521,22 +1548,55 @@ def cmd_start(args):
         return EXIT_OK
     now = clock()
     print("== Mail for %s, %s ==" % (box.name, message.format_date(now)))
-    handovers, printed = [], []
-    with part_of_start("the mail in new/"):
-        handovers = [e for e in entries(box, "new") if e["from"] == box.name]
-        if not handovers:
-            print("-- No handover message from the previous session.")
-    for entry in handovers:
-        with part_of_start("the handover %s" % entry["id"]):
-            print_handover(entry)
-            printed.append(entry)
+    handovers, whole = [], []
+
+    def read_handovers():
+        with part_of_start("the mail in new/"):
+            found = [e for e in entries(box, "new") if e["from"] == box.name]
+            if not found:
+                print("-- No handover message from the previous session.")
+            for entry in found:
+                with part_of_start("the handover %s" % entry["id"]):
+                    whole.append(handover_part(entry))
+                    handovers.append(entry)
+
+    first = captured(read_handovers)
+    ids = [entry["id"] for entry in handovers]
+    room = shown.ROOM - 100 - shown.size(first)        # 100: the title
+    needed = shown.size("".join(whole))
+    for most in shown.FEWER:
+        rest = captured(lambda most=most: rest_of_start(box, now, ids, most))
+        if shown.size(rest) + min(needed, shown.LEAST_HANDOVER) <= room:
+            break
+    room -= shown.size(rest)
+    print_text(first + ("".join(whole) if needed <= room else handovers_cut(box, handovers, room)) + rest)
+    close_handovers(box, handovers)
+    return EXIT_OK
+
+
+def print_text(text):
+    """TEXT on standard output as UTF-8, whatever the session's settings say."""
+    out = getattr(sys.stdout, "buffer", None)
+    if out is None:
+        sys.stdout.write(text)
+    else:
+        sys.stdout.flush()
+        out.write(text.encode("utf-8", "replace"))
+
+
+def rest_of_start(box, now, handovers, most):
+    """What start prints after the handovers: the mail waiting and open (at MOST so many of each), the duty, what to do."""
     print("-- Waiting in new/ (from other mailboxes: report each; claim and act only as your "
           "project's rules allow, by default with the OK of the person you work for):")
     with part_of_start("the mail in new/"):
-        report_new(box, leave_out=[entry["id"] for entry in printed])
+        report_new(box, leave_out=handovers, most=most)
     print("-- Open (claimed earlier, not yet closed with done):")
     with part_of_start("the mail in open/"):
-        report_folders({"open": entries(box, "open")}, ["open"])
+        opened = entries(box, "open")
+        print("open/ (%d)" % len(opened))
+        for text in shown.few(["  " + line(entry) for entry in opened], most,
+                              "lobster-mail list --as %s --open" % box.name):
+            print(text)
     print("-- Duty:")
     state = None
     with part_of_start("the duty"):
@@ -1558,8 +1618,6 @@ def cmd_start(args):
     step3 = START_STEP3[pace] % {"me": box.name} + START_URGENT
     print(START_INSTRUCTIONS % {"me": box.name, "step0": step0, "step3": step3,
                                 "keep_warm": keepwarm.own_command()})
-    close_handovers(box, printed)
-    return EXIT_OK
 
 
 def report_duty(args, box, holder, since, last_beat, action, lines, extra=None):

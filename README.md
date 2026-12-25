@@ -575,9 +575,23 @@ lobster-mail --help; lobster-mail <verb> --help
   reason goes to standard error too); a part that cannot be read (`open/`, the duty, the pace) is one line,
   `-- Could not read …`, and the rest follows. It moves nothing but handovers, and closes them last, once all
   is printed: a `start` cut short leaves the handover for the next one. A handover whose body does not
-  match its checksum is printed, and said to be altered on standard output. Of a hook's output over 10,000
-  characters Claude Code shows the session only the first 2,000 and the name of a file with the rest (tried with
-  9,000 and 12,000, 25 December 2026): keep a handover short.
+  match its checksum is printed, and said to be altered on standard output.
+
+  **It never prints more than a session is shown.** Of a hook's output over 10,000 characters Claude Code shows the
+  session only the first 2,000 and the name of a file with the rest (tried with 9,000 and 12,000, 25 December 2026).
+  So `start` keeps within 9,500 bytes. When all of it would be longer, long lists of mail are shortened (urgent
+  messages first, then `... and 52 more: lobster-mail check --as ME`), and the handover gets the room that is left: it
+  is cut at a line, and the first lines name its file, to be read whole. Of several such handovers every file is
+  named and the newest shown. The mail waiting, the duty and what to do now are always there. A handover up to some 5,000
+  characters is shown whole:
+  ```
+  == Mail for pond, 2026-12-25T12:24:58Z ==
+  -- This handover is too long to be shown whole here. Before anything else, read all of it in:
+     …/mail/pond/done/2026-12-25-1224-pond-handover-2026-12-25-12-24z.md
+  -- Handover left by the previous session (2026-12-25-1224-pond-handover-2026-12-25-12-24z), claimed and closed now:
+  …
+  [cut here: 474 of its 608 lines are not shown]
+  ```
 
   In a run that a timer of the Claude desktop app started (a scheduled task opens in the project's folder, so the
   hook runs there too), `start --project` takes nothing: the handover is for the project's next session. It prints
@@ -3151,6 +3165,9 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   being watched. `session-check` tells first of a diary that has gone. `job wait` names the last job and how it ended, and
   refuses a queue that is not there, exit 4 (it said "empty", exit 0). `script-guard` knows `repeat` and `foreach`, a loop
   after `time` and what runs inside `${ }`, and no longer takes the words of an array for commands.
+- 25 December 2026: `lobster-mail start` keeps within what Claude Code shows a session of a hook's output. A handover too long for that is
+  cut, and its file named in the first lines: read it there. Before, a long one hid the waiting mail and what to do.
+  Anything shorter is printed as before.
 
 
 ## Contributing

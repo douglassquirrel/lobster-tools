@@ -70,7 +70,7 @@ def test_the_handover_is_still_waiting_when_start_is_stopped_before_its_end(star
     def stop(*_):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(mail, "report_folders", stop)
+    monkeypatch.setattr(mail, "report_duty_status", stop)
     with pytest.raises(KeyboardInterrupt):
         start()
     assert HID + ".md" in files_in(root / "b" / "new")

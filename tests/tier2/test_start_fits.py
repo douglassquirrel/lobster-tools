@@ -41,7 +41,6 @@ def seen_whole(out):
 LONG = "".join("line %04d of a long handover, with café in it\n" % n for n in range(1, 401))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_long_handover_is_cut_at_a_line_and_its_file_named_in_the_first_lines(b):
     b.mail("Please look")
     b.handover(LONG)
@@ -59,7 +58,6 @@ def test_a_long_handover_is_cut_at_a_line_and_its_file_named_in_the_first_lines(
     assert kept.read_text("utf-8").endswith(LONG)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_handover_of_one_endless_line_is_cut_too(b):
     b.handover("é" * 20000 + "\n")
     out = b.start()
@@ -67,7 +65,6 @@ def test_a_handover_of_one_endless_line_is_cut_too(b):
     assert "éééé" in out and "\ufffd" not in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_of_several_handovers_the_newest_is_shown_and_every_file_named(b, monkeypatch):
     monkeypatch.setenv("LOBSTER_MAIL_NOW", "2026-10-10T08:00:00+01:00")
     b.handover("older\n" + LONG, "Handover one")
@@ -83,7 +80,6 @@ def test_of_several_handovers_the_newest_is_shown_and_every_file_named(b, monkey
     assert "\nnewer\n" in out and "\nolder\n" not in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_long_list_of_mail_is_shortened_the_urgent_first_and_counted(b):
     for n in range(60):
         b.mail("Matter %02d %s" % (n, "of some length " * 10))
@@ -97,14 +93,13 @@ def test_a_long_list_of_mail_is_shortened_the_urgent_first_and_counted(b):
     assert "... and %d more: lobster-mail check --as b\n61 new messages for b\n" % (60 - listed) in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_long_list_of_open_mail_is_shortened_too(b, run, root):
     for n in range(60):
         b.mail("Matter %02d %s" % (n, "of some length " * 10))
         run("ack", "--root", str(root), "--as", "b")
     out = b.start()
     seen_whole(out)
-    assert "open/ (60)\n" in out and " more: lobster-mail list --as b open\n" in out
+    assert "open/ (60)\n" in out and " more: lobster-mail list --as b --open\n" in out
 
 
 def test_what_fits_is_printed_as_it_ever_was(b):
