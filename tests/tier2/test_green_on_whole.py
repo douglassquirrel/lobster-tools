@@ -390,20 +390,31 @@ def test_a_lock_whose_closing_fails_is_nothing_to_speak_of(den, monkeypatch):
 # Stopped anywhere
 
 DISK = OSError(28, "No space left on device")
-EVERY_PLACE = bool(os.environ.get("EVERY_PLACE"))       # all of them take a minute; without it the two that differ most are tried
-MORE = [("commits", signal.SIGTERM), ("refuses", signal.SIGTERM), ("refuses", DISK)]
 
 
-def test_a_second_stop_anywhere_does_not_keep_the_marks_from_coming_back(den, no_terminal, monkeypatch):
-    stopped_anywhere(den, "stopped", signal.SIGTERM, monkeypatch)
+@pytest.mark.parametrize("way", ["stopped", "refuses"])
+def test_a_stop_just_before_the_files_are_put_back_does_not_keep_them_from_it(den, no_terminal, way, monkeypatch):
+    """At the door of it: after a first stop, and after a refusal."""
+    from lobstertools import green
+    settle = green.Project.settle
+
+    def at_the_door(project):
+        stop(signal.SIGTERM)()
+        settle(project)
+
+    monkeypatch.setattr(green.Project, "settle", at_the_door)
+    if way == "stopped":
+        den.toy.while_testing = stop(signal.SIGHUP)
+    else:
+        den.toy.failing = {"test_a"}
+    code, _, err = code_form(den)
+    assert (code, den.read(TESTS)) == (129 if way == "stopped" else 1, WAITS) and err.endswith(BACK)
 
 
-@pytest.mark.parametrize(("way", "stop_"), [("commits", DISK)] + MORE * EVERY_PLACE)
+@pytest.mark.skipif(not os.environ.get("EVERY_PLACE"), reason="takes a minute: run with EVERY_PLACE=1 after a change to green.py or whole.py")
+@pytest.mark.parametrize(("way", "stop_"), [("commits", DISK), ("commits", signal.SIGTERM), ("refuses", DISK), ("refuses", signal.SIGTERM),
+                                            ("stopped", signal.SIGTERM)])
 def test_stopped_anywhere_the_marks_are_back_or_the_commit_is_made_and_what_is_not_so_is_said(den, no_terminal, way, stop_, monkeypatch):
-    stopped_anywhere(den, way, stop_, monkeypatch)
-
-
-def stopped_anywhere(den, way, stop_, monkeypatch):
     """A run that commits, one that refuses, or one that a first stop has ended already, with STOP_ at each of its calls to the system."""
     import shutil
 
@@ -420,8 +431,7 @@ def stopped_anywhere(den, way, stop_, monkeypatch):
             sys.setprofile(profiler)
 
     monkeypatch.setattr(den.toy, "run", unseen)
-    if not EVERY_PLACE:       # the places in held_back itself are tried in test_whole.py
-        monkeypatch.setattr(stopeach, "RECKON", stopeach.RECKON | {"signal", "pthread_sigmask"})
+
     if way == "refuses":
         den.toy.failing = {"test_a"}
     if way == "stopped":

@@ -2925,7 +2925,8 @@ fakes `-m venv`, the import check and `-m pip install` and records every call; f
 `tests/stubs/apt-get` and `tests/stubs/dpkg-deb` the same way; job's tests run the stand-in job
 `tests/stubs/jobstub` (a `/bin/sh` script, by its full path) and start `job run` as a program in a
 few, and those of `job turn --clean` ask the stand-in git `tests/stubs/worktreestub` about a toy repository; commit-green's have
-a toy git, `pytest` and `ruff` in `tests/tier2/green_helpers.py`, the toy `pytest` held to the real one by three tests; secrets' tests
+a toy git, `pytest` and `ruff` in `tests/tier2/green_helpers.py`, the toy `pytest` held to the real one by three tests (`EVERY_PLACE=1 pytest
+tests/tier2/test_green_on_whole.py` also stops it at each of its calls to the system, a minute long: after a change to `green.py` or `whole.py`); secrets' tests
 run the stand-in `tests/stubs/secretstub` the same way, against a scratch root
 with every name and value invented; each's tests link the stand-in `tests/stubs/eachstub` (a
 `/bin/sh` script that records its arguments and standard input, fails, is killed or holds on
