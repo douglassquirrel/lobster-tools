@@ -585,7 +585,6 @@ def test_who_waits_is_told_so_once_the_program_has_been_asked_unless_the_termina
     assert told[1].how == "asked" and capfd.readouterr().err == ""
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_readmes_example_removes_nothing_while_something_may_be_writing_and_clears_up_before_it_speaks(raising, capsys):
     import types
 

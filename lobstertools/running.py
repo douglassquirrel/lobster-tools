@@ -11,7 +11,8 @@ ONCE, with the signal ASK, and given TIME; any other stop meanwhile is only note
 After a stop, that goes its way then: to the handler that was there before, which raises, as a rule. After a limit, run gives back how the program
 ended: look at WHY before CODE, since a program that ends tidily when asked may end with 0. Another signal with a handler (a timer's) is handed on then too.
 
-ONE THAT WAS LEFT MAY STILL BE WRITING: do not clear up under it, but name what is to be removed when it has ended.
+ONE THAT WAS LEFT, OR LEFT SOMETHING, MAY STILL BE WRITING (MORE is True for both): do not clear up under it, but name what is to be removed when
+nothing of its group runs any more.
 TOLD hears of a stop that comes while this run waits, and of no other: not of one between two runs, nor, inside somebody's own held_back, of one
 from before. So what must be cleared up belongs in the caller's own `except` or `finally` as well.
 

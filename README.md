@@ -2846,8 +2846,8 @@ place all the same, and only an old one could not be removed or the disk did not
 
 ```python
 def then(ended):                                    # at a stop, before the stop goes its way, or when a limit was reached
-    if ended.how == running.LEFT:                   # it may still be writing there: remove nothing, but say what to do
-        print("when process %s has ended: ssh server rm -r jobs/17" % ended.pid, file=sys.stderr)
+    if ended.more:                                  # it, or what it had started, may still be writing there: remove nothing, but say what to do
+        print("when nothing of group %s runs any more: ssh server rm -r jobs/17" % ended.pid, file=sys.stderr)
     else:
         running.clear_up(["ssh", "-o", "BatchMode=yes", "server", "rm -r jobs/17"], limit=60)
     running.say(ended)                              # last, so that a terminal that is held (Ctrl-S) holds up nothing but words
@@ -2862,7 +2862,7 @@ done = running.run(["server-copy", "film", "server:jobs/17"], time=70, after=run
 - **After a limit look at `why`, not only at `code`:** a program that ends tidily when asked may end with 0, and one that was left has no code.
 - **`clear_up`** is for what must be cleared up after a stop: no stop asks it to end. A Ctrl-C leaves the *waiting*; the clearing up goes on by itself, and is named. One that could not be started, or ended with another code
   than 0, is said, with its last line. Where no file can be made (a full disk) it runs all the same.
-- **One that was left may still be writing:** do not clear up under it.
+- **One that was left, or left something behind (`more`), may still be writing:** do not clear up under it. `more` is `True` for both.
 - **`told` hears only of a stop that comes while this `run` waits,** not of one between two runs: what must be cleared up belongs in your own `except` or `finally` as well.
 - **Once is certain,** since the program has a session of its own, where no signal of the terminal's reaches it. The price: it cannot ask anything at the terminal (a password, a passphrase, ssh's question about a
   host it does not know), Ctrl-Z does not hold it, and it runs on when your command is killed outright (SIGKILL).
