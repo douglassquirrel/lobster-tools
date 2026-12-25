@@ -641,3 +641,32 @@ def test_not_put_comes_out_of_another_process_as_it_was():
     error = pickle.loads(pickle.dumps(whole.NotPut("x is put, but ", OSError(errno.EIO, "said the disk"), ["y"], done=True)))
     assert (type(error), str(error), error.left, error.done, error.errno) == (
         whole.NotPut, "x is put, but said the disk; left behind: y", ["y"], True, errno.EIO)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("name", ["write_whole", "put_if_free"])
+def test_a_file_just_made_is_undone_also_when_the_with_around_it_cannot_begin(pond, name, no_links, monkeypatch):
+    """Python 3.14 and newer tell of the start of a `with` as of a call, so stopeach puts an error there."""
+    from lobstertools import whole
+
+    class Opened:
+        def __init__(self, path, how):
+            self.handle = open(path, how)      # noqa: SIM115  (closed below)
+
+        def __enter__(self):
+            self.handle.close()
+            raise OSError(errno.EIO, "Input/output error")
+
+        def __exit__(self, *_):
+            """Never come to."""
+
+        def close(self):
+            self.handle.close()
+            raise OSError(errno.EIO, "Input/output error")
+
+    run, before, _ = WAYS[name]
+    pond.make(**before)
+    monkeypatch.setattr(whole, "open", Opened, raising=False)
+    with pytest.raises(OSError, match="Input/output error"):
+        run(whole, pond)
+    assert pond.there() == before
