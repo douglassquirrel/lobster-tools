@@ -172,14 +172,14 @@ def test_a_last_run_that_ended_badly_is_refused(den):
 # 5. A stop while git commits waits for git
 
 @pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGHUP, signal.SIGINT])
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_stop_while_git_commits_is_acted_on_after_and_the_commit_is_told(den, signum):
     committed(den, TWO)
     den.toy.while_committing = lambda: os.kill(os.getpid(), signum)
     code, out, err = den.run("-m", "f", "code.py", "--", TESTS)
     assert code == 128 + signum and len(den.toy.commits) == 1
     assert out.startswith("Committed abc0001 on main: f\n")
-    assert err == ("commit-green: a stop came while git commits: git is let finish first\n"
-                   "commit-green: stopped, after the commit was made\n")
+    assert err == "commit-green: stopped, after the commit was made\n"
     assert MARK not in den.read(TESTS)
 
 
@@ -310,10 +310,10 @@ def test_a_test_file_that_is_a_link_is_refused(den):
     assert refused(den, "--tests", "-m", "f", TESTS, code=2) == "commit-green: tests/test_x.py is a link: name the file itself\n"
 
 
-def test_names_go_to_git_as_they_are_and_the_callers_repository_does_not(den, monkeypatch):
+def test_the_callers_repository_is_not_handed_on(den, monkeypatch):
     monkeypatch.setenv("GIT_COMMON_DIR", "/elsewhere")
     seen, run = [], den.toy.run
     monkeypatch.setattr(den.toy, "run", lambda argv, env, **more: seen.append(env) or run(argv, **more))
     committed(den, TWO)
     assert den.run("-m", "f", "code.py", "--", TESTS)[0] == 0
-    assert {env.get("GIT_LITERAL_PATHSPECS") for env in seen} == {"1"} and not [env for env in seen if "GIT_COMMON_DIR" in env]
+    assert seen and not any("GIT_COMMON_DIR" in env for env in seen)

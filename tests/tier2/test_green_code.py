@@ -84,6 +84,7 @@ def test_the_line_that_brought_pytest_for_the_marks_goes_with_them(den):
 
 
 def test_another_mark_stays(den):
+    den.toy.failing = {"test_mac"}
     other = '@pytest.mark.xfail(strict=True, reason="a fault of macOS")\n'
     den.write(TESTS, WAITS + "\n\n" + other + "def test_mac():\n    pass\n")
     den.run("-m", "f", "code.py", "--", TESTS)
