@@ -4,6 +4,8 @@ that the mail waiting, the duty and what to do are always seen."""
 import pytest
 from conftest import files_in
 
+from lobstertools import mail
+
 SHOWN = 10000
 HID = "2026-10-10-0900-b-handover-2026-10-10-09-00z"
 
@@ -108,3 +110,35 @@ def test_what_fits_is_printed_as_it_ever_was(b):
     out = b.start()
     assert out.splitlines()[1].startswith("-- Handover left by the previous session (%s)" % HID)
     assert "too long" not in out and "cut here" not in out and " more: " not in out
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_long_handover_another_start_closes_meanwhile_is_still_shown(b, monkeypatch):
+    """The other start moves it after this one has read it, before this one has made it fit."""
+    b.handover(LONG)
+    report = mail.report_duty_status
+
+    def closed_meanwhile(*args):
+        here = b.path / "new" / (HID + ".md")
+        if here.exists():
+            here.rename(b.path / "done" / (HID + ".md"))
+        report(*args)
+
+    monkeypatch.setattr(mail, "report_duty_status", closed_meanwhile)
+    out = b.start()
+    seen = out[:out.index("-- The handover %s was not closed: " % HID)]
+    seen_whole(seen)
+    assert "line 0001 of" in seen and "too long to be shown whole" in seen
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_fault_in_making_it_fit_prints_everything_as_it_is(b, monkeypatch):
+    def broken(*_):
+        raise IndexError("no such line")
+
+    b.mail("Please look")
+    b.handover(LONG)
+    monkeypatch.setattr(mail.shown, "cut", broken)
+    out = b.start()
+    assert "line 0400 of" in out and "Please look" in out and "== What to do now ==" in out
+    assert (b.path / "done" / (HID + ".md")).exists()
