@@ -2255,7 +2255,7 @@ a file all pass, as do the words of an array (`names=(sleep for)`). What runs in
 `${ }` and `$(( ))`), an unquoted heredoc's `$( )`, `bash -c '…'` and
 `eval` is judged by the same rules. Wrappers are looked through and the command they run is judged:
 `env`, `nohup`, `time`, `command` (not `command -v`), `exec`, `nice`, `timeout`, `caffeinate`, `xargs`,
-`find -exec`/`-execdir`/`-ok`, `job add --`, `each --` and `secrets run --`. `xargs` and `find -exec`
+`find -exec`/`-execdir`/`-ok`, `job add --`, `job turn --` (where `{project}` at the start of an argument is the working folder), `each --` and `secrets run --`. `xargs` and `find -exec`
 running a command that passes are not loops.
 
 It never stops a session's work by a fault of its own: a command it cannot read (an unclosed quote,

@@ -75,7 +75,6 @@ def test_the_default_temporary_folders_include_tmp_and_the_scratchpads_folder():
         "a script in a temporary folder (/private/var/folders/ab/T/x.py)")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_project_in_a_clean_turns_command_is_read_as_the_working_folder(places):
     """`job turn --clean` puts the working folder in for {project} at the start of an argument (gardener's I3, 25 December 2026)."""
     script = "a script run by its path from the project or a temporary folder (./tools/run.sh)"

@@ -506,6 +506,8 @@ def unwrapped(words):
                 i = end
             i += 1
         return found
+    if name == "job":           # {project}, at the start of an argument, is the working folder to it (PROJECT in cleancopy.py)
+        rest = ["." + word[len("{project}"):] if re.match(r"\{project\}(/|\Z)", word) else word for word in rest]
     if name in ("job", "each", "secrets"):
         return unwrapped(rest[rest.index("--") + 1:]) if "--" in rest else []
     return [(words, True)]
