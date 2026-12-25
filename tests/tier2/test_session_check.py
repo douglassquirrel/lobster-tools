@@ -446,6 +446,36 @@ def test_a_project_with_no_diary_says_so(env):
     assert "DIARY.md: none in the project folder" in facts(out)
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_diary_that_has_gone_since_the_last_handover_is_told_first(env):
+    env.handover("Stopped.\n", diary=str(env.project / "DIARY.md"))
+    os.rename(env.project / "DIARY.md", env.tmp / "DIARY.md")
+    (env.project / "CLAUDE.md").write_bytes(b"x" * 40001)
+    code, out, _ = env.run("start")
+    assert code == 1
+    assert tell(out)[0] == ("DIARY.md is not there; the last handover gave 10 lines. Tell the person before writing "
+                            "a new one.")
+    assert len(tell(out)) == 2
+
+
+def test_no_diary_and_a_handover_that_gave_no_length_is_a_fact(env):
+    env.handover("Stopped.\n")
+    os.rename(env.project / "DIARY.md", env.tmp / "DIARY.md")
+    code, out, _ = env.run("start")
+    assert code == 0
+    assert "DIARY.md: none in the project folder" in facts(out)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_no_diary_and_a_mailbox_that_cannot_be_read_cannot_be_told(env):
+    (env.project / "lobster.conf").write_text("SELF=nobody-here\n", encoding="utf-8")
+    os.rename(env.project / "DIARY.md", env.tmp / "DIARY.md")
+    code, out, _ = env.run("start")
+    assert code == 3
+    assert tell(out)[0].startswith("DIARY.md is not there, and whether there was one cannot be told, since the mailbox "
+                                   "nobody-here could not be read: no mailbox nobody-here in ")
+
+
 def test_a_mailbox_that_does_not_exist_cannot_be_told(env):
     (env.project / "lobster.conf").write_text("SELF=nobody-here\n", encoding="utf-8")
     code, out, _ = env.run("start")

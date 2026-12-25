@@ -4,6 +4,7 @@ import os
 import shlex
 import time
 
+import pytest
 from job_helpers import COMMAND, NOW, STUB, dead_pid
 
 from lobstertools import job
@@ -31,8 +32,65 @@ def snapshot(top):
 
 def test_says_at_once_when_the_queue_is_empty(scene, monkeypatch):
     clock = Clock(monkeypatch)
+    scene.run("run")
     assert scene.run("wait") == (0, "Queue default is empty: nothing waiting or running\n", "")
     assert clock.sleeps == []
+
+
+LAST = "the last job, 0001, ended: exit 3 after 0s: %s A 3" % STUB
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_an_empty_queue_names_the_last_job_and_how_it_ended(scene, monkeypatch):
+    Clock(monkeypatch)
+    scene.add("A", 3)
+    scene.run("run")
+    assert scene.run("wait") == (0, "Queue default is empty: nothing waiting or running; %s\n" % LAST, "")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_queue_that_stopped_at_a_failure_says_so(scene, monkeypatch):
+    Clock(monkeypatch)
+    scene.add("A", 3)
+    scene.add("B")
+    scene.run("run")
+    assert scene.run("wait") == (0, "Queue default has 1 waiting and no runner; %s; start one in the background with:\n"
+                                    "  %s run\n" % (LAST, shlex.quote(COMMAND)), "")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_queue_that_is_not_there_is_refused_with_its_path(scene):
+    assert scene.run("wait", "--queue", "nigth") == (
+        4, "", "job: there is no queue nigth: %s is not a folder (job add makes a queue)\n" % (scene.queue.parent / "nigth"))
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("verb", ["wait", "list"])
+def test_a_folder_of_the_queue_that_cannot_be_read_is_said_not_taken_as_empty(scene, verb):
+    scene.add("A")
+    folder = scene.queue / "waiting"
+    folder.chmod(0)
+    try:
+        assert scene.run(verb) == (1, "", "job: could not read or write %s: Permission denied\n" % folder)
+    finally:
+        folder.chmod(0o755)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_job_that_ends_while_wait_looks_is_not_called_interrupted(scene, monkeypatch):
+    """The runner ends the last job, and itself, between two of the looks that wait takes at the queue."""
+    Clock(monkeypatch)
+    scene.left_running("0001", dead_pid(), held=False)
+
+    def ends_just_then(queue):
+        if scene.ids("running"):
+            folder = scene.queue / "running" / "0001"
+            (folder / "ended.json").write_text('{"ended": "%s", "exit": 0, "signal": null, "interrupted": false}' % NOW)
+            folder.rename(scene.queue / "done" / "0001")
+        return False
+
+    monkeypatch.setattr(job.Queue, "runner_active", ends_just_then)
+    assert scene.run("wait", "--timeout", "5") == (0, "Job 0001 ended: exit 0 after 0s: sleep 1\n", "")
 
 
 def test_says_at_once_when_jobs_wait_with_no_runner(scene, monkeypatch):

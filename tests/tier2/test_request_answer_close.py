@@ -5,6 +5,7 @@ import pathlib
 import subprocess
 import sys
 
+import pytest
 from request_helpers import call
 
 from lobstertools import request
@@ -81,10 +82,11 @@ def test_close_marks_every_reply_to_the_request_done(world):
     first = world.reply("b", id_, "One.\n")
     world.move("ack", "a", first)
     second = world.reply("b", id_, "Two.\n")
+    world.move("ack", "a", second)
     before = world.files()
     code, out, err = world.rq("close", "1")
     assert (code, err) == (0, "")
-    assert out == "Done %s: open/ -> done/\nDone %s: new/ -> done/\n" % (first, second)
+    assert out == "Done %s: open/ -> done/\nDone %s: open/ -> done/\n" % (first, second)
     after = world.files()
     assert sorted(after.values()) == sorted(before.values())
     assert {k for k in after if k.startswith("a/done/")} == {
@@ -96,10 +98,25 @@ def test_close_marks_every_reply_to_the_request_done(world):
 def test_close_dry_run_moves_nothing(world):
     id_ = sent(world, "b", "Asked")
     reply = world.reply("b", id_)
+    world.move("ack", "a", reply)
     before = world.files()
     code, out, err = world.rq("close", "01", "--dry-run")
     assert (code, err) == (0, "")
-    assert out == "Would move %s: new/ -> done/\n" % reply
+    assert out == "Would move %s: open/ -> done/\n" % reply
+    assert world.files() == before
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("more", [(), ("--dry-run",)])
+def test_close_is_refused_while_a_reply_waits_that_nobody_has_read(world, more):
+    id_ = sent(world, "b", "Asked")
+    world.move("ack", "a", world.reply("b", id_, "One.\n"))
+    unread = world.reply("b", id_, "Correction: do not use that release.\n")
+    before = world.files()
+    code, out, err = world.rq("close", "1", *more)
+    assert (code, out) == (3, "")
+    assert err == ("request close: a reply to request 01 waits in new/ that nobody has claimed: %s; nothing was closed. "
+                   "Read it first (lobster-mail ack ID), then close\n" % unread)
     assert world.files() == before
 
 
