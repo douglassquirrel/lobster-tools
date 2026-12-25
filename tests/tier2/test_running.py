@@ -585,7 +585,8 @@ def test_who_waits_is_told_so_once_the_program_has_been_asked_unless_the_termina
     assert told[1].how == "asked" and capfd.readouterr().err == ""
 
 
-def test_the_readmes_example_removes_nothing_where_the_program_was_left_and_clears_up_before_it_speaks(capsys):
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_readmes_example_removes_nothing_while_something_may_be_writing_and_clears_up_before_it_speaks(raising, capsys):
     import types
 
     from lobstertools import running
@@ -594,9 +595,13 @@ def test_the_readmes_example_removes_nothing_where_the_program_was_left_and_clea
     done = []
     names = {"sys": sys, "running": types.SimpleNamespace(LEFT=running.LEFT, say=lambda ended: done.append("say"), clear_up=lambda *given, **options: done.append("clear up"))}
     exec(example, names)        # noqa: S102  (our own README's)
-    names["then"](types.SimpleNamespace(how=running.KILLED, pid=12))
+    names["then"](types.SimpleNamespace(how=running.KILLED, pid=12, more=False))
     assert done == ["clear up", "say"] and capsys.readouterr().err == ""
-    names["then"](types.SimpleNamespace(how=running.LEFT, pid=12))
+    names["then"](types.SimpleNamespace(how=running.LEFT, pid=12, more=True))
     assert done == ["clear up", "say", "say"]
-    said = capsys.readouterr().err
-    assert "12" in said and "rm -r jobs/17" in said
+    assert capsys.readouterr().err == "when nothing of group 12 runs any more: ssh server rm -r jobs/17\n"
+    ended = []
+    with pytest.raises(raising, match="SIGTERM"):       # it ends when it is asked, and what it had started goes on
+        running.run(sh("sleep 1 & " + ENDS_WHEN_ASKED), time=0.9, told=lambda one: (ended.append(one), names["then"](one)))
+    assert (ended[0].how, ended[0].more) == ("asked", True) and done == ["clear up", "say", "say", "say"]
+    assert capsys.readouterr().err == "when nothing of group %d runs any more: ssh server rm -r jobs/17\n" % ended[0].pid
