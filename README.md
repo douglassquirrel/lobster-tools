@@ -2845,24 +2845,35 @@ place all the same, and only an old one could not be removed or the disk did not
 **`running.py`** runs a program and, when your command is stopped meanwhile, gives it its time:
 
 ```python
-def then(ended):                                    # at a stop, before the stop goes its way
-    running.say(ended)                              # a line on standard error, where there is something to say
-    running.clear_up(["ssh", "-o", "BatchMode=yes", "server", "rm -r jobs/17"], limit=60)
+def then(ended):                                    # at a stop, before the stop goes its way, or when a limit was reached
+    if ended.how == running.LEFT:                   # it may still be writing there: remove nothing, but say what to do
+        print("when process %s has ended: ssh server rm -r jobs/17" % ended.pid, file=sys.stderr)
+    else:
+        running.clear_up(["ssh", "-o", "BatchMode=yes", "server", "rm -r jobs/17"], limit=60)
+    running.say(ended)                              # last, so that a terminal that is held (Ctrl-S) holds up nothing but words
 
 done = running.run(["server-copy", "film", "server:jobs/17"], time=70, after=running.LEAVE, told=then)
 ```
 
-- **`run`** gives back `code`, `out`, `err` (bytes) and `how` it ended. At a Ctrl-C, a SIGTERM, a closed window or a SIGQUIT, or after `limit` seconds, the program is asked to end **once**, with the
-  signal `ask` (SIGTERM; SIGINT for pytest; `None` for one that must not be cut, git say), and given `time` seconds. Further stops are only noted. Then it is killed with what is in its group (`KILL`), or left and named
-  with its process number and the files it writes to (`LEAVE`). After `told` the stop goes its way, to the handler that was there before: it is never lost.
-- **`clear_up`** is for what must be cleared up after a stop: no stop asks it to end. A Ctrl-C leaves the *waiting*; the clearing up goes on by itself, and is named.
+- **`run`** gives back `code`, `out`, `err` (bytes), `how` it ended, and `why` it was to end before its time: `None` (it was not), `"stop"` or `"limit"`. At a Ctrl-C, a SIGTERM, a closed window or a SIGQUIT, or after
+  `limit` seconds, the program is asked to end **once**, with the signal `ask` (SIGTERM; SIGINT for pytest; `None` for one that must not be cut, git say), and given `time` seconds; who waits is told so on standard error.
+  Further stops are only noted. Then it is killed with what is in its group (`KILL`), or left and named with its process number and the files it writes to (`LEAVE`; the default for one that is not asked).
+  Then `told` is called; unless you give one, a line on standard error says what there is to say. After that a stop goes its way, to the handler that was there before: it is never lost.
+- **After a limit look at `why`, not only at `code`:** a program that ends tidily when asked may end with 0, and one that was left has no code.
+- **`clear_up`** is for what must be cleared up after a stop: no stop asks it to end. A Ctrl-C leaves the *waiting*; the clearing up goes on by itself, and is named. One that could not be started, or ended with another code
+  than 0, is said, with its last line. Where no file can be made (a full disk) it runs all the same.
+- **One that was left may still be writing:** do not clear up under it.
+- **`told` hears only of a stop that comes while this `run` waits,** not of one between two runs: what must be cleared up belongs in your own `except` or `finally` as well.
 - **Once is certain,** since the program has a session of its own, where no signal of the terminal's reaches it. The price: it cannot ask anything at the terminal (a password, a passphrase, ssh's question about a
   host it does not know), Ctrl-Z does not hold it, and it runs on when your command is killed outright (SIGKILL).
 - **A program that itself uses `run`** must be given more `time` than it gives. What has a session of its own is not seen from outside: "still runs in its group" is all that can be known.
-- What the program writes goes to files, so none that is left ends for want of a reader. It works in the main thread alone, and says so in another. It does not show what the program writes while it runs.
+- What the program writes goes to files, so none that is left ends for want of a reader. They lie in the folder for temporary files, readable by your account alone (set `tempfile.tempdir` or `TMPDIR` where that may
+  not be), and are removed at the end; those of a program that was left are yours to remove, and all stay when your command is killed outright.
+- It works in the main thread alone, and says so in another. It does not show what the program writes while it runs.
 
-**`terminal.py`** is for tests: a command at a real terminal, stopped as a person stops it, so that the system decides who hears of it. `Terminal(argv)`, then `ctrl_c()` (the command and all in its group),
-`close()` (the window closed), `term()` (the command alone), `wait(seconds)` for the exit code, `text()` for what was shown. A test that signals the command alone does not see what a Ctrl-C does to what it has started.
+**`terminal.py`** is for tests: a command at a real terminal, stopped as a person stops it, so that the system decides who hears of it. `with Terminal(argv) as window:`, then `ctrl_c()` (the command and all in its
+group), `close()` (the window closed), `term()` (the command alone), `wait(seconds)` for the exit code (-N when signal N ended it), `text()` for what was shown. At the end of the `with`, also when the test has failed,
+the command and its group are killed if they still run; what it had started outside its group is named. A test that signals the command alone does not see what a Ctrl-C does to what it has started.
 
 **`stopeach.py`** is for tests: it runs a function again and again, and stops it at each of its calls to the system in turn, which it finds by running:
 

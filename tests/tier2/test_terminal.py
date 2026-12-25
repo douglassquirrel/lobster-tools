@@ -10,7 +10,6 @@ import pytest
 from lobstertools import terminal
 
 
-
 def until(window, word):
     end = time.monotonic() + 6
     while word not in window.text():
@@ -18,7 +17,6 @@ def until(window, word):
         time.sleep(0.01)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_command_that_a_signal_ended_is_not_one_that_cleared_up_and_left_with_143():
     with terminal.Terminal(["/bin/sh", "-c", "kill -TERM $$"]) as window:
         assert window.wait(6) == -signal.SIGTERM
@@ -26,7 +24,6 @@ def test_a_command_that_a_signal_ended_is_not_one_that_cleared_up_and_left_with_
         assert window.wait(6) == 143
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_when_the_test_fails_the_command_and_its_group_are_ended_and_the_terminal_closed(capfd):
     with pytest.raises(KeyError), terminal.Terminal(["/bin/sh", "-c", "sleep 8 & echo ready; wait"]) as window:
         until(window, "ready")
@@ -42,7 +39,6 @@ def test_when_the_test_fails_the_command_and_its_group_are_ended_and_the_termina
 OUTSIDE = "import subprocess, sys, time\nother = subprocess.Popen(['/bin/sleep', '7.25'], start_new_session=True)\nprint('ready', other.pid, 'x', flush=True)\ntime.sleep(8)"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_program_out_of_its_reach_is_named_when_it_ends_the_command_and_when_waiting_is_over(capfd):
     with terminal.Terminal([sys.executable, "-c", OUTSIDE]) as window:
         until(window, " x")

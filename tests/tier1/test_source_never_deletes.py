@@ -16,7 +16,6 @@ running.py and terminal.py, for other projects' code, run the program their call
 signal that program and its own group alone ("Settled" 124); no code that handles mail uses them.
 Pinned by reading the
 source, before any test runs it."""
-import pytest  # noqa: I001  (commit-green: for the marks)
 import ast
 import pathlib
 import re
@@ -72,7 +71,6 @@ def places(name, pattern):
     return found
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_running_py_runs_a_program_only_in_watched_and_signals_only_its_group():
     assert places("running.py", RUNS) == {"": ["import subprocess"], "_watched": ["child = subprocess.Popen"]}
     assert places("running.py", re.compile(r"os\.kill|send_signal|\.kill\(|\.terminate\(")) == {
