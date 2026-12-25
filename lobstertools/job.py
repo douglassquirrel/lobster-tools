@@ -470,13 +470,6 @@ def describe_end(queue, ident):
                                 duration(began.get("started"), ended.get("ended")), command)
 
 
-def time_given(text):
-    try:
-        return durations.parse(text)
-    except durations.BadLength as error:
-        raise argparse.ArgumentTypeError(error) from None
-
-
 def parse(argv):
     parser = argparse.ArgumentParser(
         prog=PROG, allow_abbrev=False,
@@ -524,11 +517,11 @@ def parse(argv):
     sub.add_argument("--as", dest="project", metavar="PROJECT",
                      help="the project it runs for (default: SELF in the nearest lobster.conf, else "
                           "the working folder's name)")
-    sub.add_argument("--at-most", type=time_given, metavar="TIME",
+    sub.add_argument("--at-most", type=durations.argument, metavar="TIME",
                      help="wait no longer than this (90s, 10m, 1h), then run beside whoever has the "
                           "turn (default: TURN_AT_MOST in ~/.lobster-tools.conf, else as long as it "
                           "takes)")
-    sub.add_argument("--under", type=time_given, metavar="TIME",
+    sub.add_argument("--under", type=durations.argument, metavar="TIME",
                      help="you expect COMMAND to take less than this: if that is no more than "
                           "TURN_UNDER (5m unless set), it runs at once, without a turn")
     sub.add_argument("--dry-run", action="store_true",

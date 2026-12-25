@@ -1,6 +1,5 @@
 import json
 
-import pytest
 from conftest import HOSTILE, REMINDER, files_in
 
 from lobstertools import message
@@ -32,7 +31,6 @@ def test_check_with_no_new_mail_says_so(run, root, two):
     assert out.splitlines() == ["No new mail for a", REMINDER]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_check_json_gives_id_from_date_subject_and_path(run, root, mail_for_b):
     code, out, _ = run("check", "--root", str(root), "--as", "b", "--json")
     assert code == 0

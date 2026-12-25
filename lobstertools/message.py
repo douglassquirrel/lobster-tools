@@ -7,6 +7,7 @@
     Id: 2026-10-10-0829-training-video-request-11-phonemes
     In-Reply-To: <id>            (only on a reply)
     Diary-Lines: <n>             (only on a handover given --diary)
+    Urgent: yes                  (only on a message sent with --urgent)
     Body-SHA-256: <hex>
 
     <the body, exactly as the sender wrote it>
@@ -21,7 +22,8 @@ from collections import namedtuple
 from datetime import datetime, timezone
 
 REQUIRED = ["From", "To", "Date", "Subject", "Id", "Body-SHA-256"]
-ORDER = ["From", "To", "Date", "Subject", "Id", "In-Reply-To", "Diary-Lines", "Body-SHA-256"]
+ORDER = ["From", "To", "Date", "Subject", "Id", "In-Reply-To", "Diary-Lines", "Urgent", "Body-SHA-256"]
+URGENT = {"Urgent": "yes"}
 SLUG_LENGTH = 40
 
 Parsed = namedtuple("Parsed", "headers body")
@@ -52,6 +54,11 @@ def parse(data):
     if any(key not in headers for key in REQUIRED):
         return Parsed(None, data)
     return Parsed(headers, body)
+
+
+def is_urgent(headers):
+    """Whether a message's headers carry the mark; one without it, from an older lobster-mail say, is not urgent."""
+    return headers.get("Urgent") == URGENT["Urgent"]
 
 
 def slug(text):

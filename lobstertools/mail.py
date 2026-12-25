@@ -13,7 +13,7 @@ import time
 import unicodedata
 from datetime import datetime, timedelta, timezone
 
-from lobstertools import config, keepwarm, message, once
+from lobstertools import config, durations, keepwarm, message, once
 
 VERBS = ["init", "send", "reply", "check", "list", "read", "ack", "done", "thread", "watch", "duty",
          "start", "wait", "checkin", "handover", "pace", "status"]
@@ -391,7 +391,13 @@ def cmd_send(args, stdin=None):
     them = mailbox(root, args.to, "--to")
     subject = check_subject(args.subject)
     body = read_body(args.body, stdin)
-    return deliver(root, me, them, subject, body, None, args.dry_run, args.json, "Sent", "send")
+    return deliver(root, me, them, subject, body, None, args.dry_run, args.json, "Sent", "send",
+                   mark(args))
+
+
+def mark(args):
+    """The header for --urgent, if it is given."""
+    return message.URGENT if args.urgent else {}
 
 
 def parsed_message(path):
@@ -417,7 +423,7 @@ def cmd_reply(args, stdin=None):
     subject = check_subject(args.subject if args.subject is not None else subject)
     body = read_body(args.body, stdin)
     return deliver(root, me, them, subject, body, args.id, args.dry_run, args.json, "Replied",
-                   "reply")
+                   "reply", mark(args))
 
 
 def thread_entries(box, boxes=BOXES):
@@ -434,7 +440,7 @@ def thread_entries(box, boxes=BOXES):
                 found[h["Id"]] = {"id": h["Id"], "from": h["From"], "date": h["Date"],
                                   "subject": h["Subject"], "box": name,
                                   "path": os.path.join(box.folder(name), filename),
-                                  "in_reply_to": h.get("In-Reply-To")}
+                                  "urgent": message.is_urgent(h), "in_reply_to": h.get("In-Reply-To")}
     return found
 
 
@@ -484,11 +490,11 @@ def describe(box, box_name, filename):
     if parsed.headers:
         h = parsed.headers
         return {"id": h["Id"], "from": h["From"], "date": h["Date"], "subject": h["Subject"],
-                "box": box_name, "path": path, "headers": True}
+                "box": box_name, "path": path, "headers": True, "urgent": message.is_urgent(h)}
     stamp = datetime.fromtimestamp(os.path.getmtime(path)).astimezone()
     return {"id": filename.removesuffix(".md"), "from": None,
             "date": message.format_date(stamp), "subject": filename, "box": box_name,
-            "path": path, "headers": False}
+            "path": path, "headers": False, "urgent": False}
 
 
 def entries(box, box_name):
@@ -498,8 +504,8 @@ def entries(box, box_name):
 
 
 def line(entry):
-    return "%s  %s  %s  %s" % (entry["id"], entry["from"] or "(no headers)", entry["date"],
-                               entry["subject"])
+    return "%s  %s  %s  %s%s" % (entry["id"], entry["from"] or "(no headers)", entry["date"],
+                                 "URGENT: " if entry["urgent"] else "", entry["subject"])
 
 
 def watch_loop(look, now, sleep, timeout, every):
@@ -514,6 +520,26 @@ def watch_loop(look, now, sleep, timeout, every):
         if timeout and now() - start >= timeout:
             return None
         sleep(every)
+
+
+class Gathering:
+    """A look that, once there is mail, goes on for SECONDS before it says so, that one return may bring all that comes
+    in that time. AT_ONCE(found) says what is not to wait. `found` is what the last look saw, for a wait that times out
+    while gathering."""
+
+    def __init__(self, look, now, seconds, at_once):
+        self.look, self.now, self.seconds, self.at_once = look, now, seconds, at_once
+        self.found = self.since = None
+
+    def __call__(self):
+        self.found = self.look()
+        if not self.found:
+            self.since = None
+            return None
+        if self.since is None:
+            self.since = self.now()
+        due = self.now() - self.since >= self.seconds or self.at_once(self.found)
+        return self.found if due else None
 
 
 def report_new(box):
@@ -1085,12 +1111,16 @@ def cmd_wait(args):
             changed.append(read_pace(box))
         return found or changed
 
-    found = watch_loop(look, time.monotonic, time.sleep, args.timeout, args.every)
+    def at_once(found):
+        return changed or read_pace(box) != pace or any(entry["urgent"] for entry in found)
+
+    gathering = Gathering(look, time.monotonic, args.gather or 0, at_once)
+    found = watch_loop(gathering, time.monotonic, time.sleep, args.timeout, args.every) or gathering.found
     if changed:
         raise Failure(EXIT_PACE, "the pace for %s changed from %s to %s while watching; run "
                       "lobster-mail pace --as %s and follow what it says"
                       % (box.name, pace or "normal", changed[0] or "normal", box.name))
-    if found is None:
+    if not found:
         raise Failure(EXIT_UNEXPECTED, "%s; run wait again to keep watching" % nothing_from(
             box, args.senders, others[0], " after %g seconds" % args.timeout))
     return report_arrivals(args, box, action, found, "wait", level, others[0], reported)
@@ -1204,7 +1234,7 @@ def cmd_handover(args, stdin=None):
     now = clock()
     default = "Handover %s" % now.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%MZ")
     subject = check_subject(args.subject if args.subject is not None else default)
-    extra = {"Diary-Lines": str(diary_lines(args.diary))} if args.diary else None
+    extra = dict(mark(args), **({"Diary-Lines": str(diary_lines(args.diary))} if args.diary else {}))
     body = read_body(args.body, stdin)
     deliver(root, me, me, subject, body, None, args.dry_run, False, "Sent", "send", extra)
     if args.dry_run or not args.session:
@@ -1281,6 +1311,8 @@ START_STEP3 = {
    lobster-mail wait --as %(me)s --session NAME
    When it returns: ack what it lists, report it, act on it only as your project's rules allow,
    and wait again.
+   In a long run of work add --gather 10m to wait: it then returns once, ten minutes after the
+   first message, with all that came (at once for an urgent one).
    A session that cannot run a background command (each call cut off, as in the device shell)
    checks in between steps of work instead, exiting at once:
    lobster-mail checkin --as %(me)s --session NAME""",
@@ -1297,6 +1329,10 @@ START_STEP3 = {
    lobster-mail checkin --as %(me)s --session NAME
    When it lists mail: ack it, report it, and act on it only as your project's rules allow.""",
 }
+
+
+START_URGENT = """
+   Send mail with --urgent only when somebody stands idle until it is read."""
 
 
 def pace_level(box):
@@ -1367,7 +1403,7 @@ def cmd_start(args):
         step0 = START_STEP0 % {"me": box.name, "holder": state["holder"],
                                "status": reported["status"], "set": reported["set"],
                                "until": until}
-    step3 = START_STEP3[pace_level(box)] % {"me": box.name}
+    step3 = START_STEP3[pace_level(box)] % {"me": box.name} + START_URGENT
     print(START_INSTRUCTIONS % {"me": box.name, "step0": step0, "step3": step3,
                                 "keep_warm": keepwarm.own_command()})
     return EXIT_OK
@@ -1391,6 +1427,10 @@ COMMANDS = {"init": cmd_init, "send": cmd_send, "check": cmd_check, "list": cmd_
             "thread": cmd_thread, "watch": cmd_watch, "duty": cmd_duty, "start": cmd_start,
             "wait": cmd_wait, "checkin": cmd_checkin, "handover": cmd_handover, "pace": cmd_pace,
             "status": cmd_status}
+
+
+URGENT_HELP = ("mark the message urgent: listed so, and it ends a wait --gather at once; only when "
+               "somebody stands idle until it is read")
 
 
 def build_parser():
@@ -1423,12 +1463,14 @@ def build_parser():
     sub = verb("send", "send a message to another mailbox", dry_run=True)
     sub.add_argument("--to", required=True, metavar="THEM", help="the recipient mailbox")
     sub.add_argument("--subject", required=True, metavar="TEXT", help="one line, not empty")
+    sub.add_argument("--urgent", action="store_true", help=URGENT_HELP)
     sub.add_argument("body", metavar="BODY.md", help="the body file, or - for standard input")
 
     sub = verb("reply", "reply to a message in my mailbox", dry_run=True)
     sub.add_argument("id", metavar="ID")
     sub.add_argument("body", metavar="BODY.md", help="the body file, or - for standard input")
     sub.add_argument("--subject", metavar="TEXT", help="default: Re: and the original's subject")
+    sub.add_argument("--urgent", action="store_true", help=URGENT_HELP)
 
     verb("check", "list new mail, oldest first")
 
@@ -1475,6 +1517,9 @@ def build_parser():
     sub.add_argument("--timeout", type=float, default=3600, metavar="SECONDS",
                      help="give up after this long (default 3600; 0: never)")
     sub.add_argument("--every", type=float, default=5, metavar="SECONDS", help="how often to look")
+    sub.add_argument("--gather", type=durations.argument, metavar="TIME",
+                     help="once mail is there, go on waiting this long (90s, 10m, 1h) and return with "
+                          "all that came; at once for an urgent message; --timeout still ends the wait")
     sub.add_argument("--beat", default="10", metavar="MINUTES",
                      help="refresh the duty's heartbeat this often while watching (default 10; "
                           "less than --stale)")
@@ -1498,6 +1543,7 @@ def build_parser():
     sub.add_argument("--session", metavar="NAME",
                      help="the session giving up the duty (or LOBSTER_MAIL_SESSION)")
     sub.add_argument("--subject", metavar="TEXT", help="default: Handover and the UTC time")
+    sub.add_argument("--urgent", action="store_true", help=URGENT_HELP)
     sub.add_argument("--diary", metavar="FILE",
                      help="the project's DIARY.md: its length in lines is recorded in a "
                           "Diary-Lines header, which session-check compares at the next start")

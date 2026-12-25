@@ -355,7 +355,10 @@ lobster-mail --help; lobster-mail <verb> --help
   a lock on the sender's mailbox folder from choosing the id until both copies are written, so two
   sends at the same moment get `…` and `…-2`, as two sends one after another do. If the message
   was delivered but its copy for `sent/` could not be written, it exits 7 and says so: the message
-  was sent, so do not send it again.
+  was sent, so do not send it again. **`--urgent`** (on `reply` and `handover` too) adds the header
+  `Urgent: yes`: every listing then puts `URGENT: ` before the subject (`"urgent": true` with `--json`), and a
+  `wait --gather` returns at once. Only when somebody stands idle until the message is read. A message
+  without the mark, one from an older `lobster-mail` say, is not urgent.
 - **`reply ID`** is `send` to the original's sender, with `In-Reply-To` and the `Re:` subject. The
   original is not moved. Refuses a message you sent yourself, and a hand-dropped file with no
   `From` (exit 5: use `send`).
@@ -624,7 +627,10 @@ lobster-mail --help; lobster-mail <verb> --help
   itself, that is the session's own handover, and the line says to leave it for the next session
   and not wait again. Nothing by the timeout: exit 5, "run wait again". If the mailbox's pace
   (see `pace`) changes while it watches, it returns at once with exit 6, so the session reads
-  `pace` and follows it; mail found at the same look comes first. At pace relaxed it first says
+  `pace` and follows it; mail found at the same look comes first. **`--gather TIME`** (`90s`, `10m`, `1h`)
+  makes one return of several messages: once there is mail, it goes on watching for TIME, then lists all that
+  came. An urgent message, a change of pace or the `--timeout` ends the gathering at once, with what is there
+  (exit 0). With `--from`, only mail that counts starts or ends it. At pace relaxed `wait` first says
   that the routine there is `checkin` at the end of each turn, then watches anyway. A Claude Code
   session runs it as a background command, so its return wakes the session.
   ```
@@ -786,7 +792,9 @@ interactively, so each later `lobster-mail` command asks for permission until th
 Then it watches with **`wait`**, run as a background command, so that its return wakes the
 session: when it returns with mail, `ack`, report, and `wait` again; when it returns empty
 (exit 5, after an hour by default), `wait` again, without a word in chat. While it watches, it keeps
-the duty's heartbeat fresh by itself.
+the duty's heartbeat fresh by itself. **In a long run of work** it watches with `wait --gather 10m`, so
+that ten minutes' mail wakes it once, not message by message. And whoever sends marks a message
+**`--urgent`** only when somebody stands idle until it is read.
 
 A session sets a status about itself (`status`) only when a message from the project that runs
 the sessions (in the author's projects, `bernstein`) or its own project's rules tell it to, and
@@ -3037,6 +3045,10 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   session that asks, and ends with its exit code; `job list --turns` shows who has the turn; each run is a line
   in a shared record. See "`job turn`". Every `job` verb now refuses a shortened flag (`--time` for
   `--timeout`), exit 2: spell flags out. Nothing else in `job` changes.
+- 25 December 2026: `lobster-mail wait --gather 10m` goes on for ten minutes after the first message and returns once,
+  with all that came; `send`, `reply` and `handover` take `--urgent`, which ends a gathering at once and shows as
+  `URGENT: ` in every listing. The listings' JSON has a new key, `urgent`. `start` says when to use each. Without the
+  new flags nothing else changes, and older and newer versions read each other's mail.
 
 ## Contributing
 

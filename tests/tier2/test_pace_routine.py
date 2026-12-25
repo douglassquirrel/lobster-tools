@@ -1,8 +1,6 @@
 """The routine each pace prints, in the wording Squirrel approved on 18 October 2026 (PLAN.md "A
 mail pace setting"). At normal, or with no setting, nothing prints differently from before."""
 
-import pytest
-
 MEANING = {
     "eager": (
         "eager: keep watching all the time and report new mail at once, even in the middle of a task.\n"
@@ -86,7 +84,6 @@ def start(run, root):
     return out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_start_gives_step_3_for_the_pace(run, root, two):
     for level in ("eager", "relaxed"):
         pace(run, root, level)
