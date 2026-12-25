@@ -61,13 +61,14 @@ def test_start_takes_the_mailbox_name_from_the_project_folder(run, root, two):
     assert "--as NAME or --project DIR is required" in err
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_start_exits_0_and_explains_when_the_mailbox_cannot_be_read(run, root, two):
     code, out, err = run("start", "--root", str(root), "--as", "zz")
     assert code == 0
     assert "lobster-mail start: no mailbox zz in" in err
-    assert out == ("== Mail for zz ==\nThe mailbox could not be read (the reason is on standard "
-                   "error). Tell the person you work for, then carry on as the project's guidance "
-                   "says.\n")
+    reason = err.strip()[len("lobster-mail start: "):]
+    assert out == ("== Mail for zz ==\nThe mailbox could not be read: %s. Tell the person you work for, "
+                   "then carry on as the project's guidance says.\n" % reason)
     code, out, err = run("start", "--as", "a")                      # no root anywhere
     assert code == 0 and "no mail root" in err and "could not be read" in out
 
