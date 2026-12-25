@@ -21,6 +21,8 @@ class Toy:
     def __init__(self, top):
         self.top, self.head, self.commits, self.calls = top, {}, [], []
         self.failing, self.lint, self.git_refuses, self.while_testing = set(), "", "", lambda: None
+        self.in_setup, self.skipped, self.lint_warns, self.branch = set(), set(), "", "main"
+        self.ends, self.reached, self.while_committing = [], None, lambda: None      # exit codes to give; how many tests are reached
 
     def run(self, argv, cwd, stdout=None, **_):
         self.calls.append(argv)
@@ -28,7 +30,8 @@ class Toy:
         code, out = {"pytest": self.pytest, "ruff": self.ruff, "git": self.git}[name](argv[1:], pathlib.Path(cwd))
         if hasattr(stdout, "write"):
             stdout.write(out.encode("utf-8"))
-        return subprocess.CompletedProcess(argv, code, out.encode("utf-8"), out.encode("utf-8") if code else b"")
+        said, wrong = (b"", out.encode("utf-8")) if code and name == "git" else (out.encode("utf-8"), b"")
+        return subprocess.CompletedProcess(argv, code, said, self.lint_warns.encode("utf-8") if name == "ruff" else wrong)
 
     def ruff(self, args, cwd):
         assert (args, cwd) == (["check", "."], self.top)
@@ -45,6 +48,11 @@ class Toy:
             return (0, "%s\n" % self.top) if (self.top / ".git").exists() else (128, "fatal: not a git repository\n")
         if args == ["rev-parse", "--git-path", "commit-green"]:
             return 0, ".git/commit-green\n"
+        if args == ["symbolic-ref", "--quiet", "--short", "HEAD"]:
+            return (0, self.branch + "\n") if self.branch else (1, "")
+        if args[:2] == ["cat-file", "-p"] and args[2].startswith("HEAD:"):
+            text = self.head.get(args[2][len("HEAD:"):])
+            return (128, "fatal: path does not exist in 'HEAD'\n") if text is None else (0, text.decode("utf-8"))
         if args == ["rev-parse", "--short", "HEAD"]:
             return 0, "abc%04d\n" % len(self.commits)
         if args == ["status", "--porcelain=v1", "-z", "--untracked-files=all"]:
@@ -64,6 +72,7 @@ class Toy:
                 else:
                     del self.head[path]
             self.commits.append((args[4], files))
+            self.while_committing()
             return 0, ""
         raise AssertionError("git %r" % args)
 
@@ -71,6 +80,7 @@ class Toy:
 
     def pytest(self, args, cwd):
         assert cwd == self.top
+        args = [a for a in args if a != "--maxfail=0"]          # whatever the project's own settings ask; it makes no difference here
         assert args[:5] == ["-q", "-p", "no:cacheprovider", "-o", "junit_family=xunit1"]
         report, named = args[5][len("--junitxml="):], [a for a in args[6:] if a != "--no-cov"]
         cases, unloadable = [], False
@@ -81,19 +91,23 @@ class Toy:
                 unloadable = True
                 cases.append(("", path[:-3].replace("/", "."), path, None, "error", "collection failure"))
                 continue
-            for function, line in functions(text):
-                if only in ("", function):
-                    cases += self.outcomes(path, text, function, line)
+            for owner, function, line in functions(text):
+                full = "::".join([*owner, function])
+                if only == "" or full == only or full.startswith(only + "::"):
+                    cases += self.outcomes(".".join([path[:-3].replace("/", "."), *owner]), path, text, function, line)
         if unloadable:
             cases = [c for c in cases if c[4] == "error"]
+        cases = cases[:self.reached]
         with contextlib.suppress(IndexError):
             self.while_testing()
         write_report(report, cases)
         bad = [c for c in cases if c[4] in ("failure", "error")]
         code = 2 if unloadable else 1 if bad else 0 if cases else 5
+        if self.ends:
+            code = self.ends.pop(0) or code
         return code, "".join("FAILED %s::%s - %s\n" % (c[2], c[1], c[5]) for c in bad) + "%d ran\n" % len(cases)
 
-    def outcomes(self, path, text, function, line):
+    def outcomes(self, owner, path, text, function, line):
         """One case for a function, or two for one with `cases` in its name, as a parametrized test has."""
         waits = MARK.strip() in text.splitlines()[line].strip()
         names = [function + "[1]", function + "[2]"] if "cases" in function else [function]
@@ -102,19 +116,28 @@ class Toy:
             kind, said = ("failure", "assert 1 == 2") if fails else ("", "")
             if waits:
                 kind, said = ("xfail", "") if fails else ("failure", "[XPASS(strict)] waiting for the code")
-            yield "tests.test_x", name, path, line, kind, said
+            if function in self.in_setup:
+                kind, said = ("xfail", "") if waits else ("error", 'failed on setup with "NameError: x"')
+            if function in self.skipped:
+                kind, said = "skipped", "not on a Mac"
+            yield owner, name, path, line, kind, said
 
 
 def functions(text):
-    """(name, line counted from 0 of its first decorator or def) of each test."""
-    return [(node.name, min([d.lineno for d in node.decorator_list] + [node.lineno]) - 1)
-            for node in ast.walk(ast.parse(text)) if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")]
+    """(the classes it is in, name, line counted from 0 of its first decorator or def) of each test."""
+    def inside(node, owner):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.ClassDef):
+                yield from inside(child, [*owner, child.name])
+            elif isinstance(child, ast.FunctionDef) and child.name.startswith("test_"):
+                yield owner, child.name, min([d.lineno for d in child.decorator_list] + [child.lineno]) - 1
+    return list(inside(ast.parse(text), []))
 
 
 def write_report(path, cases):
     lines = ['<?xml version="1.0" encoding="utf-8"?>\n<testsuites name="pytest tests"><testsuite name="pytest">']
     for classname, name, file, line, kind, said in cases:
-        inside = {"": "", "xfail": '<skipped type="pytest.xfail" message="waiting for the code" />'}.get(
+        inside = {"": "", "skipped": '<skipped type="pytest.skip" message=%s />' % quoteattr(said), "xfail": '<skipped type="pytest.xfail" message="waiting for the code" />'}.get(
             kind, "<%s message=%s>more</%s>" % (kind, quoteattr(said), kind))
         lines.append("<testcase classname=%s name=%s file=%s%s time=\"0.0\">%s</testcase>" % (
             quoteattr(classname), quoteattr(name), quoteattr(file), "" if line is None else ' line="%d"' % line, inside))

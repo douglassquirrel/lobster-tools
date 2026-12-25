@@ -28,22 +28,24 @@ def refused(den, *argv, code=1):
     return err
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_marks_come_off_and_code_and_tests_are_committed(den):
     den.write("README.md", "more\n")
     code, out, err = den.run("-m", "f gives two", "code.py", "--", TESTS)
     assert code == 0, err
     assert den.toy.commits == [("f gives two", {"code.py": b"def f():\n    return 2\n", TESTS: OFF.encode()})]
     assert den.read(TESTS) == OFF
-    assert out == ("Committed abc0001 f gives two\n  code.py\n  tests/test_x.py\n  ruff is clean; 2 tests passed\n"
+    assert out == ("Committed abc0001 on main: f gives two\n  code.py\n  tests/test_x.py\n  ruff is clean; 2 tests passed\n"
                    "Changed and not in this commit: README.md\n")
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_ruff_and_pytest_are_the_projects_own_and_nothing_is_pushed(den):
     den.run("-m", "f", "code.py", "--", TESTS)
     bin_ = str(den.top / ".venv" / "bin")
     ran = [call for call in den.toy.calls if call[0] != "git"]
     assert ran[0] == [bin_ + "/ruff", "check", "."]
-    assert ran[1] == [bin_ + "/pytest", "-q", "-p", "no:cacheprovider", "-o", "junit_family=xunit1",
+    assert ran[1] == [bin_ + "/pytest", "-q", "-p", "no:cacheprovider", "-o", "junit_family=xunit1", "--maxfail=0",
                       "--junitxml=" + str(den.top / ".git" / "commit-green" / "report.xml"), "--no-cov", TESTS]
     assert not [call for call in den.toy.calls if "push" in call]
 
@@ -54,19 +56,22 @@ def test_no_cov_is_given_only_where_the_project_asks_for_coverage(den):
     assert not [call for call in den.toy.calls if "--no-cov" in call]
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_test_that_fails_commits_nothing_and_says_which(den):
     den.toy.failing = {"test_new"}
     assert refused(den, "-m", "f", "code.py", "--", TESTS) == (
-        "commit-green: 1 of 2 tests failed; nothing is committed, and the marks are back:\n"
+        "commit-green: 1 of 2 tests failed; nothing is committed:\n"
         "  tests/test_x.py: test_new: assert 1 == 2\n"
-        "All of it: %s\n" % (den.top / ".git" / "commit-green" / "pytest.txt"))
+        "All of it: %s\n"
+        "commit-green: as they were again: tests/test_x.py\n" % (den.top / ".git" / "commit-green" / "pytest.txt"))
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_what_ruff_refuses_commits_nothing_and_no_test_is_run(den):
     den.toy.lint = "F401 unused import\nFound 1 error.\n"
     assert refused(den, "-m", "f", "code.py", "--", TESTS) == (
-        "commit-green: ruff is not clean; nothing is committed, and the marks are back:\n"
-        "  F401 unused import\n  Found 1 error.\n")
+        "commit-green: ruff is not clean; nothing is committed:\n"
+        "  F401 unused import\n  Found 1 error.\ncommit-green: as they were again: tests/test_x.py\n")
     assert not [call for call in den.toy.calls if call[0].endswith("pytest")]
 
 
@@ -101,14 +106,17 @@ def test_a_file_that_was_removed_can_be_named(den):
     assert den.toy.commits[0][1]["code.py"] is None
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_changed_while_the_tests_ran_is_refused(den):
     den.toy.while_testing = lambda: den.write("code.py", "half of an edit\n")
     code, _, err = den.run("-m", "f", "code.py", "--", TESTS)
     assert (code, den.toy.commits, den.read(TESTS)) == (1, [], WAITS)
-    assert err == "commit-green: code.py was changed while its tests ran; nothing is committed\n"
+    assert err == ("commit-green: code.py was changed while its tests ran; nothing is committed\n"
+                   "commit-green: as they were again: tests/test_x.py\n")
     assert den.read("code.py") == "half of an edit\n"
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_ctrl_c_puts_the_marks_back(den):
     def stop():
         raise KeyboardInterrupt
@@ -116,7 +124,7 @@ def test_ctrl_c_puts_the_marks_back(den):
     den.toy.while_testing = stop
     code, _, err = den.run("-m", "f", "code.py", "--", TESTS)
     assert (code, den.toy.commits, den.read(TESTS)) == (130, [], WAITS)
-    assert err == "commit-green: stopped; nothing is committed\n"
+    assert err == "commit-green: stopped; nothing is committed\ncommit-green: as they were again: tests/test_x.py\n"
 
 
 @pytest.mark.parametrize(("argv", "why"), [
@@ -161,10 +169,11 @@ def test_a_shortened_flag_is_refused(den):
     assert json.loads(den.snapshot())[TESTS] == WAITS
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_stop_puts_the_marks_back_too(den):
     den.toy.while_testing = lambda: os.kill(os.getpid(), signal.SIGTERM)
     before = signal.getsignal(signal.SIGTERM)
     code, _, err = den.run("-m", "f", "code.py", "--", TESTS)
     assert (code, den.toy.commits, den.read(TESTS)) == (143, [], WAITS)
-    assert err == "commit-green: stopped; nothing is committed\n"
+    assert err == "commit-green: stopped; nothing is committed\ncommit-green: as they were again: tests/test_x.py\n"
     assert signal.getsignal(signal.SIGTERM) == before

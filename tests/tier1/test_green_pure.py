@@ -37,13 +37,16 @@ def test_a_mark_in_a_string_is_not_taken_out():
     assert green.unmarked(text) == text
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_git_and_the_two_programs_are_given_nothing_but_their_argument_lists():
     from lobstertools import green
     good = [["git", "rev-parse", "--show-toplevel"], ["git", "rev-parse", "--short", "HEAD"],
+            ["git", "symbolic-ref", "--quiet", "--short", "HEAD"], ["git", "cat-file", "-p", "HEAD:tests/test_x.py"],
             ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
             ["git", "add", "--intent-to-add", "--", "a"], ["git", "commit", "--quiet", "--only", "-m", "x", "--", "a"],
             ["/p/.venv/bin/ruff", "check", "."]]
-    bad = [["git", "push"], ["git", "add", "-A"], ["git", "commit", "-am", "x"], ["git", "commit", "--quiet", "--only", "-m", "x"],
+    bad = [["git", "push"], ["git", "symbolic-ref", "HEAD", "refs/heads/x"], ["git", "cat-file", "-p", "main"],
+           ["git", "add", "-A"], ["git", "commit", "-am", "x"], ["git", "commit", "--quiet", "--only", "-m", "x"],
            ["git", "commit", "--quiet", "--only", "-m", "x", "--"], ["git", "commit", "--amend"], ["git", "reset", "--hard"],
            ["git", "checkout", "--", "a"], ["/p/.venv/bin/ruff", "check", "--fix", "."], ["pytest"], ["rm", "-rf", "/"], []]
     assert [green.allowed(argv) for argv in good + bad] == [True] * len(good) + [False] * len(bad)

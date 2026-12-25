@@ -22,6 +22,7 @@ def refused(den, *argv, code=1):
     return err
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_what_fails_is_marked_and_committed_alone(den):
     den.write("code.py", "changed\n")
     code, out, err = den.run("--tests", "-m", "f gives two", "tests/test_x.py")
@@ -29,8 +30,8 @@ def test_what_fails_is_marked_and_committed_alone(den):
     marked = NEW.replace("def test_new", MARK + "def test_new")
     assert den.read("tests/test_x.py") == marked
     assert den.toy.commits == [("Tests: f gives two", {"tests/test_x.py": marked.encode()})]
-    assert out == ("Committed abc0001 Tests: f gives two\n"
-                   "  tests/test_x.py: test_new waits for the code\n"
+    assert out == ("Committed abc0001 on main: Tests: f gives two\n"
+                   "  tests/test_x.py: test_new waits for the code: assert 1 == 2\n"
                    "Changed and not in this commit: code.py\n")
 
 
@@ -140,14 +141,17 @@ def test_a_file_changed_while_its_tests_ran_is_refused_and_not_written_over(den)
     assert den.read("tests/test_x.py").endswith("# somebody else's line\n")
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_what_git_refuses_puts_the_files_back(den):
     den.toy.git_refuses = "fatal: a hook says no\n"
     assert refused(den, "--tests", "-m", "f", "tests/test_x.py", code=4) == (
-        "commit-green: git did not commit: fatal: a hook says no\n")
+        "commit-green: git did not commit: fatal: a hook says no; nothing is committed\n"
+        "commit-green: as they were again: tests/test_x.py\n")
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_dry_run_does_all_but_the_commit_and_puts_the_files_back(den):
     before = den.snapshot()
     code, out, _ = den.run("--tests", "--dry-run", "-m", "f", "tests/test_x.py")
-    assert code == 0 and out.startswith("Would commit Tests: f\n  tests/test_x.py: test_new waits for the code\n")
+    assert code == 0 and out.startswith("Would commit Tests: f\n  tests/test_x.py: test_new waits for the code: assert 1 == 2\n")
     assert den.toy.commits == [] and den.snapshot() == before
