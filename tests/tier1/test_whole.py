@@ -660,3 +660,29 @@ def test_a_file_just_made_is_undone_also_when_the_with_around_it_cannot_begin(po
     with pytest.raises(OSError, match="Input/output error"):
         run(whole, pond)
     assert pond.there() == before
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_held_back_gives_what_has_come_so_far(acted):
+    """For who waits inside it, and must know that a stop is there (Request 67)."""
+    from lobstertools import whole
+    with whole.held_back() as came:
+        assert came == []
+        signal.raise_signal(signal.SIGHUP)
+        assert came == [signal.SIGHUP] and acted == []
+    assert acted == [signal.SIGHUP]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_held_back_in_another_thread_gives_an_empty_list():
+    from lobstertools import whole
+    seen = []
+
+    def work():
+        with whole.held_back() as came:
+            seen.append(came)
+
+    thread = threading.Thread(target=work)
+    thread.start()
+    thread.join()
+    assert seen == [[]]
