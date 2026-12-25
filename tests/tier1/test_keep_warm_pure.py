@@ -366,7 +366,7 @@ def test_a_file_that_cannot_be_read_says_so(tmp_path):
 
 def test_a_big_file_is_read_from_its_end_and_no_further_than_it_must(tmp_path, monkeypatch):
     from lobstertools import context, keepwarm
-    body = "".join(line(n, n % 100) for n in range(100000))
+    body = "".join(line(n, n % 100) for n in range(1000)) * 100
     path = readings_file(tmp_path, data=(body + line(100000, 77)).encode("utf-8"))
     taken = []
     real = context.lines_from_the_end

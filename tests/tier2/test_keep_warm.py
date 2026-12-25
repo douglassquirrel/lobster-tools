@@ -431,7 +431,7 @@ def test_the_readings_file_is_never_written_and_nothing_of_it_but_its_figures_is
 def test_a_file_of_a_hundred_thousand_lines_is_no_trouble(desk):
     desk.transcript(human(0), reply(10))
     desk.time = 20
-    readings(desk, "".join(reading(n, n % 100) for n in range(100000)), reading(0, 100))
+    readings(desk, "".join(reading(n, n % 100) for n in range(1000)) * 100, reading(0, 100))
     assert desk.run() == (5, USED, "")
 
 
