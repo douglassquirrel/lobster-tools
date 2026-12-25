@@ -2442,7 +2442,8 @@ diary: NONE.md cannot be read: No such file or directory; nothing written (run i
 | 1 | The diary could not be written; the message says whether part of the entry is there |
 | 2 | Refused, nothing written: no diary there, or one not readable or not UTF-8; an entry empty, not UTF-8, or of several lines without `--title`; an empty title or one of two lines; a code block never closed, in the diary or the entry |
 
-A time in the middle of a sentence is still yours to read from the clock (`date -u +%H:%MZ`).
+A time in the middle of a sentence is still yours to read from the clock (`date -u +%H:%MZ`). The variable
+`LOBSTER_DIARY_NOW` gives another time: it is the tests' own, never for a real diary.
 
 ### `move-history`: move old history out of a diary or plan
 
