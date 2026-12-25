@@ -4,9 +4,10 @@ from bernstein; PLAN.md "Settled" 64-69).
 A queue is a folder, `jobs/NAME/` under the working folder unless --dir says otherwise, holding one
 folder per job in `waiting/`, `running/`, `done/` or `cancelled/`, moved between them by rename. A
 job's folder holds `job.json` (its arguments, its working folder, when it was added, --go-on), and,
-as it goes, `started.json`, `output` (its stdout and stderr together) and `ended.json` (its exit
-code, or the signal that ended it, and when), or `cancelled.json`. Nothing is ever deleted or
-rewritten. `job run`, which a session starts in the background, runs the queue and ends when it is
+as it goes, `job.lock`, `started.json`, `output` (its stdout and stderr together) and `ended.json`
+(its exit code, or the signal that ended it, and when), or `cancelled.json`. The job itself holds
+the lock on `job.lock`, so whether one whose runner stopped still runs is not judged by its process
+number, which the system can give to another program. Nothing is ever deleted or rewritten. `job run`, which a session starts in the background, runs the queue and ends when it is
 empty: there is no daemon. Commands are started from run_job alone, from the arguments as given,
 never through a shell; a running job is stopped from stop_job alone, with SIGTERM to its process
 group. L1 is about mail messages and does not bear on this ("Settled" 63).
@@ -36,6 +37,8 @@ DEFAULT_QUEUE = "default"
 USAGE = "job %s [--queue NAME] -- COMMAND [ARG ...]"
 LOCK_TRIES, LOCK_PAUSE = 5, 0.05
 GRACE = 5   # seconds job wait gives a runner started just before it to take its lock
+JOB_LOCK = "job.lock"
+STILL_RUNS, HAS_ENDED, NOT_KNOWN = "still running", "interrupted", "not known whether it still runs"
 now = time.monotonic
 sleep = time.sleep
 
@@ -215,12 +218,9 @@ def describe(queue, which, ident):
     if which == "running":
         began = queue.read(which, ident, "started.json") or {}
         pid = began.get("pid")
-        if queue.runner_active():
-            state = "running"
-        else:
-            state = "no runner: %s" % ("still running" if alive(pid) else "interrupted")
-        return "%s  since %s, process %s, %s  %s" % (ident, began.get("started", "?"), pid, state,
-                                                    command)
+        state = "running" if queue.runner_active() else "no runner: %s" % left_state(queue, ident)
+        return "%s  since %s, process %s, %s  %s" % (ident, began.get("started", "?"), pid or "?",
+                                                    state, command)
     line = "%s  added %s  %s" % (ident, saved.get("added", "?"), command)
     return line + ("  (--go-on)" if saved.get("go_on") else "")
 
@@ -289,15 +289,48 @@ def alive(pid):
     return True
 
 
-def run_job(argv, cwd, output, on_start):
+def process_number(queue, ident):
+    return (queue.read("running", ident, "started.json") or {}).get("pid")
+
+
+def left_state(queue, ident):
+    """Whether a job in running/ with no runner still runs. Its lock tells: the system drops it when
+    the job ends, and no other program can hold it. A job with no lock (an older runner started it, or
+    its runner was stopped just then) has ended when its process number is free; else it is not known."""
+    lock, pid = queue.folder("running", ident, JOB_LOCK), process_number(queue, ident)
+    if os.path.exists(lock):
+        return STILL_RUNS if locked(lock) else HAS_ENDED
+    return HAS_ENDED if pid and not alive(pid) else NOT_KNOWN
+
+
+def not_known(pid):
+    return "it is not known whether it still runs: " + (
+        "process %d is there, but may be another program" % pid if pid
+        else "its process number was not recorded")
+
+
+def interrupted(queue, ident, state):
+    """What is said of a job left in running/ that has ended, or of which that is not known."""
+    return "job %s was interrupted: its runner stopped before it ended, and %s" % (
+        ident, "it is no longer running" if state == HAS_ENDED
+        else not_known(process_number(queue, ident)))
+
+
+def run_job(argv, cwd, output, lock_path, on_start):
     """Start the job's arguments as given, never through a shell, in its own process group, with
-    its stdout and stderr to output; call on_start(pid), wait, and return its return code (a
-    signal as minus its number), or the OSError that kept it from starting."""
+    its stdout and stderr to output and the lock on lock_path held by it alone; call on_start(pid),
+    wait, and return its return code (a signal as minus its number), or the OSError that kept it
+    from starting."""
+    lock = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o644)
     try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
         process = subprocess.Popen(list(argv), cwd=cwd, stdin=subprocess.DEVNULL, stdout=output,
-                                   stderr=subprocess.STDOUT, start_new_session=True)
+                                   stderr=subprocess.STDOUT, start_new_session=True,
+                                   pass_fds=(lock,))
     except OSError as error:
         return error
+    finally:
+        os.close(lock)
     on_start(process.pid)
     return process.wait()
 
@@ -325,19 +358,22 @@ def stopped(queue, why):
 
 
 def settle_left_running(queue):
-    """A job a runner that stopped left in running/: refused while its process is there; else
-    marked interrupted, moved to done/, and the queue stops."""
+    """A job a runner that stopped left in running/: refused while it runs; else marked interrupted,
+    moved to done/, and the queue stops, so that somebody looks before the next job starts."""
     for ident in queue.ids("running"):
-        pid = (queue.read("running", ident, "started.json") or {}).get("pid")
-        if alive(pid):
+        state, pid = left_state(queue, ident), process_number(queue, ident)
+        if state == STILL_RUNS and pid:
             raise Failure(EXIT_BUSY, "job %s is still running as process %d, with no runner to "
                                      "record its end; wait for it to end, or stop it with: job "
                                      "cancel --running %s" % (ident, pid, ident))
+        if state == STILL_RUNS:
+            raise Failure(EXIT_BUSY, "job %s is still running (its process number was not recorded), "
+                                     "with no runner to record its end; wait for it to end" % ident)
+        why = interrupted(queue, ident, state)
         write_json(queue.folder("running", ident, "ended.json"),
                    {"ended": stamp(), "exit": None, "signal": None, "interrupted": True})
         os.rename(queue.folder("running", ident), queue.folder("done", ident))
-        raise stopped(queue, "job %s was interrupted: its runner stopped before it ended, and it "
-                             "is no longer running" % ident)
+        raise stopped(queue, why if state == HAS_ENDED else why + "; look before you go on")
 
 
 def run_one(queue, ident):
@@ -346,10 +382,17 @@ def run_one(queue, ident):
     argv, cwd = saved.get("argv") or [], saved.get("cwd")
     folder = queue.folder("running", ident)
     print("Job %s started: %s" % (ident, shown(argv)), flush=True)
+
+    def record_start(pid):
+        """The job runs already, so a start that cannot be recorded is told, and the job waited for."""
+        try:
+            write_json(os.path.join(folder, "started.json"), {"started": stamp(), "pid": pid})
+        except OSError as error:
+            sys.stderr.write("job: job %s runs, but its start could not be recorded: %s: %s\n"
+                             % (ident, error.strerror or error, error.filename))
+
     with open(os.path.join(folder, "output"), "xb") as output:
-        result = run_job(argv, cwd, output,
-                         lambda pid: write_json(os.path.join(folder, "started.json"),
-                                                {"started": stamp(), "pid": pid}))
+        result = run_job(argv, cwd, output, os.path.join(folder, JOB_LOCK), record_start)
         if isinstance(result, OSError):
             write_json(os.path.join(folder, "started.json"), {"started": stamp(), "pid": None})
             output.write(("job: cannot start %s in %s: %s\n"
@@ -406,10 +449,16 @@ def stop_job(pid):
 
 
 def cancel_running(queue, ident, command, dry_run):
-    pid = (queue.read("running", ident, "started.json") or {}).get("pid")
-    if not alive(pid):
+    state, pid = left_state(queue, ident), process_number(queue, ident)
+    if state == HAS_ENDED:
         raise Failure(EXIT_BUSY, "job %s is no longer running, but its runner stopped before "
                                  "recording its end; the next job run marks it interrupted" % ident)
+    if state == NOT_KNOWN and not (pid and queue.runner_active()):   # a runner vouches for its job
+        raise Failure(EXIT_BUSY, "job %s is not stopped: its runner is gone, and %s"
+                      % (ident, not_known(pid)))
+    if not pid:
+        raise Failure(EXIT_BUSY, "job %s is running, but its process number was not recorded, so it "
+                                 "cannot be stopped from here" % ident)
     if dry_run:
         print("Would send SIGTERM to job %s (process group %d): %s" % (ident, pid, command))
         return EXIT_OK
@@ -440,10 +489,9 @@ def wait(queue, args):
         if queue.runner_active():
             return None
         for ident in running:
-            pid = (queue.read("running", ident, "started.json") or {}).get("pid")
-            if not alive(pid):
-                return ["Job %s was interrupted: its runner stopped before it ended, and it is no "
-                        "longer running" % ident]
+            state = left_state(queue, ident)
+            if state != STILL_RUNS:
+                return ["J" + interrupted(queue, ident, state)[1:]]
         if not running:
             if now() - start < GRACE:
                 return None
@@ -531,6 +579,18 @@ def parse(argv):
     return parser.parse_args(argv)
 
 
+def on_queue(args, command):
+    """Do the verb on the queue it names; a file or folder that fails under it is said in plain words."""
+    queue = Queue(os.path.abspath(args.dir or "jobs"), args.queue)
+    try:
+        if args.verb == "add":
+            return add(queue, args, command)
+        return {"run": run, "list": listing, "wait": wait, "cancel": cancel}[args.verb](queue, args)
+    except OSError as error:
+        raise Failure(EXIT_FAILED, "could not read or write %s: %s"
+                      % (error.filename or queue.path, error.strerror or error)) from None
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     command = None
@@ -548,10 +608,7 @@ def main(argv=None):
                 return turn.listing(turn.turns_of(args, turn.Settings()))
             name = "job turn"
             return turn.take_turn(args, command)
-        queue = Queue(os.path.abspath(args.dir or "jobs"), args.queue)
-        if args.verb == "add":
-            return add(queue, args, command)
-        return {"run": run, "list": listing, "wait": wait, "cancel": cancel}[args.verb](queue, args)
+        return on_queue(args, command)
     except Failure as failure:
         sys.stderr.write("%s: %s\n" % (name, failure.text))
         return failure.code

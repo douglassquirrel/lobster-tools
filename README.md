@@ -1725,8 +1725,9 @@ calls are cut off after about three minutes.
 `--dir` puts the queues elsewhere). It holds one folder per job, numbered `0001`, `0002` and on (a
 number is never used twice), in `waiting/`, `running/`, `done/` or `cancelled/`, moved between them by
 rename. A job's folder holds `job.json` (the arguments, the folder it was added from, when, and
-`--go-on`), then `started.json` (when, and the process id), `output` (its standard output and error
-together) and `ended.json` (when, its exit code or the signal that ended it), or `cancelled.json`.
+`--go-on`), then `job.lock` (empty: the job holds a lock on it for as long as it runs), `started.json`
+(when, and the process id), `output` (its standard output and error together) and `ended.json` (when,
+its exit code or the signal that ended it), or `cancelled.json`.
 Nothing is deleted or rewritten. Keep `jobs/` out of git (a line in `.gitignore` or
 `.git/info/exclude`). A queue name is letters, figures, `-` and `_`.
 
@@ -1753,8 +1754,13 @@ Nothing is deleted or rewritten. Keep `jobs/` out of git (a line in `.gitignore`
 - **A runner that stops before its job ends** (the Mac restarted, the session that started it ended):
   the job is left in `running/`. Each job runs in its own process group, so it may still be running:
   `list` says "no runner: still running", and a new `run` is refused until it ends (or is stopped with
-  `cancel --running`). Once its process is gone, `list` says "interrupted", and the next `run` moves it
-  to `done/` marked interrupted, with no exit code, and stops; `run` again goes on.
+  `cancel --running`). Once it has ended, `list` says "interrupted", and the next `run` moves it
+  to `done/` marked interrupted, with no exit code, and stops; `run` again goes on. Whether it still runs
+  is asked of the lock the job holds, not of its process number, which the system can give to another
+  program: such a program is never waited for, nor sent a signal. A job with no lock to ask (an older
+  version started it, or its runner was stopped at that very moment) is "not known whether it still
+  runs" unless its number is free: `cancel --running` then stops nothing, and `run` marks it
+  interrupted, says so, and stops, so that you look before the next job starts.
 
 `--dry-run` on `add` and `cancel` says what would be done and changes nothing.
 
@@ -1815,9 +1821,9 @@ Sent SIGTERM to job 0006 (process group 84193): sleep 30; its runner records how
 | Code | Meaning |
 |------|---------|
 | 0 | Done: added, listed, cancelled; `run` ran the queue to its end (with `--go-on` jobs that failed counted); `wait` has something to report |
-| 1 | `run`: a job failed or was interrupted, and the queue stopped; `cancel --running`: the signal could not be sent |
+| 1 | `run`: a job failed or was interrupted, and the queue stopped; `cancel --running`: the signal could not be sent; a file or folder of the queue could not be read or written |
 | 2 | Bad arguments: no command after `--`, or no `--`; a queue name that could leave its folder; an id that is not a number; a negative `--timeout` |
-| 3 | Not now: another `run` holds the queue; a job is still running with no runner; `cancel` of a job running (without `--running`), already ended or already cancelled, or whose process is gone |
+| 3 | Not now: another `run` holds the queue; a job is still running with no runner; `cancel` of a job running (without `--running`), already ended or already cancelled; `cancel --running` of one that has ended with no runner, of which it is not known whether it runs, or whose process number was not recorded |
 | 4 | `cancel`: no job with that number in the queue |
 | 5 | `wait`: nothing ended before the timeout |
 
@@ -2806,9 +2812,10 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   long as it takes. It never removes a venv; a broken one is put right by hand.
 - `job` has no daemon: nothing runs a queue unless a `job run` is running. Not checked: whether a
   background `job run` outlives the Claude Code session that started it. A job left running by a
-  runner that stopped is known by its process id, which the system could in time give to another
-  process. One queue serves one project; what projects share is `job turn`. Not for a desktop
-  app session's shell, whose calls are cut off.
+  runner that stopped is known by a lock on a file it was started with: a program that closes every
+  file it was given is taken to have ended while it still runs, and one that leaves another program
+  behind counts as running until that one ends too. One queue serves one project; what projects share
+  is `job turn`. Not for a desktop app session's shell, whose calls are cut off.
 - `job turn` orders only those that use it: a suite started without it is not seen. If `job turn` is killed
   outright (SIGKILL) it cannot stop its command, which may go on beside the next. The folder of turns must be
   on a disk of this Mac (locks on a network drive are not relied on), and the record only grows.
@@ -3100,13 +3107,18 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
 - 25 December 2026: a fifteenth command, `diary add`, puts an entry in a project's `DIARY.md` with the date and time read
   from the clock; see "`diary add`". Nothing that exists changes. (Later that day: a line without a title gives the day too
   when the diary's last dated heading is of another day; and `move-history diary` counts a list item that starts with a time
-  with its Z, `15:38Z`, as a dated one, as it did `15:38`.)- 25 December 2026: `secrets set` at its prompt refuses a pasted value of more than one line, as `--stdin` did, and throws the
+  with its Z, `15:38Z`, as a dated one, as it did `15:38`.)
+- 25 December 2026: `secrets set` at its prompt refuses a pasted value of more than one line, as `--stdin` did, and throws the
   rest of the paste away. Before, it stored the first line, said the value was set, and could leave the other lines to the
   shell, which shows and remembers them. **If you ever pasted a value of several lines there, look at your shell's history,
   and set that value anew.**
 - 25 December 2026: `job turn` never starts a long run beside another. `--at-most` (and `TURN_AT_MOST`) now only says that it
   still waits and for whom; before, each run whose time had passed started beside the rest, and the Mac was overloaded. An
   `--under` run that goes on past `TURN_UNDER` is waited for. A `TURNS_DIR` that is not a full path is refused.
+- 25 December 2026: `job` asks a lock, no longer a process number, whether a job whose runner stopped still runs; see "`job`".
+  Before, a program that had been given the job's old number kept the queue shut, and `cancel --running` would have stopped
+  it. A job with no lock to ask may now be "not known whether it still runs". A queue folder that cannot be read or written
+  is a plain message, exit 1.
 
 
 ## Contributing

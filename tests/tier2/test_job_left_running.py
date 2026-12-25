@@ -24,7 +24,6 @@ def signals(monkeypatch):
     return sent
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_job_outlives_a_killed_runner_and_is_known_by_its_lock_alone(scene):
     scene.hold("A")
     scene.add("A")
@@ -44,7 +43,6 @@ def test_a_job_outlives_a_killed_runner_and_is_known_by_its_lock_alone(scene):
     assert scene.read("done", "0001", "ended.json")["interrupted"] is True
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_strangers_program_with_the_jobs_number_does_not_keep_the_queue_shut(scene):
     scene.left_running("0001", ME, held=False)
     assert "no runner: interrupted  sleep 1\n" in scene.run("list")[1]
@@ -53,7 +51,6 @@ def test_a_strangers_program_with_the_jobs_number_does_not_keep_the_queue_shut(s
     assert scene.ids("done") == ["0001"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_strangers_program_with_the_jobs_number_is_never_sent_a_signal(scene, signals):
     scene.left_running("0001", ME, held=False)
     assert scene.run("cancel", "--running", "1") == (
@@ -62,14 +59,12 @@ def test_a_strangers_program_with_the_jobs_number_is_never_sent_a_signal(scene, 
     assert signals == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_wait_says_a_job_was_interrupted_though_a_stranger_has_its_number(scene):
     scene.left_running("0001", ME, held=False)
     assert scene.run("wait", "--timeout", "0.1") == (
         0, "Job 0001 was interrupted: its runner stopped before it ended, and it is no longer running\n", "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("pid", [ME, None], ids=["a number", "no number"])
 def test_with_no_lock_to_ask_it_is_not_known_whether_the_job_runs(scene, signals, pid):
     scene.left_running("0001", pid)
@@ -90,7 +85,6 @@ def test_with_no_lock_a_number_that_is_gone_is_a_job_that_is_gone(scene):
     assert "no runner: interrupted  sleep 1\n" in scene.run("list")[1]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_cancel_running_of_a_job_with_no_number_recorded_stops_nothing(scene, signals):
     scene.left_running("0001", None, held=True)
     assert scene.run("cancel", "--running", "1") == (
@@ -110,7 +104,6 @@ def fail_to_write(monkeypatch, name):
     monkeypatch.setattr(job, "write_new", full)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_start_that_cannot_be_recorded_is_told_and_the_job_waited_for(scene, monkeypatch):
     fail_to_write(monkeypatch, "started.json")
     scene.add("A")
@@ -121,7 +114,6 @@ def test_a_start_that_cannot_be_recorded_is_told_and_the_job_waited_for(scene, m
     assert scene.read("done", "0001", "ended.json")["exit"] == 0
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_end_that_cannot_be_recorded_is_an_error_in_plain_words(scene, monkeypatch):
     fail_to_write(monkeypatch, "ended.json")
     scene.add("A")
