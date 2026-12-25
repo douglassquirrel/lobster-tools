@@ -1,6 +1,7 @@
 """near-tests: the test files of a change (in-house-tools' Request 51)."""
 import pytest
 
+WAITS = pytest.mark.xfail(strict=True, reason="waiting for the code")
 NOT_SEEN = ("near-tests: not seen: a test that reaches the change by a name put together as it runs, or through a program that is "
             "not Python. The whole suite still has to run.\n")
 
@@ -204,3 +205,15 @@ def test_files_and_since_are_not_taken_together_and_a_shortened_flag_is_refused(
 def test_without_git_it_says_so(pond, monkeypatch):
     monkeypatch.setenv("PATH", str(pond.path))
     assert pond.run() == (3, "", "near-tests: git is not there to say what changed\n")
+
+
+@pytest.mark.parametrize(("line", "leads"), [
+    pytest.param("KINDS = ('cast-net', 'reeds')", False, marks=WAITS), pytest.param("MARK = 'cast-net'", False, marks=WAITS),
+    ("CAST = os.path.join(HERE, 'cast-net')", True),
+    ("CAST = HERE / 'cast-net'", True), ("CAST = HERE.joinpath('cast-net')", True), ("CAST = '../cast-net'", True),
+    ("FAR = 'fish.py'", True)])
+def test_outside_the_tests_a_bare_word_is_a_file_only_as_part_of_a_path(pond, line, leads):
+    from near_helpers import COMMAND
+    pond.write("cast-net", COMMAND % "net", command=True)
+    pond.write("pond/reeds.py", line + "\n")
+    assert pond.near("pond/fish.py") == ["tests/test_net.py"] + (["tests/test_reeds.py"] if leads else [])
