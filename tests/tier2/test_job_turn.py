@@ -6,11 +6,13 @@ import os
 import signal
 import subprocess
 import sys
+import time
 
 import pytest
 from job_helpers import COMMAND, NOW, STUB
 
 SINCE = NOW
+WAITING = pytest.mark.xfail(strict=True, reason="waiting for the code")
 
 
 class Pond:
@@ -163,12 +165,41 @@ def test_another_queue_does_not_wait_for_this_one(pond):
 
 # --at-most and --under
 
-def test_at_most_runs_beside_the_holder_when_that_long_has_passed(pond):
-    pond.other("brook")
+@WAITING
+def test_when_at_most_has_passed_it_says_so_once_and_waits_on_until_none_runs(pond):
+    pond.at = {1200: pond.other("brook")}
     code, _, err = pond.turn("--at-most", "10m", "--", STUB, "a", "0")
     assert code == 0
-    assert err.splitlines()[1:] == ["job turn: waited 10m00s, the most asked for: running beside brook: make brook"]
-    assert [(r["how"], r["waited"]) for r in pond.record()] == [("at most", 600)]
+    assert err.splitlines()[1:] == [
+        "job turn: waited 10m00s, the most asked for, and still waiting: one long run at a time; brook has the turn since "
+        "%s: make brook (process %d; if it hangs, a person must stop it)" % (SINCE, os.getpid()),
+        "job turn: the turn is yours after 20m00s"]
+    assert [(r["how"], r["waited"]) for r in pond.record()] == [("turn", 1200)]
+
+
+@WAITING
+def test_of_three_that_wait_past_their_time_one_runs_at_every_moment(pond):      # real programs, the real clock
+    pond.patch.setenv("LOBSTER_TURN_AT_MOST", "0.1s")
+    pond.scene.hold("a")
+    started = [pond.program("brook", STUB, "a", "0")]
+    pond.scene.wait_until(lambda: pond.scene.log())
+    started += [pond.program(name, STUB, name, "0") for name in ("mere", "fen", "tarn")]
+    pond.scene.wait_until(lambda: sum(state != "ended" for _, state in pond.states()) == 4)
+    time.sleep(1.5)                                          # each has looked again, its time long past
+    assert len(pond.scene.log()) == 1
+    pond.scene.go("a")
+    assert [program.wait(20) for program in started] == [0, 0, 0, 0]
+    log = [line.split()[:2] for line in pond.scene.log()]
+    assert [verb for verb, _ in log] == ["start", "end"] * 4 and [a for _, a in log[::2]] == [a for _, a in log[1::2]]
+
+
+@WAITING
+def test_a_run_with_a_later_number_that_already_runs_is_waited_for(pond):
+    from lobstertools import turn
+    turns = turn.Turns(str(pond.turns), "default")
+    mine, later = turns.enter("pond", "make"), turns.enter("brook", "make", "at most")       # as an older version starts one
+    turns.start(later)
+    assert [p["project"] for p in turns.start(mine)[1]] == ["brook"]
 
 
 def test_those_after_one_that_runs_beside_wait_for_it_too(pond):
@@ -189,6 +220,16 @@ def test_nobody_waits_for_one_that_runs_under(pond):
     assert pond.turn("--", STUB, "a", "0")[::2] == (0, "")
 
 
+@WAITING
+def test_one_that_runs_under_for_longer_than_the_setting_is_waited_for(pond):
+    pond.patch.setenv("LOBSTER_JOB_NOW", "2026-11-21T16:24:59+00:00")         # five minutes and a second before NOW
+    pond.at = {30: pond.other("brook", how="under")}
+    pond.patch.setenv("LOBSTER_JOB_NOW", NOW)
+    code, _, err = pond.turn("--", STUB, "a", "0")
+    assert code == 0 and pond.record()[0]["waited"] == 30
+    assert "brook runs without a turn, as short, since 2026-11-21T16:24:59+00:00: make brook" in err
+
+
 def test_under_more_than_the_setting_takes_its_turn_and_says_so(pond):
     pond.at = {30: pond.other("brook")}
     (pond.home / ".lobster-tools.conf").write_text("TURN_UNDER=2m\n")
@@ -198,12 +239,13 @@ def test_under_more_than_the_setting_takes_its_turn_and_says_so(pond):
     assert pond.record()[0]["how"] == "turn"
 
 
+@WAITING
 def test_the_most_to_wait_can_be_set_once_for_every_session_and_the_flag_wins(pond):
-    pond.other("brook")
     (pond.home / ".lobster-tools.conf").write_text("TURN_AT_MOST=2m\n")
-    assert pond.turn("--", STUB, "a", "0")[0] == 0
-    assert pond.turn("--at-most", "1m", "--", STUB, "b", "0")[0] == 0
-    assert [r["waited"] for r in pond.record()] == [120, 60]
+    pond.at = {300: pond.other("brook")}
+    assert "waited 2m00s, the most asked for, and still waiting" in pond.turn("--", STUB, "a", "0")[2]
+    pond.at = {600: pond.other("brook")}
+    assert "waited 1m00s, the most asked for, and still waiting" in pond.turn("--at-most", "1m", "--", STUB, "b", "0")[2]
 
 
 # Stopped
@@ -320,6 +362,8 @@ def test_wrong_arguments_and_shortened_flags_are_refused(pond, argv, said):
 @pytest.mark.parametrize("line, said", [
     ("TURN_AT_MOST=soon", "TURN_AT_MOST: 'soon' is not a length of time"),
     ("TURN_UNDER=0m", "TURN_UNDER: '0m' is not a length of time"),
+    pytest.param("TURNS_DIR=$HOME/turns", "TURNS_DIR: '$HOME/turns' is not a full path, so each project would have a queue of "
+                                          "its own", marks=WAITING),
     ("no equals sign", "~/.lobster-tools.conf cannot be read: line 1"),
 ])
 def test_a_wrong_setting_is_refused_before_anything_runs(pond, line, said):
