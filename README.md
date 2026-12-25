@@ -91,6 +91,9 @@ says in one line how hot the Mac is by macOS's own level, 0 (nominal) to 4 (slee
 --at-or-above 2`, run in the background, returns once it is that hot; `heat wait --below 2` returns
 once it has cooled. It only reads, and does nothing about the heat but say so.
 
+The fifteenth is **`diary`**: `diary add` puts an entry at the end of a project's `DIARY.md` with the date
+and time read from the clock, so no time in a diary is typed from memory. It only ever adds.
+
 ## Requirements
 
 - macOS with the command-line developer tools, which give `/usr/bin/python3` (Python 3.9 or
@@ -113,6 +116,7 @@ cd lobster-tools
 ./job --help
 ./wait-for-file --help
 ./heat --help
+./diary --help
 ```
 
 The command is run as `./lobster-mail` from the checkout, as every example below does; nothing
@@ -2404,6 +2408,39 @@ heat wait: error: --at-or-above must be a whole number from 0 to 4 (0 nominal, 1
 | 5 | `wait`: the timeout passed and the level asked for was not reached |
 | 130 | Stopped with Ctrl-C |
 
+### `diary add`: a diary entry whose time is read from the clock
+
+```
+diary add [--title TEXT] [--diary FILE] [--dry-run]        (the entry on standard input)
+```
+
+Run it in the project's folder. The entry goes to the end of `DIARY.md` there, or of `--diary FILE`, and the
+time before it is the clock's, in UTC with its Z: no flag gives another. It prints the line that carries the time.
+
+- **`--title TEXT`** makes a heading entry, with the text under it: `## 25 December 2026, 00:52Z — TEXT`; in a
+  diary with a `## Log` heading, whose entries are one level down, `###`. `move-history` reads both.
+- **Without it** the entry is one line, `- 00:52Z: TEXT`. Text of more than one line is refused: give it a title.
+- **It only adds,** in one write: what the diary held stays, byte for byte. It puts in the newline a last line
+  lacks, and a blank line where the entry needs one.
+- **`--dry-run`** prints the line and writes nothing.
+
+```
+$ printf -- '- Filled to the brim.\n- Next: fish.\n' | diary add --title "The pond holds water"
+## 25 December 2026, 09:04Z — The pond holds water
+$ echo "Two fish in." | diary add
+- 09:04Z: Two fish in.
+$ echo "Three fish in." | diary add --diary NONE.md
+diary: NONE.md cannot be read: No such file or directory; nothing written (run it in the project's folder, or give --diary FILE)   [exit 2]
+```
+
+| Code | Meaning |
+|------|---------|
+| 0 | Added (or shown, with `--dry-run`) |
+| 1 | The diary could not be written; the message says whether part of the entry is there |
+| 2 | Refused, nothing written: no diary there, or one not readable or not UTF-8; an entry empty, not UTF-8, or of several lines without `--title`; an empty title or one of two lines; a code block never closed, in the diary or the entry |
+
+A time in the middle of a sentence is still yours to read from the clock (`date -u +%H:%MZ`).
+
 ### `move-history`: move old history out of a diary or plan
 
 ```
@@ -3049,6 +3086,8 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   with all that came; `send`, `reply` and `handover` take `--urgent`, which ends a gathering at once and shows as
   `URGENT: ` in every listing. The listings' JSON has a new key, `urgent`. `start` says when to use each. Without the
   new flags nothing else changes, and older and newer versions read each other's mail.
+- 25 December 2026: a fifteenth command, `diary add`, puts an entry in a project's `DIARY.md` with the date and time read
+  from the clock; see "`diary add`". Nothing that exists changes.
 
 ## Contributing
 

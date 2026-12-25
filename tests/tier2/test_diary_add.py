@@ -9,7 +9,6 @@ import sys
 import pytest
 from job_helpers import COMMAND
 
-WAITING = pytest.mark.xfail(strict=True, reason="waiting for the code")
 OLD = "# DIARY — pond\n\nRunning log.\n\n## 24 December 2026, 09:00Z — Dug\n\n- Deep.\n"
 
 
@@ -34,7 +33,6 @@ def pond(tmp_path, monkeypatch):
     return add
 
 
-@WAITING
 def test_a_title_makes_a_heading_with_the_clocks_date_and_time_in_utc(pond):
     code, out, err = pond("- Filled: café, $HOME, `x`.\n- Next: fish.\n".encode(), "--title", "The water's in")
     heading = "## 25 December 2026, 00:52Z — The water's in\n"
@@ -42,20 +40,17 @@ def test_a_title_makes_a_heading_with_the_clocks_date_and_time_in_utc(pond):
     assert pond.path.read_text("utf-8") == OLD + "\n" + heading + "\n- Filled: café, $HOME, `x`.\n- Next: fish.\n"
 
 
-@WAITING
 def test_without_a_title_it_is_one_line_at_the_end(pond):
     assert pond(b"Filled.\n") == (0, "- 00:52Z: Filled.\n", "")
     assert pond.path.read_text("utf-8") == OLD + "- 00:52Z: Filled.\n"
 
 
-@WAITING
 def test_a_line_after_a_paragraph_or_a_heading_has_a_blank_one_before_it(pond):
     pond.path.write_text("# D\n\nWords.\n", "utf-8")
     assert pond(b"Filled.")[0] == 0
     assert pond.path.read_text("utf-8") == "# D\n\nWords.\n\n- 00:52Z: Filled.\n"
 
 
-@WAITING
 @pytest.mark.parametrize("ending, between", [("", "\n"), ("\n", ""), ("\n\n", "")])
 def test_the_diary_before_is_a_prefix_of_the_diary_after_whatever_its_ending(pond, ending, between):
     before = ("# D\n\n- One: \r caf\u00e9 \u2028" + ending).encode()
@@ -64,14 +59,12 @@ def test_the_diary_before_is_a_prefix_of_the_diary_after_whatever_its_ending(pon
     assert pond.path.read_bytes() == before + between.encode() + b"- 00:52Z: Two.\n"
 
 
-@WAITING
 def test_in_a_diary_with_a_log_an_entry_is_one_level_down(pond):
     pond.path.write_text("# D\n\n## Where things stand\n\nWell.\n\n## Log\n", "utf-8")
     assert pond(b"Text.", "--title", "Dug")[1] == "### 25 December 2026, 00:52Z — Dug\n"
     assert pond.path.read_text("utf-8").endswith("## Log\n\n### 25 December 2026, 00:52Z — Dug\n\nText.\n")
 
 
-@WAITING
 def test_move_history_reads_what_it_writes_as_entries(pond):
     from lobstertools import history
     assert pond(b"Text.", "--title", "Filled")[0] == 0
@@ -80,7 +73,6 @@ def test_move_history_reads_what_it_writes_as_entries(pond):
         (24, "24 December 2026, 09:00Z — Dug"), (25, "25 December 2026, 00:52Z — Filled")]
 
 
-@WAITING
 def test_another_diary_is_named_and_a_dry_run_writes_nothing(pond, tmp_path):
     other = tmp_path / "LOG BOOK.md"
     other.write_text("# D\n", "utf-8")
@@ -90,7 +82,6 @@ def test_another_diary_is_named_and_a_dry_run_writes_nothing(pond, tmp_path):
     assert other.read_text("utf-8") == "# D\n\n- 00:52Z: Text.\n" and pond.path.read_text("utf-8") == OLD
 
 
-@WAITING
 @pytest.mark.parametrize("entry, argv, said", [
     (b"", [], "the entry is empty"),
     (b" \n\t\n", ["--title", "Dug"], "the entry is empty"),
@@ -108,7 +99,6 @@ def test_an_entry_that_would_not_do_is_refused_and_the_diary_unchanged(pond, ent
     assert pond.path.read_text("utf-8") == OLD
 
 
-@WAITING
 def test_a_diary_not_there_is_refused_and_none_is_made(pond, tmp_path):
     code, out, err = pond(b"Text.", "--diary", "NONE.md")
     assert (code, out) == (2, "")
@@ -117,7 +107,6 @@ def test_a_diary_not_there_is_refused_and_none_is_made(pond, tmp_path):
     assert not (tmp_path / "NONE.md").exists()
 
 
-@WAITING
 def test_a_diary_that_cannot_be_read_or_is_not_utf_8_is_refused_unchanged(pond):
     pond.path.chmod(0)
     code, _, err = pond(b"Text.")
@@ -129,7 +118,6 @@ def test_a_diary_that_cannot_be_read_or_is_not_utf_8_is_refused_unchanged(pond):
     assert pond.path.read_bytes() == b"caf\xe9\n"
 
 
-@WAITING
 def test_a_diary_that_cannot_be_written_is_exit_1(pond):
     pond.path.chmod(0o444)
     code, out, err = pond(b"Text.")
@@ -137,7 +125,6 @@ def test_a_diary_that_cannot_be_written_is_exit_1(pond):
     assert (code, out) == (1, "") and "DIARY.md cannot be written: Permission denied; nothing written" in err
 
 
-@WAITING
 def test_the_program_runs_from_any_folder_on_the_real_clock(pond, tmp_path, monkeypatch):
     monkeypatch.delenv("LOBSTER_DIARY_NOW")
     program = os.path.join(os.path.dirname(COMMAND), "diary")
@@ -149,14 +136,12 @@ def test_the_program_runs_from_any_folder_on_the_real_clock(pond, tmp_path, monk
     assert helped.returncode == 0 and "--title" in helped.stdout
 
 
-@WAITING
 def test_an_empty_diary_takes_an_entry_at_its_first_line(pond):
     pond.path.write_bytes(b"")
     assert pond(b"Text.")[0] == 0
     assert pond.path.read_bytes() == b"- 00:52Z: Text.\n"
 
 
-@WAITING
 @pytest.mark.parametrize("write, said", [
     (lambda fd, data: 5, ("the disk took only part of it; 5 of the entry's 16 bytes are at its end: look there before "
                           "trying again")),
