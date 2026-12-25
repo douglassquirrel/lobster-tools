@@ -5,7 +5,7 @@ and its import check, from run_program in prepare.py and nowhere else ("Settled"
 `apt-get download` and `dpkg-deb -x`, from run_program in fetchdeb.py and nowhere else ("Settled"
 54). job starts the commands a person queues, from run_job in job.py and nowhere else: L1 is about
 mail messages and does not bear on it ("Settled" 63, 64). secrets runs the command a person gives
-`secrets run`, from run_command in secrets.py and nowhere else ("Settled" 73). each runs the
+`secrets run` or `job turn`, from run_command in secrets.py and nowhere else ("Settled" 73, 114). each runs the
 command a person gives it once per item, from run_item in each.py and nowhere else ("Settled" 85).
 battery runs `pmset -g batt`, which only reads, from run_pmset in battery.py and nowhere else, and
 run_pmset takes no argument list from outside ("Settled" 91).

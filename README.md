@@ -46,6 +46,8 @@ the Mac that runs long jobs one after another: `job add -- COMMAND` queues one, 
 the background) runs the queue until it is empty, `job wait` (in the background, as `lobster-mail
 wait` is) returns when a job ends, `job list` shows the queue and `job cancel` takes a job off it.
 Each job's output, exit code and times are kept in the queue's folder. No hand-typed waiting loop.
+**`job turn -- COMMAND`** is for one command at a time over every project (test suites, say): it waits its
+turn, runs COMMAND in this session, ends with its exit code, and leaves a line in a shared record.
 
 The seventh is **`wait-for-file`**, which returns when a file appears and, with `--stable`, has
 stopped growing, so a delivery half-written is not taken for a whole one. The path is taken whole,
@@ -726,7 +728,8 @@ lobster-mail --help; lobster-mail <verb> --help
 `~/.lobster-tools.conf` (copy `lobster-tools.conf.example`): `KEY=value` lines, `#` comments,
 optional quotes, a leading `~` for your home folder. For `lobster-mail`, one setting, `MAIL_ROOT`;
 `session-check start` also reads `CODE_DIR` (the folder that holds the tools projects, where it
-finds a project's claws), and `secrets` reads `SECRETS_ROOT`. The file is read,
+finds a project's claws), `secrets` reads `SECRETS_ROOT`, and `job turn` reads `TURNS_DIR`, `TURN_AT_MOST`
+and `TURN_UNDER`. The file is read,
 never run. A line that is not `KEY=value` is reported with its number. With no setting, no flag
 and no variable, `~/mnt/mail` is the root if that folder exists.
 
@@ -1803,6 +1806,83 @@ Sent SIGTERM to job 0006 (process group 84193): sleep 30; its runner records how
 | 4 | `cancel`: no job with that number in the queue |
 | 5 | `wait`: nothing ended before the timeout |
 
+### `job turn`: one command at a time over every project
+
+```
+job turn [--queue NAME] [--dir DIR] [--as PROJECT] [--at-most TIME] [--under TIME] [--dry-run] -- COMMAND [ARG ...]
+job list --turns [--queue NAME] [--dir DIR]
+```
+
+For several sessions, in several projects, that each run something heavy (a test suite) and must not run
+two at once. Put `job turn --` before the command, and nothing else is needed: no runner, no loop.
+
+```
+job turn -- .venv/bin/pytest
+```
+
+It takes a place in a queue that all projects share, waits until those before it have ended, runs the
+command **in this session** (its folder, environment, input and output, never through a shell) and ends
+with **the command's exit code**. A command that fails does not stop the queue. What `job turn` says itself
+goes to standard error, each line beginning `job turn: `; when it does not wait it says nothing.
+
+- **The wait** says how many are before it, who has the turn, since when and with what command, and says so
+  again when that changes. It looks once a second. **`job list --turns`** shows the same from anywhere.
+- **A place lasts as long as its program.** It is a locked file, and the system drops the lock when the program
+  ends, however it ends. So nothing is judged by a process number or by what a command line says (a program
+  that merely has "pytest" in its arguments is never waited for), and a session that dies leaves nothing to
+  clear: the next turn passes its place over and says whose it was.
+- **`--at-most TIME`** waits no longer than that, then runs the command all the same, beside whoever has the
+  turn, and says so. Those after it in the queue wait for it too; those before it do not.
+- **`--under TIME`** says you expect the command to take less than TIME. When that is no more than
+  `TURN_UNDER` (5 minutes unless set) it runs at once, without a turn, and nobody waits for it; when it is
+  more, it takes its turn and says so.
+- **TIME** is a number and `s`, `m` or `h`: `90s`, `10m`, `1h`.
+- **Ctrl-C or SIGTERM** while waiting gives up the place and the command never runs; while the command runs,
+  the stop is passed on to it.
+- **`--dry-run`** says whether it would wait, and for whom, and runs and writes nothing.
+- **`--as PROJECT`** is the name shown and recorded: by default `SELF` in the nearest `lobster.conf` from the
+  working folder up, else the working folder's name.
+- **Inside a turn already** (a script that itself calls `job turn`) the command runs at once: a second place
+  would wait for the first for ever.
+
+**The settings**, for every session at once, in `~/.lobster-tools.conf` (or `LOBSTER_TURNS_DIR` and so on in the
+environment); a flag wins over them:
+
+| Setting | Meaning | Unless set |
+|---|---|---|
+| `TURNS_DIR` | the folder the queues of turns are in (`--dir`) | `~/.lobster-tools/turns` |
+| `TURN_AT_MOST` | the longest any turn waits (`--at-most`) | as long as it takes |
+| `TURN_UNDER` | the longest `--under` that runs without a turn | `5m` |
+
+**The record.** When the command ends, one line of JSON is added to `runs.jsonl` in the queue's folder
+(`~/.lobster-tools/turns/default/runs.jsonl`): when it `ended`, the `project`, the `command`, `how` it came to
+run (`turn`, `at most` or `under`), the seconds it `waited` and `took`, its `exit` code, and the Mac's load over
+the last minute at the start and the end. So a suite that has grown can be told from a Mac that was busy. The
+command's arguments are in it as given: put no secret in them.
+
+From the Tier 3 check (25 December 2026, two scratch projects; `pond` had asked first):
+
+```
+$ job turn -- sh -c 'echo brook runs; exit 4'            (in brook's folder)
+job turn: waiting: 1 before this; pond has the turn since 2026-12-25T08:44:31+00:00: sh -c 'echo pond starts; sleep 3; echo pond ends; exit 1'
+job turn: the turn is yours after 3s
+brook runs
+[exit 4]
+$ job turn -- echo "pond runs"                           (after brook's job turn was killed outright)
+job turn: passed over brook, whose program is gone (it had the turn since 2026-12-25T08:44:36+00:00): sleep 2
+pond runs
+$ tail -1 ~/.lobster-tools/turns/default/runs.jsonl
+{"ended": "2026-12-25T08:44:41+00:00", "project": "brook", "command": "sleep 4", "how": "turn", "waited": 0, "took": 4, "exit": 0, "load_start": 18.88, "load_end": 17.93}
+```
+
+| Code | Meaning |
+|------|---------|
+| the command's | It ran; 128+N if signal N ended it |
+| 2 | Bad arguments or a wrong setting; nothing ran |
+| 125 | The folder of turns cannot be used; the command did not run |
+| 126, 127 | The command cannot be run; is not there |
+| 130, 143 | Stopped while waiting; the command did not run |
+
 ### `wait-for-file`: wait until a file appears
 
 ```
@@ -2539,8 +2619,8 @@ and inside `run_program` in `prepare.py`, which takes only `python3 -m venv
 and inside `run_program` in `fetchdeb.py`, which takes only `apt-get download PACKAGE...` and
 `dpkg-deb -x FILE DIR`, and inside `run_job` in `job.py`, which starts the commands a person queued,
 never through a shell (and no signal sent but from `alive` and `stop_job` there), and inside
-`run_command` in `secrets.py`, which starts the command a person gives `secrets run`, never through
-a shell, and inside `run_item` in `each.py`, which starts the command a person gives `each`, never
+`run_command` in `secrets.py`, which starts the command a person gives `secrets run` or `job turn`, never
+through a shell, and inside `run_item` in `each.py`, which starts the command a person gives `each`, never
 through a shell, and inside `run_pmset` in `battery.py`, which runs `pmset -g batt` and takes no
 argument from outside (`move-history` asks git through `run_git`, reading verbs only, and `heat` starts no
 program of its own);
@@ -2672,8 +2752,11 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
 - `job` has no daemon: nothing runs a queue unless a `job run` is running. Not checked: whether a
   background `job run` outlives the Claude Code session that started it. A job left running by a
   runner that stopped is known by its process id, which the system could in time give to another
-  process. One queue serves one project; a queue is not shared between projects. Not for a desktop
+  process. One queue serves one project; what projects share is `job turn`. Not for a desktop
   app session's shell, whose calls are cut off.
+- `job turn` orders only those that use it: a suite started without it is not seen. If `job turn` is killed
+  outright (SIGKILL) it cannot stop its command, which may go on beside the next. The folder of turns must be
+  on a disk of this Mac (locks on a network drive are not relied on), and the record only grows.
 - `secrets` keeps values in a file, not the macOS keychain, so the same set serves the Linux virtual
   machine. Masking catches a value only as it is stored, and only values of 8 characters or more. It
   does not move existing folders, merge two sets, change a claw's sign-in, or say whether two sets
@@ -2950,7 +3033,10 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
 - 25 December 2026: `move-history` takes a line for a heading only when its `#` is at the left margin, in `plan` and `diary`
   alike. Before, a wrapped list line that happened to begin with `#`, indented one to three spaces, ended a section early,
   so only its first part moved. A real heading you indent is now plain text: `--section` cannot name it (`--lines` can).
-
+- 25 December 2026: `job turn -- COMMAND` runs one command at a time over every project that uses it, in the
+  session that asks, and ends with its exit code; `job list --turns` shows who has the turn; each run is a line
+  in a shared record. See "`job turn`". Every `job` verb now refuses a shortened flag (`--time` for
+  `--timeout`), exit 2: spell flags out. Nothing else in `job` changes.
 
 ## Contributing
 

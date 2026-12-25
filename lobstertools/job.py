@@ -24,7 +24,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from lobstertools import waitfile
+from lobstertools import durations, waitfile
 
 PROG = "job"
 EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_BUSY, EXIT_MISSING, EXIT_TIMEOUT = 0, 1, 2, 3, 4, 5
@@ -33,7 +33,7 @@ JOB_ID = re.compile(r"[0-9]{1,9}\Z")
 FOLDERS = ("waiting", "running", "done", "cancelled")
 COMMAND = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), PROG)
 DEFAULT_QUEUE = "default"
-USAGE_ADD = "job add [--queue NAME] -- COMMAND [ARG ...]"
+USAGE = "job %s [--queue NAME] -- COMMAND [ARG ...]"
 LOCK_TRIES, LOCK_PAUSE = 5, 0.05
 GRACE = 5   # seconds job wait gives a runner started just before it to take its lock
 now = time.monotonic
@@ -160,11 +160,14 @@ class Queue:
         return line
 
 
-def add(queue, args, command):
+def check_command(args, command):
     if command is None or args.rest:
-        raise Failure(EXIT_USAGE, "put the command after --: %s" % USAGE_ADD)
+        raise Failure(EXIT_USAGE, "put the command after --: %s" % (USAGE % args.verb))
     if not command:
         raise Failure(EXIT_USAGE, "no command after --")
+
+
+def add(queue, args, command):
     if args.dry_run:
         print("Would add job %s to queue %s: %s" % (queue.next_id(), queue.name, shown(command)))
         return EXIT_OK
@@ -467,23 +470,31 @@ def describe_end(queue, ident):
                                 duration(began.get("started"), ended.get("ended")), command)
 
 
+def time_given(text):
+    try:
+        return durations.parse(text)
+    except durations.BadLength as error:
+        raise argparse.ArgumentTypeError(error) from None
+
+
 def parse(argv):
     parser = argparse.ArgumentParser(
-        prog=PROG,
+        prog=PROG, allow_abbrev=False,
         description="A queue of commands run one at a time, in the order added, for a session on "
                     "the Mac. 'job add -- COMMAND' queues a command; 'job run', started in the "
                     "background, runs the queue until it is empty; 'job wait', in the background, "
                     "returns when a job ends; 'job list' shows the queue; 'job cancel ID' takes a "
-                    "waiting job off it. The queue is a folder, jobs/NAME/ in the working folder.")
-    verbs = parser.add_subparsers(dest="verb", metavar="{add,run,list,wait,cancel}")
+                    "waiting job off it. The queue is a folder, jobs/NAME/ in the working folder. "
+                    "'job turn -- COMMAND' is for one command at a time over every project: it waits "
+                    "its turn, runs COMMAND itself, and ends with its exit code.")
+    verbs = parser.add_subparsers(dest="verb", metavar="{add,run,list,wait,cancel,turn}")
     verbs.required = True
 
-    def verb(name, text):
-        sub = verbs.add_parser(name, help=text, description=text)
+    def verb(name, text, folder="the folder the queues are in (default: jobs, in the working folder)"):
+        sub = verbs.add_parser(name, help=text, description=text, allow_abbrev=False)
         sub.add_argument("--queue", default=DEFAULT_QUEUE, metavar="NAME",
                          help="the queue (default: default)")
-        sub.add_argument("--dir", default="jobs", metavar="DIR",
-                         help="the folder the queues are in (default: jobs, in the working folder)")
+        sub.add_argument("--dir", metavar="DIR", help=folder)
         return sub
 
     sub = verb("add", "Put a command at the end of the queue: job add [--queue NAME] -- COMMAND "
@@ -493,7 +504,9 @@ def parse(argv):
     sub.add_argument("--dry-run", action="store_true", help="say what would be added; add nothing")
     sub.add_argument("rest", nargs="*", help=argparse.SUPPRESS)
     verb("run", "Run the queue's jobs one at a time until it is empty; start it in the background.")
-    verb("list", "Show what is waiting, running, done and cancelled. Reads only.")
+    sub = verb("list", "Show what is waiting, running, done and cancelled. Reads only.")
+    sub.add_argument("--turns", action="store_true",
+                     help="show instead who has the turn of job turn, and who waits for it")
     sub = verb("wait", "Return when a job ends, or at once when nothing is running or waiting.")
     sub.add_argument("--timeout", type=float, default=2700, metavar="SECONDS",
                      help="give up after this long, exit 5 (default 2700; 0: as long as it takes)")
@@ -503,21 +516,48 @@ def parse(argv):
                      help="stop the job if it is running: SIGTERM to its process group, never "
                           "SIGKILL; the runner records how it ended, and the queue stops")
     sub.add_argument("--dry-run", action="store_true", help="say what would be done; do nothing")
+    sub = verb("turn", "Wait until no other job turn is before this one, run COMMAND, and end with its "
+                       "exit code: job turn [--queue NAME] -- COMMAND [ARG ...]. Each run is a line in "
+                       "the queue's runs.jsonl.",
+               "the folder of the turns (default: TURNS_DIR in ~/.lobster-tools.conf, else "
+               "~/.lobster-tools/turns)")
+    sub.add_argument("--as", dest="project", metavar="PROJECT",
+                     help="the project it runs for (default: SELF in the nearest lobster.conf, else "
+                          "the working folder's name)")
+    sub.add_argument("--at-most", type=time_given, metavar="TIME",
+                     help="wait no longer than this (90s, 10m, 1h), then run beside whoever has the "
+                          "turn (default: TURN_AT_MOST in ~/.lobster-tools.conf, else as long as it "
+                          "takes)")
+    sub.add_argument("--under", type=time_given, metavar="TIME",
+                     help="you expect COMMAND to take less than this: if that is no more than "
+                          "TURN_UNDER (5m unless set), it runs at once, without a turn")
+    sub.add_argument("--dry-run", action="store_true",
+                     help="say whether it would wait, and for whom; run and write nothing")
+    sub.add_argument("rest", nargs="*", help=argparse.SUPPRESS)
     return parser.parse_args(argv)
 
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     command = None
-    if argv[:1] == ["add"] and "--" in argv:
+    if argv[:1] in (["add"], ["turn"]) and "--" in argv:
         cut = argv.index("--")
         argv, command = argv[:cut], argv[cut + 1:]
     args = parse(argv)
+    name = PROG
     try:
-        queue = Queue(os.path.abspath(args.dir), args.queue)
+        if args.verb in ("add", "turn"):
+            check_command(args, command)
+        if args.verb == "turn" or getattr(args, "turns", False):
+            from lobstertools import turn  # here, since turn builds on this module
+            if args.verb == "list":
+                return turn.listing(turn.turns_of(args, turn.Settings()))
+            name = "job turn"
+            return turn.take_turn(args, command)
+        queue = Queue(os.path.abspath(args.dir or "jobs"), args.queue)
         if args.verb == "add":
             return add(queue, args, command)
         return {"run": run, "list": listing, "wait": wait, "cancel": cancel}[args.verb](queue, args)
     except Failure as failure:
-        sys.stderr.write("%s: %s\n" % (PROG, failure.text))
+        sys.stderr.write("%s: %s\n" % (name, failure.text))
         return failure.code
