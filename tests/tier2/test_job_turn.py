@@ -380,3 +380,24 @@ def test_the_list_of_no_turns_says_so_and_makes_nothing(pond):
     assert pond.scene.run("list", "--turns") == (
         0, "Turns default (%s): nobody has the turn or waits\n" % (pond.turns / "default"), "")
     assert not pond.turns.exists()
+
+
+@WAITING
+def test_a_dry_run_inside_a_turn_runs_nothing(pond):
+    pond.other("brook")
+    pond.patch.setenv("LOBSTER_JOB_TURN", str(pond.turns / "default"))
+    assert pond.turn("--dry-run", "--", STUB, "a", "0") == (0, "Would run at once: %s a 0\n" % STUB, "")
+    assert pond.scene.log() == []
+
+
+@WAITING
+def test_a_list_of_turns_that_cannot_be_read_is_said_plainly(pond):
+    (pond.turns / "default" / "places").mkdir(parents=True)
+    (pond.turns / "default" / "places").chmod(0)
+    try:
+        code, out, err = pond.scene.run("list", "--turns")
+    finally:
+        (pond.turns / "default" / "places").chmod(0o755)
+    assert (code, out) == (125, "")
+    assert err.startswith("job: cannot use the folder of turns %s: " % pond.turns) and "Traceback" not in err
+    assert "the command is not run" not in err
