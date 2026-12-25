@@ -3,7 +3,9 @@ stopeach, which finds the calls to the system by running."""
 import errno
 import os
 import pathlib
+import re
 import signal
+import stat
 import threading
 
 import pytest
@@ -11,8 +13,18 @@ import pytest
 from lobstertools import stopeach
 
 FULL = OSError(errno.ENOSPC, "No space left on device")
-STOPS = [signal.SIGTERM, signal.SIGHUP, signal.SIGINT]
+STOPS = [signal.SIGTERM, signal.SIGHUP, signal.SIGINT, signal.SIGQUIT]
 EITHER = pytest.mark.parametrize("stop", [signal.SIGTERM, FULL], ids=["a stop", "a full disk"])
+
+
+@pytest.fixture(autouse=True)
+def signals_as_they_were():
+    """A test that fails may leave the process with its signals shut off, and the tests after it would fail for that."""
+    mask, before = signal.pthread_sigmask(signal.SIG_BLOCK, []), {signum: signal.getsignal(signum) for signum in STOPS}
+    yield
+    for signum, handler in before.items():
+        signal.signal(signum, handler)
+    signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
 class Pond:
@@ -79,7 +91,7 @@ def test_a_file_stopped_anywhere_is_the_old_or_the_new_and_nothing_is_beside_it(
 
     def look(ended):
         assert pond.there() in ({"film": "old"}, {"film": "new"})
-        if isinstance(ended, OSError):
+        if isinstance(ended, OSError) and not getattr(ended, "done", False):
             assert pond.there() == {"film": "old"}
 
     places = stopeach.after_each(lambda: whole.write_whole(pond.path("film"), b"new"), look, stop, scene=lambda: pond.make(film="old"))
@@ -144,7 +156,7 @@ def test_a_name_stopped_anywhere_is_whole_or_free(pond, stop, links, request):
 
     def look(ended):
         assert pond.there() in ({"film": "new"}, {"ready": "new"})
-        if isinstance(ended, OSError):
+        if isinstance(ended, OSError) and not getattr(ended, "done", False):
             assert pond.there() == {"ready": "new"}
 
     stopeach.after_each(lambda: whole.put_if_free(pond.path("ready"), pond.path("film")), look, stop, scene=lambda: pond.make(ready="new"))
@@ -157,18 +169,21 @@ NEW = {"credits": "new", "film": "new", "licences": "new"}
 READY = {"credits.r": "new", "film.r": "new", "licences.r": "new"}
 
 
-def together(pond):
+def put_all(pond):
+    """The three finished files, each to its name; the film is the main one."""
     from lobstertools import whole
-    whole.put_together([(pond.path(name + ".r"), pond.path(name)) for name in ("licences", "credits", "film")])
+    whole.put_together([(pond.path(name + ".r"), pond.path(name)) for name in ("licences", "credits")], (pond.path("film.r"), pond.path("film")))
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("before", [OLD, {}, {"film": "old"}, {"credits": "old"}])
 def test_several_files_are_put_and_nothing_is_left_beside_them(pond, before):
     pond.make(**before, **READY)
-    together(pond)
+    put_all(pond)
     assert pond.there() == NEW
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @EITHER
 @pytest.mark.parametrize("before", [OLD, {}, {"film": "old", "credits": "old"}])
 def test_several_files_stopped_anywhere_are_all_the_old_or_all_the_new(pond, stop, before):
@@ -179,9 +194,10 @@ def test_several_files_stopped_anywhere_are_all_the_old_or_all_the_new(pond, sto
         there = {name: text for name, text in pond.there().items() if name not in named}
         assert there in (NEW, dict(before, **READY))
 
-    stopeach.after_each(lambda: together(pond), look, stop, scene=lambda: pond.make(**before, **READY))
+    stopeach.after_each(lambda: put_all(pond), look, stop, scene=lambda: pond.make(**before, **READY))
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_main_file_is_never_there_without_the_others_even_after_a_kill(pond, monkeypatch):
     """A kill cannot be caught: what a run has done up to each of its renames is looked at from outside."""
     replace, seen = os.replace, []
@@ -194,10 +210,11 @@ def test_the_main_file_is_never_there_without_the_others_even_after_a_kill(pond,
 
     monkeypatch.setattr(os, "replace", looked_at)
     pond.make(**OLD, **READY)
-    together(pond)
+    put_all(pond)
     assert seen == [NEW]
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_old_file_set_aside_that_cannot_be_removed_is_named_and_the_new_ones_stay(pond, monkeypatch):
     from lobstertools import whole
 
@@ -207,8 +224,8 @@ def test_an_old_file_set_aside_that_cannot_be_removed_is_named_and_the_new_ones_
     pond.make(**OLD, **READY)
     monkeypatch.setattr(os, "remove", refused)
     with pytest.raises(whole.NotPut, match="the files are put, but Input/output error; left behind: ") as caught:
-        together(pond)
-    assert len(caught.value.left) == 3 and {name: pond.there()[name] for name in NEW} == NEW
+        put_all(pond)
+    assert caught.value.done and len(caught.value.left) == 3 and {name: pond.there()[name] for name in NEW} == NEW
 
 
 # held_back
@@ -223,15 +240,18 @@ def acted():
         signal.signal(signum, handler)
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("signum", STOPS)
-def test_a_stop_is_acted_on_after_the_steps_and_once(acted, signum):
+def test_each_different_stop_is_acted_on_after_the_steps_and_once(acted, signum):
     from lobstertools import whole
     handlers = [signal.getsignal(one) for one in STOPS]
     with whole.held_back():
         signal.raise_signal(signum)
-        signal.raise_signal(signal.SIGTERM)
+        for one in (signal.SIGTERM, signal.SIGHUP):
+            signal.raise_signal(one)
+        signal.raise_signal(signum)
         assert acted == []
-    assert acted == [signum]
+    assert acted == list(dict.fromkeys([signum, signal.SIGTERM, signal.SIGHUP]))
     assert [signal.getsignal(one) for one in STOPS] == handlers
 
 
@@ -296,3 +316,158 @@ def test_a_program_started_inside_can_still_be_stopped(pond):
     from lobstertools import whole
     with whole.held_back():
         assert not signal.pthread_sigmask(signal.SIG_BLOCK, [])
+
+
+# What the fresh reading of 624d46e found (gardener, 25 December 2026)
+
+class Alarm(BaseException):
+    """What a handler of the caller's own raises, for a signal that is not held back."""
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_text_given_for_bytes_leaves_nothing_beside(pond):
+    from lobstertools import whole
+    pond.make(film="old")
+    with pytest.raises(TypeError):
+        whole.write_whole(pond.path("film"), "text")
+    assert pond.there() == {"film": "old"}
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("error", [Alarm("rang"), KeyError("x")])
+def test_any_error_at_any_call_is_undone(pond, error):
+    def look(ended):
+        named = {os.path.basename(path) for path in getattr(ended, "left", [])}
+        assert {name: text for name, text in pond.there().items() if name not in named} in (NEW, dict(OLD, **READY))
+
+    stopeach.after_each(lambda: put_all(pond), look, error, scene=lambda: pond.make(**OLD, **READY))
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_paths_of_pathlib_are_named_as_well(pond, monkeypatch):
+    from lobstertools import whole
+
+    def refused(*_, **__):
+        raise OSError(errno.EIO, "Input/output error")
+
+    pond.make(ready="new")
+    monkeypatch.setattr(os, "remove", refused)
+    with pytest.raises(whole.NotPut) as caught:
+        whole.put_if_free(pond.folder / "ready", pond.folder / "film")
+    assert caught.value.left == [pond.path("film")] and not caught.value.done
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_finished_files_are_flushed_first_and_the_old_ones_removed_last(pond, monkeypatch):
+    from lobstertools import whole
+    done = []
+    for name in ("replace", "remove"):
+        real = getattr(os, name)
+        monkeypatch.setattr(os, name, lambda *paths, real=real, name=name: (real(*paths), done.append((name, os.path.basename(paths[-1])))))
+    monkeypatch.setattr(whole, "to_disk", lambda path: done.append(("flush", os.path.basename(path))))
+    monkeypatch.setattr(whole, "settle", lambda folder: done.append(("settle", "")))
+    pond.make(film="old", credits="old", **READY)
+    put_all(pond)
+    assert [name if name in ("flush", "settle") else "%s %s" % (name, path.split(".old-")[0]) for name, path in done] == [
+        "flush", "flush", "flush", "replace .film", "settle", "replace .credits", "replace licences", "replace credits", "settle",
+        "replace film", "settle", "remove .film", "remove .credits", "settle"]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize(("others", "main", "why"), [
+    ([("a.r", "x")], ("b.r", "x"), "x comes twice"), ([("a.r", "Film")], ("b.r", "film"), "film comes twice"),
+    ([("a.r", "b.r")], ("b.r", "c"), "b.r comes twice"), ([("a.r", "x")], ("a.r", "y"), "a.r comes twice"),
+    ([("a.r", "x")], ("none.r", "y"), "none.r"), ([("a.r", "x")], ("folder", "y"), "folder is no file"),
+    ([("a.r", "folder")], ("b.r", "y"), "folder is a folder")])
+def test_what_cannot_go_well_is_refused_before_anything_is_moved(tmp_path, others, main, why):
+    from lobstertools import whole
+    (tmp_path / "folder").mkdir()
+    for name in ("a.r", "b.r"):
+        (tmp_path / name).write_text(name)
+    before = sorted(os.listdir(tmp_path))
+    with pytest.raises((ValueError, OSError), match=re.escape(why)):
+        whole.put_together([(tmp_path / one, tmp_path / other) for one, other in others], (tmp_path / main[0], tmp_path / main[1]))
+    assert sorted(os.listdir(tmp_path)) == before and (tmp_path / "a.r").read_text() == "a.r"
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_when_one_cannot_be_put_back_what_hangs_on_it_is_left_and_named(pond, monkeypatch):
+    """The new credits cannot go back to their ready name, so the old ones are not put over them, and the old film stays aside."""
+    from lobstertools import whole
+    replace = os.replace
+
+    def broken(one, other):
+        if one.endswith("film.r") or (one.endswith("credits") and other.endswith("credits.r")):
+            raise OSError(errno.EIO, "Input/output error")
+        replace(one, other)
+
+    pond.make(**OLD, **READY)
+    monkeypatch.setattr(os, "replace", broken)
+    with pytest.raises(whole.NotPut) as caught:
+        put_all(pond)
+    there, left = pond.there(), [os.path.basename(path) for path in caught.value.left]
+    assert there["credits"] == "new" and "film" not in there and there["licences"] == "old"
+    assert [name.split(".old-")[0] for name in left] == ["credits", ".credits", ".film"] and all(name in there for name in left)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_an_error_of_write_whole_names_the_callers_file(pond):
+    from lobstertools import whole
+    with pytest.raises(FileNotFoundError) as caught:
+        whole.write_whole(pond.path("nowhere/film"), b"x")
+    assert caught.value.filename == os.path.realpath(pond.path("nowhere/film"))
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_folder_the_disk_cannot_flush_is_passed_over_and_a_real_fault_is_said(pond, monkeypatch):
+    from lobstertools import whole
+    fsync, answer = os.fsync, [errno.EINVAL]
+
+    def folders_fail(held):
+        if stat.S_ISDIR(os.fstat(held).st_mode):
+            raise OSError(answer[0], "said the disk")
+        fsync(held)
+
+    monkeypatch.setattr(os, "fsync", folders_fail)
+    whole.write_whole(pond.path("film"), b"one")
+    answer[0] = errno.EIO
+    with pytest.raises(whole.NotPut, match="film is written, but said the disk") as caught:
+        whole.write_whole(pond.path("film"), b"two")
+    assert caught.value.done and caught.value.left == [] and pond.there() == {"film": "two"}
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_handler_that_raises_while_the_handlers_go_back_leaves_none_of_ours(acted, monkeypatch):
+    from lobstertools import whole
+    real, rang, before = signal.signal, [], [signal.getsignal(one) for one in STOPS]
+
+    def ringing(signum, handler):
+        if signum == signal.SIGTERM and handler in before and not rang:
+            rang.append(True)
+            raise Alarm("rang")
+        return real(signum, handler)
+
+    with pytest.raises(Alarm), whole.held_back():
+        monkeypatch.setattr(signal, "signal", ringing)
+    monkeypatch.undo()
+    assert [signal.getsignal(one) for one in STOPS] == before
+    assert not signal.pthread_sigmask(signal.SIG_BLOCK, [])
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_stop_as_the_mask_is_set_does_not_leave_the_mask(acted, monkeypatch):
+    from lobstertools import whole
+    real, rang = signal.pthread_sigmask, []
+
+    def ringing(how, signals):
+        got = real(how, signals)
+        if how == signal.SIG_BLOCK and signals and not rang:
+            rang.append(True)
+            raise Alarm("rang")
+        return got
+
+    monkeypatch.setattr(signal, "pthread_sigmask", ringing)
+    with pytest.raises(Alarm), whole.held_back():
+        pass
+    monkeypatch.undo()
+    assert not signal.pthread_sigmask(signal.SIG_BLOCK, [])

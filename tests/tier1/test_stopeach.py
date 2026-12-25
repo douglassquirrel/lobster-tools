@@ -126,3 +126,62 @@ def test_an_error_is_not_put_in_place_of_a_call_about_signals_but_a_signal_comes
     assert stopeach.after_each(shut_off, lambda ended: None, FULL, scene=scene) == ["posix.replace"]
     assert "_signal.pthread_sigmask" in stopeach.after_each(shut_off, lambda ended: None, signal.SIGTERM, scene=scene)
     signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGHUP])
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_last_run_that_fails_of_itself_is_no_end(scene):
+    """The stop before left something behind that the scene does not clear, so the run after it refuses at once."""
+    from lobstertools import stopeach
+    lock = []
+
+    def locking():
+        if lock:
+            raise RuntimeError("locked")
+        lock.append(True)
+        os.listdir(str(scene.folder))
+        os.listdir(str(scene.folder))
+        lock.clear()
+
+    with pytest.raises(AssertionError, match=r"the run after the stop at posix.listdir, call 1, .*RuntimeError: locked"):
+        stopeach.after_each(locking, lambda ended: None, signal.SIGTERM, scene=scene)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_runs_that_make_other_calls_each_time_are_no_end(scene):
+    from lobstertools import stopeach
+    times = iter([3, 3, 3, 1, 1])
+
+    def changing():
+        for _ in range(next(times)):
+            os.listdir(str(scene.folder))
+
+    with pytest.raises(AssertionError, match="the runs do not make the same calls"):
+        stopeach.after_each(changing, lambda ended: None, FULL, scene=scene)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_call_that_calls_python_inside_is_stopped_at_its_own_return(scene):
+    from lobstertools import stopeach
+    seen = []
+
+    def opener(path, flags):
+        return os.open(path, flags | os.O_CREAT)
+
+    def nested():
+        handle = open(scene.text + ".part", "wb", opener=opener)      # noqa: SIM115  (the moment after it is what is looked at)
+        seen.append("after")
+        handle.close()
+
+    counts = []
+    places = stopeach.after_each(nested, lambda ended: counts.append((type(ended).__name__, len(seen))) or seen.clear(),
+                                 signal.SIGTERM, scene=scene)
+    assert places[:2] == ["io.open", "posix.open"] or places[:2] == ["_io.open", "posix.open"]
+    assert counts[1] == ("Stopped", 0) and counts[2] == ("Stopped", 0)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_whatever_look_raises_the_place_is_said(scene):
+    from lobstertools import stopeach
+    with pytest.raises(AssertionError, match=r"stopped at posix\.rename, call 1 of the run .*FileNotFoundError"):
+        stopeach.after_each(lambda: (os.rename(scene.text, scene.text + "1"), os.rename(scene.text + "1", scene.text)),
+                            lambda ended: os.stat(scene.text), signal.SIGTERM, scene=scene)
