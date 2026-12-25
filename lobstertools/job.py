@@ -518,12 +518,13 @@ def parse(argv):
                      help="the project it runs for (default: SELF in the nearest lobster.conf, else "
                           "the working folder's name)")
     sub.add_argument("--at-most", type=durations.argument, metavar="TIME",
-                     help="wait no longer than this (90s, 10m, 1h), then run beside whoever has the "
-                          "turn (default: TURN_AT_MOST in ~/.lobster-tools.conf, else as long as it "
-                          "takes)")
+                     help="when it has waited this long (90s, 10m, 1h), say so, for whom, and wait on: "
+                          "one long run goes at a time (default: TURN_AT_MOST in "
+                          "~/.lobster-tools.conf, else nothing is said)")
     sub.add_argument("--under", type=durations.argument, metavar="TIME",
                      help="you expect COMMAND to take less than this: if that is no more than "
-                          "TURN_UNDER (5m unless set), it runs at once, without a turn")
+                          "TURN_UNDER (5m unless set), it runs at once, without a turn; once it has run "
+                          "longer than TURN_UNDER, others wait for it")
     sub.add_argument("--dry-run", action="store_true",
                      help="say whether it would wait, and for whom; run and write nothing")
     sub.add_argument("rest", nargs="*", help=argparse.SUPPRESS)

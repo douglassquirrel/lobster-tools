@@ -21,9 +21,10 @@
 #CODE_DIR=~/projects/code
 #
 # One command at a time over every project (job turn). TURNS_DIR: the folder of the queues and the
-# record of runs, on a disk of this machine (~/.lobster-tools/turns unless set). TURN_AT_MOST: the
-# longest any turn waits before it runs beside the others (as long as it takes unless set).
-# TURN_UNDER: a command its caller expects to take no longer than this needs no turn (5m unless set).
+# record of runs, a full path on a disk of this machine (~/.lobster-tools/turns unless set).
+# TURN_AT_MOST: how long a turn waits before it says that it still does, and for whom (nothing is
+# said unless set). TURN_UNDER: a command its caller expects to take no longer than this needs no
+# turn (5m unless set).
 #TURNS_DIR=~/.lobster-tools/turns
-#TURN_AT_MOST=10m
+#TURN_AT_MOST=60m
 #TURN_UNDER=5m

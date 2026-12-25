@@ -1846,11 +1846,13 @@ goes to standard error, each line beginning `job turn: `; when it does not wait 
   ends, however it ends. So nothing is judged by a process number or by what a command line says (a program
   that merely has "pytest" in its arguments is never waited for), and a session that dies leaves nothing to
   clear: the next turn passes its place over and says whose it was.
-- **`--at-most TIME`** waits no longer than that, then runs the command all the same, beside whoever has the
-  turn, and says so. Those after it in the queue wait for it too; those before it do not.
+- **One long run goes at a time,** whatever has been asked. **`--at-most TIME`** says, once that long has passed, that it
+  still waits, for whom, and that run's process number, and waits on: a second suite beside the first would make both
+  slower and the next wait longer. A run that hangs keeps the others waiting until a person stops it; `job turn` stops
+  nobody's program.
 - **`--under TIME`** says you expect the command to take less than TIME. When that is no more than
-  `TURN_UNDER` (5 minutes unless set) it runs at once, without a turn, and nobody waits for it; when it is
-  more, it takes its turn and says so.
+  `TURN_UNDER` (5 minutes unless set) it runs at once, without a turn, and nobody waits for it, until it has run longer
+  than `TURN_UNDER`: from then it counts as any other. When TIME is more, it takes its turn and says so.
 - **TIME** is a number and `s`, `m` or `h`: `90s`, `10m`, `1h`.
 - **Ctrl-C or SIGTERM** while waiting gives up the place and the command never runs; while the command runs,
   the stop is passed on to it.
@@ -1865,13 +1867,14 @@ environment); a flag wins over them:
 
 | Setting | Meaning | Unless set |
 |---|---|---|
-| `TURNS_DIR` | the folder the queues of turns are in (`--dir`) | `~/.lobster-tools/turns` |
-| `TURN_AT_MOST` | the longest any turn waits (`--at-most`) | as long as it takes |
+| `TURNS_DIR` | the folder the queues of turns are in (`--dir`), a full path | `~/.lobster-tools/turns` |
+| `TURN_AT_MOST` | how long a turn waits before it says that it still does (`--at-most`) | says nothing |
 | `TURN_UNDER` | the longest `--under` that runs without a turn | `5m` |
 
 **The record.** When the command ends, one line of JSON is added to `runs.jsonl` in the queue's folder
 (`~/.lobster-tools/turns/default/runs.jsonl`): when it `ended`, the `project`, the `command`, `how` it came to
-run (`turn`, `at most` or `under`), the seconds it `waited` and `took`, its `exit` code, and the Mac's load over
+run (`turn` or `under`; `at most`, beside another, only in lines of 25 December 2026), the seconds it `waited` and `took`, its
+`exit` code, and the Mac's load over
 the last minute at the start and the end. So a suite that has grown can be told from a Mac that was busy. The
 command's arguments are in it as given: put no secret in them.
 
@@ -3101,6 +3104,9 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   rest of the paste away. Before, it stored the first line, said the value was set, and could leave the other lines to the
   shell, which shows and remembers them. **If you ever pasted a value of several lines there, look at your shell's history,
   and set that value anew.**
+- 25 December 2026: `job turn` never starts a long run beside another. `--at-most` (and `TURN_AT_MOST`) now only says that it
+  still waits and for whom; before, each run whose time had passed started beside the rest, and the Mac was overloaded. An
+  `--under` run that goes on past `TURN_UNDER` is waited for. A `TURNS_DIR` that is not a full path is refused.
 
 
 ## Contributing

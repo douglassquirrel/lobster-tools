@@ -13,6 +13,7 @@ import os
 import signal
 import sys
 import time
+from datetime import datetime
 
 from lobstertools import config, durations, job
 from lobstertools.each import Stop
@@ -20,7 +21,8 @@ from lobstertools.secrets import PASSED_ON, Refusal, run_command
 
 WAITING, RUNNING, ENDED, GIVEN_UP, PASSED_OVER = "waiting", "running", "ended", "given up", "passed over"
 FINISHED = (ENDED, GIVEN_UP, PASSED_OVER)
-TURN, AT_MOST, UNDER = "turn", "at most", "under"      # how a run came to start; kept in the record
+# How a run came to start; kept in the record. "at most" (beside another, its time to wait passed) is only of older versions.
+TURN, AT_MOST, UNDER = "turn", "at most", "under"
 EXIT_FOLDER = 125                                      # as env and nohup end when they themselves fail
 INSIDE = "LOBSTER_JOB_TURN"                            # set for the command: the queue whose turn it runs in
 HOME_FOLDER = os.path.join("~", ".lobster-tools", "turns")
@@ -113,20 +115,20 @@ class Turns(job.Queue):
             place.write(state=WAITING, how=how)
         return place
 
-    def start(self, place, beside=False):
-        """Start PLACE if none is before it, or in any case when BESIDE or a short one. Returns whether it started,
-        the places before it, and those passed over: left by a program that is gone."""
+    def start(self, place, short=float("inf")):
+        """Start PLACE if none is in its way, or in any case when it is a short one. An --under run is in the way once
+        it has run for more than SHORT seconds. Returns whether it started, the places in the way, and those passed
+        over: left by a program that is gone."""
         with self.books():
             places = self.places()
-            before = in_the_way(places, place.number)
-            if before and not beside and place.entry["how"] == TURN:
+            before = in_the_way(places, place.number, short)
+            if before and place.entry["how"] != UNDER:
                 return False, before, []
             gone = [other for other in places if left_behind(other)]
             for other in gone:
                 with open(other["path"], "r+b") as handle:
                     write_entry(handle.fileno(), dict(read_entry(other["path"]), state=PASSED_OVER))
-            place.write(state=RUNNING, started=job.stamp(),
-                        how=AT_MOST if before and place.entry["how"] == TURN else place.entry["how"])
+            place.write(state=RUNNING, started=job.stamp())
         return True, before, gone
 
     def leave(self, place, state):
@@ -149,9 +151,24 @@ def left_behind(place):
     return not place["held"] and place["state"] not in FINISHED
 
 
-def in_the_way(places, number):
-    """The places that the one with NUMBER waits for: those still held before it, but for a short one."""
-    return [place for place in places if place["held"] and place["number"] < number and place["how"] != UNDER]
+def in_the_way(places, number, short=float("inf")):
+    """The places that the one with NUMBER waits for: those still held that came before it or already run, so that one
+    long run goes at a time. An --under run counts once it has run for more than SHORT seconds."""
+    def counts(place):
+        if place["how"] == UNDER:
+            return running_for(place) > short
+        return place["number"] < number or (place["state"] == RUNNING and place["number"] != number)
+
+    return [place for place in places if place["held"] and counts(place)]
+
+
+def running_for(place):
+    """The seconds since a place's program started its command; 0 when that is not known."""
+    try:
+        began, moment = (datetime.fromisoformat(stamp) for stamp in (place["started"], job.stamp()))
+    except (KeyError, TypeError, ValueError):
+        return 0
+    return (moment - began).total_seconds()
 
 
 # What is said
@@ -170,6 +187,15 @@ def why_waiting(before):
     """The line for a wait: how many are before, and those running, or the first when none has started yet."""
     running = [place for place in before if place["state"] == RUNNING]
     return "waiting: %d before this; %s" % (len(before), "; ".join(map(doing, running or before[:1])))
+
+
+def still_waiting(waited, before):
+    """The line for a run whose most to wait has passed."""
+    running = next((place for place in before if place["state"] == RUNNING), None)
+    text = "waited %s, the most asked for, and still waiting: one long run at a time" % job.length(waited)
+    if running is None:
+        return text
+    return "%s; %s (process %s; if it hangs, a person must stop it)" % (text, doing(running), running["pid"])
 
 
 def passed_over(place):
@@ -217,8 +243,13 @@ class Settings:
 
 
 def turns_of(args, settings):
-    top = args.dir or settings.get("TURNS_DIR") or os.path.expanduser(HOME_FOLDER)
-    return Turns(os.path.abspath(top), args.queue)
+    if args.dir:
+        return Turns(os.path.abspath(args.dir), args.queue)
+    top = settings.get("TURNS_DIR") or os.path.expanduser(HOME_FOLDER)
+    if not os.path.isabs(top):
+        raise job.Failure(job.EXIT_USAGE, "TURNS_DIR: %r is not a full path, so each project would have a queue of its "
+                                          "own; write it whole, from /" % top)
+    return Turns(os.path.normpath(top), args.queue)
 
 
 def project_of(folder):
@@ -248,7 +279,7 @@ def take_turn(args, command):
     how = UNDER if args.under and args.under <= under else TURN
     inside = os.environ.get(INSIDE) == turns.path
     if args.dry_run:
-        return foresee(turns, command, at_once=inside or how == UNDER)
+        return foresee(turns, command, under, at_once=inside or how == UNDER)
     if inside:
         say("inside a turn already: running at once")
         with stops_passed_on() as stop:
@@ -263,7 +294,7 @@ def take_turn(args, command):
         state = GIVEN_UP
         try:
             with usable(turns):
-                waited = wait_for_turn(turns, place, at_most, stop)
+                waited = wait_for_turn(turns, place, at_most, under, stop)
             if waited is None:
                 say("stopped while waiting: the place is given up, the command not run")
                 return 128 + stop.signum
@@ -302,30 +333,30 @@ def usable(turns, so="; the command is not run"):
                           % (turns.top, error.strerror or error, so)) from None
 
 
-def wait_for_turn(turns, place, at_most, stop):
-    """Wait until PLACE has started; the seconds waited, or None when a stop came first."""
-    began, said = now(), None
+def wait_for_turn(turns, place, at_most, short, stop):
+    """Wait until PLACE has started; the seconds waited, or None when a stop came first. Once AT_MOST seconds have passed
+    it says so, and waits on: a second long run beside the first would make both slower, and the next wait longer."""
+    began, said, overdue = now(), None, False
     while True:
         if stop.signum is not None:
             return None
         waited = now() - began
-        passed = at_most is not None and waited >= at_most
-        started, before, gone = turns.start(place, beside=passed)
+        started, before, gone = turns.start(place, short)
         for other in gone:
             if other["how"] != UNDER:
                 say(passed_over(other))
         if started:
-            if place.entry["how"] == AT_MOST:
-                say("waited %s, the most asked for: running beside %s"
-                    % (job.length(waited), "; ".join("%(project)s: %(command)s" % other for other in before)))
-            elif said:
+            if said:
                 say("the turn is yours after %s" % job.length(waited))
             return waited
         line = why_waiting(before)
         if line != said:
             say(line)
             said = line
-        sleep(EVERY if at_most is None else min(EVERY, at_most - waited))
+        if at_most is not None and waited >= at_most and not overdue:
+            say(still_waiting(waited, before))
+            overdue = True
+        sleep(EVERY)
 
 
 def recorded(turns, place, waited, run_it):
@@ -349,9 +380,9 @@ def run(command, turns, stop):
         return refused.code
 
 
-def foresee(turns, command, at_once):
+def foresee(turns, command, short, at_once):
     with usable(turns):
-        before = in_the_way(turns.look(), float("inf"))
+        before = in_the_way(turns.look(), float("inf"), short)
     if before and not at_once:
         print("Would run in its turn: %s\n%s" % (job.shown(command), why_waiting(before)))
     else:

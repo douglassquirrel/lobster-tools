@@ -7,12 +7,12 @@ def place(number, state="waiting", how="turn", held=True, project="pond"):
             "asked": "09:00", "started": "09:05", "pid": 7, "command": "pytest -q"}
 
 
-def test_the_places_before_mine_are_those_held_with_a_lower_number_but_for_a_short_one():
+def test_in_the_way_are_those_held_before_mine_and_any_that_runs_but_for_a_short_one():
     from lobstertools import turn
     places = [place(1, held=False), place(2, "running"), place(3, "running", "under"), place(4),
               place(5, "running", "at most"), place(6), place(7)]
     assert [p["number"] for p in turn.in_the_way(places, 6)] == [2, 4, 5]
-    assert turn.in_the_way(places, 2) == []
+    assert [p["number"] for p in turn.in_the_way(places, 2)] == [5]
 
 
 def test_the_line_for_a_wait_says_how_many_are_before_and_who_runs_since_when():

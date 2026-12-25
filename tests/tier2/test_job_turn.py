@@ -12,7 +12,6 @@ import pytest
 from job_helpers import COMMAND, NOW, STUB
 
 SINCE = NOW
-WAITING = pytest.mark.xfail(strict=True, reason="waiting for the code")
 
 
 class Pond:
@@ -165,7 +164,6 @@ def test_another_queue_does_not_wait_for_this_one(pond):
 
 # --at-most and --under
 
-@WAITING
 def test_when_at_most_has_passed_it_says_so_once_and_waits_on_until_none_runs(pond):
     pond.at = {1200: pond.other("brook")}
     code, _, err = pond.turn("--at-most", "10m", "--", STUB, "a", "0")
@@ -177,7 +175,6 @@ def test_when_at_most_has_passed_it_says_so_once_and_waits_on_until_none_runs(po
     assert [(r["how"], r["waited"]) for r in pond.record()] == [("turn", 1200)]
 
 
-@WAITING
 def test_of_three_that_wait_past_their_time_one_runs_at_every_moment(pond):      # real programs, the real clock
     pond.patch.setenv("LOBSTER_TURN_AT_MOST", "0.1s")
     pond.scene.hold("a")
@@ -193,12 +190,11 @@ def test_of_three_that_wait_past_their_time_one_runs_at_every_moment(pond):     
     assert [verb for verb, _ in log] == ["start", "end"] * 4 and [a for _, a in log[::2]] == [a for _, a in log[1::2]]
 
 
-@WAITING
 def test_a_run_with_a_later_number_that_already_runs_is_waited_for(pond):
     from lobstertools import turn
     turns = turn.Turns(str(pond.turns), "default")
-    mine, later = turns.enter("pond", "make"), turns.enter("brook", "make", "at most")       # as an older version starts one
-    turns.start(later)
+    mine, later = turns.enter("pond", "make"), turns.enter("brook", "make", "at most")
+    later.write(state="running", started=NOW)                                       # as an older version starts one
     assert [p["project"] for p in turns.start(mine)[1]] == ["brook"]
 
 
@@ -220,7 +216,6 @@ def test_nobody_waits_for_one_that_runs_under(pond):
     assert pond.turn("--", STUB, "a", "0")[::2] == (0, "")
 
 
-@WAITING
 def test_one_that_runs_under_for_longer_than_the_setting_is_waited_for(pond):
     pond.patch.setenv("LOBSTER_JOB_NOW", "2026-11-21T16:24:59+00:00")         # five minutes and a second before NOW
     pond.at = {30: pond.other("brook", how="under")}
@@ -239,7 +234,6 @@ def test_under_more_than_the_setting_takes_its_turn_and_says_so(pond):
     assert pond.record()[0]["how"] == "turn"
 
 
-@WAITING
 def test_the_most_to_wait_can_be_set_once_for_every_session_and_the_flag_wins(pond):
     (pond.home / ".lobster-tools.conf").write_text("TURN_AT_MOST=2m\n")
     pond.at = {300: pond.other("brook")}
@@ -362,8 +356,6 @@ def test_wrong_arguments_and_shortened_flags_are_refused(pond, argv, said):
 @pytest.mark.parametrize("line, said", [
     ("TURN_AT_MOST=soon", "TURN_AT_MOST: 'soon' is not a length of time"),
     ("TURN_UNDER=0m", "TURN_UNDER: '0m' is not a length of time"),
-    pytest.param("TURNS_DIR=$HOME/turns", "TURNS_DIR: '$HOME/turns' is not a full path, so each project would have a queue of "
-                                          "its own", marks=WAITING),
     ("no equals sign", "~/.lobster-tools.conf cannot be read: line 1"),
 ])
 def test_a_wrong_setting_is_refused_before_anything_runs(pond, line, said):
@@ -371,6 +363,15 @@ def test_a_wrong_setting_is_refused_before_anything_runs(pond, line, said):
     code, _, err = pond.turn("--", STUB, "a", "0")
     assert code == 2 and said in err
     assert pond.scene.log() == [] and not pond.turns.exists()
+
+
+@pytest.mark.parametrize("folder", ["~/turns", "$HOME/turns", "turns"])
+def test_a_turns_dir_that_is_not_a_full_path_is_refused_wherever_it_is_asked(pond, folder):
+    pond.patch.setenv("LOBSTER_TURNS_DIR", folder)
+    for code, out, err in (pond.turn("--", STUB, "a", "0"), pond.scene.run("list", "--turns")):
+        assert (code, out) == (2, "")
+        assert ("TURNS_DIR: '%s' is not a full path, so each project would have a queue of its own" % folder) in err
+    assert pond.scene.log() == []
 
 
 # job list --turns
