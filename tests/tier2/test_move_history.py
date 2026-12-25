@@ -347,3 +347,27 @@ def test_a_file_that_cannot_be_read_is_refused(shed):
     os.chmod(shed.diary, 0o600)
     assert (code, out) == (2, "")
     assert err.endswith("DIARY.md: Permission denied; nothing written\n") and not shed.old.exists()
+
+
+WRAPPED = (b'## Part one\n\n1. A list item whose text runs on and is wrapped (a line "\n'
+           b'   # NEW, put in the place of the old one"), and goes on.\n\nThe end of part one.\n\n')
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_sections_wrapped_line_that_begins_with_a_hash_moves_with_the_whole_section(shed):
+    shed.plan.write_bytes(b"# PLAN\n\n" + WRAPPED + b"## Part two\n\nText.\n")
+    code, out, err = shed.run("plan", "PLAN.md", "--to", "old/D.md", "--section", "Part one")
+    assert (code, err) == (0, "")
+    assert 'lines 3-9 (7 lines, %d bytes): "Part one"\n' % len(WRAPPED) in out
+    assert shed.old.read_bytes() == WRAPPED
+    left = shed.plan.read_bytes()
+    assert left.endswith(b'It held "Part one".\n\n## Part two\n\nText.\n')
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_an_entrys_indented_hash_line_with_a_date_is_not_an_entry_of_its_own(shed):
+    entry = b"### 1 March 2026\n\n- Sown (see\n  ### 4 March 2026, below).\n\n"
+    shed.diary.write_bytes(b"# Diary\n\n## Log\n\n" + entry + b"### 5 March 2026\n\nOut.\n")
+    code, _, err = shed.run("diary", "DIARY.md", "--to", "old/D.md", "--before", "2026-03-03")
+    assert (code, err) == (0, "")
+    assert shed.old.read_bytes() == entry
