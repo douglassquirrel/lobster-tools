@@ -6,13 +6,11 @@ as they were when the tests ran, and nothing is pushed; whenever nothing is comm
 what is said of them is said after that. Programs are started from `start` alone, which takes no other argument list than those
 in `allowed`."""
 import argparse
-import ast
 import collections
 import contextlib
 import fcntl
 import io
 import os
-import platform
 import shutil
 import signal
 import subprocess
@@ -20,12 +18,20 @@ import sys
 from xml.etree import ElementTree
 
 from lobstertools.cleancopy import LOCAL
+from lobstertools.marks import (
+    WAITING,
+    Unreadable,
+    first_line,
+    functions,
+    marked,
+    tests_in,
+    tree_of,
+    unmarked,
+    written,
+)
 
 PROG = "commit-green"
 EXIT_OK, EXIT_NOT_GREEN, EXIT_USAGE, EXIT_MISSING, EXIT_GIT = 0, 1, 2, 3, 4
-WAITING = "waiting for the code"
-MARK = '@pytest.mark.xfail(strict=True, reason="%s")' % WAITING
-IMPORT = "import pytest  # noqa: I001  (commit-green: for the marks)"
 FORM = "commit-green -m TEXT FILE... -- TESTS..."
 NOTHING = "; nothing is committed"
 NO_TESTS = "name at least one file of tests (test_*.py) that is there"
@@ -33,7 +39,6 @@ CHANGED = "%s was changed while its tests ran" + NOTHING
 # xunit1 gives each test its file and line; no limit on failures, whatever the project's own settings ask
 PYTEST = ["-q", "-p", "no:cacheprovider", "-o", "junit_family=xunit1", "--maxfail=0"]
 COMMIT = ["git", "commit", "--quiet", "--only", "-m"]
-BOM = "\ufeff"
 STATUS = ["git", "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all"]      # it takes no lock
 IN_COMMIT = ["git", "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--root", "HEAD"]
 LITERAL = ":(literal)"      # before a file's name for git: the name is no pattern. A setting for that would reach the hooks too
@@ -128,73 +133,7 @@ class Stops:
             signal.signal(signum, handler)
 
 
-# A test file's text
-
-def tree_of(path, text):
-    """TEXT, of the test file PATH, as `ast` reads it."""
-    try:
-        return ast.parse(text.removeprefix(BOM))
-    except (SyntaxError, ValueError) as error:          # ValueError: bytes that are no UTF-8
-        raise Failure(EXIT_NOT_GREEN, "%s cannot be read by the Python that runs commit-green (%s), so no mark can be put in or "
-                                      "taken off: %s%s" % (path, platform.python_version(), error, NOTHING)) from None
-
-
-def functions(node, prefix=""):
-    """(name as pytest has it after the file, node) of each function and class in NODE."""
-    for child in ast.iter_child_nodes(node):
-        if isinstance(child, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-            yield prefix + child.name, child
-            if isinstance(child, ast.ClassDef):
-                yield from functions(child, prefix + child.name + "::")
-        elif isinstance(child, (ast.stmt, ast.ExceptHandler)):
-            yield from functions(child, prefix)
-
-
-def first_line(node):
-    """The line NODE begins on, its decorators with it, counted from 0."""
-    return min([decorator.lineno for decorator in node.decorator_list] + [node.lineno]) - 1
-
-
-def written(text, node):
-    """The lines of TEXT that NODE is, with its decorators."""
-    return "\n".join(text.split("\n")[first_line(node):node.end_lineno])
-
-
-def uses_pytest(tree):
-    return any(isinstance(node, ast.Name) and node.id == "pytest" for node in ast.walk(tree))
-
-
-def marked(path, text, lines):
-    """TEXT with the mark above each of LINES (counted from 0), and pytest brought in when its name is not there."""
-    body = tree_of(path, text).body
-    start_, split = (BOM, text[len(BOM):].split("\n")) if text.startswith(BOM) else ("", text.split("\n"))
-    for number in sorted(lines, reverse=True):
-        line = split[number]
-        indent, end = line[:len(line) - len(line.lstrip())], "\r" if line.endswith("\r") else ""
-        split.insert(number, indent + MARK + end)
-    if not any(isinstance(node, ast.Import) and any(a.name == "pytest" and not a.asname for a in node.names) for node in body):
-        first = 0
-        for node in body:       # after the docstring and what must come first of all
-            words = isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and node is body[0]
-            if not words and not (isinstance(node, ast.ImportFrom) and node.module == "__future__"):
-                break
-            first = node.end_lineno
-        split.insert(first, IMPORT + ("\r" if split[0].endswith("\r") else ""))
-    return start_ + "\n".join(split)
-
-
-def unmarked(path, text, only=("",)):
-    """TEXT without our marks on what ONLY names ("": all of it), and, once nothing uses pytest, without the line that brought it
-    in for them."""
-    if MARK not in text and IMPORT not in text:
-        return text
-    above = {decorator.lineno for name, node in functions(tree_of(path, text)) for decorator in node.decorator_list
-             if any(one in ("", name) or name.startswith(one + "::") for one in only)}
-    left = [line for number, line in enumerate(text.split("\n"), 1) if not (number in above and line.strip() == MARK)]
-    if not uses_pytest(tree_of(path, "\n".join(left))):
-        left = [line for line in left if line.lstrip(BOM).rstrip("\r") != IMPORT]
-    return "\n".join(left)
-
+# What pytest tells
 
 def cases_of(report):
     """The cases in pytest's junit file."""
@@ -523,11 +462,6 @@ def to_mark(project, files, tests, ended, cases):
     return failing, waiting
 
 
-def tests_in(path, text):
-    """{name: its lines, word for word} of each function and class in TEXT, of the test file PATH."""
-    return {name: written(text, node) for name, node in functions(tree_of(path, text))}
-
-
 def commit_code(project, args):
     named = []
     for given in args.tests:
@@ -686,6 +620,8 @@ def verdict(error, project):
     so_far = ", after the commit was made" if project and project.made else NOTHING
     if isinstance(error, Failure):
         return error.code, str(error)
+    if isinstance(error, Unreadable):
+        return EXIT_NOT_GREEN, str(error) + so_far
     if isinstance(error, (KeyboardInterrupt, Stopped)):
         return 128 + getattr(error, "signum", signal.SIGINT), "stopped" + so_far
     if isinstance(error, OSError):
