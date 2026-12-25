@@ -1,10 +1,17 @@
 """wait --gather and the urgent mark (Request 21; PLAN.md "`wait --gather` and `--urgent`"). Time is turned by hand
 (fake_time), and mail is sent at a given minute of the wait."""
 import json
+import os
+import subprocess
+import sys
+import time
 
 import pytest
+from job_helpers import COMMAND
 
 from lobstertools import message
+
+WAITING = pytest.mark.xfail(strict=True, reason="waiting for the code")
 
 
 @pytest.fixture
@@ -172,3 +179,89 @@ def test_start_says_when_to_gather_and_when_to_mark_urgent(run, root, two, pace,
     out = run("start", "--root", str(root), "--as", "b")[1]
     assert ("add --gather 10m to wait" in out) is gather
     assert "--urgent only when somebody stands idle until it is read" in out
+
+
+# A watch that gathers says so in the duty record
+
+@pytest.fixture
+def duty(run, root, fake_time):
+    """`duty status --json` for b, asked at a minute of the wait: seen[minute] is its gathering_until, or None."""
+    seen = {}
+
+    def ask():
+        state = json.loads(run("duty", "status", "--json", "--root", str(root), "--as", "b")[1])
+        return state.get("gathering_until")
+
+    def at(minute):
+        fake_time["at"][minute] = lambda: seen.__setitem__(minute, ask())
+
+    at.seen, at.ask = seen, ask
+    return at
+
+
+@WAITING
+def test_while_it_gathers_the_duty_says_until_when_and_neither_before_nor_after(pond, duty):
+    pond.at(5, "First"), duty(4), duty(6), duty(14)
+    assert pond.wait("--gather", "10m")[0] == 0
+    assert duty.seen == {4: None, 6: "2026-10-10T09:15:00Z", 14: "2026-10-10T09:15:00Z"} and duty.ask() is None
+
+
+@WAITING
+def test_the_time_said_is_the_timeouts_when_that_comes_first(pond, duty):
+    pond.at(5, "First"), duty(6)
+    pond.wait("--gather", "10m", "--timeout", "600")
+    assert duty.seen == {6: "2026-10-10T09:10:00Z"}
+
+
+@WAITING
+def test_the_sign_goes_when_the_mail_is_claimed_elsewhere_and_comes_back_with_the_next(pond, run, root, duty, fake_time):
+    pond.at(5, "First"), duty(6), duty(8), duty(10)
+    fake_time["at"][7] = lambda: run("ack", "--root", str(root), "--as", "b")
+    pond.at(9, "Second")
+    pond.wait("--gather", "10m")
+    assert duty.seen == {6: "2026-10-10T09:15:00Z", 8: None, 10: "2026-10-10T09:19:00Z"}
+
+
+@WAITING
+def test_the_status_of_one_and_of_all_shows_it_in_words(pond, run, root, fake_time):
+    said = []
+    pond.at(5, "First")
+    fake_time["at"][6] = lambda: said.extend(
+        run("duty", "status", *which, "--root", str(root))[1] for which in (("--as", "b"), ("--all",)))
+    pond.wait("--gather", "10m")
+    assert said[0].endswith(" minutes ago); gathering mail until 2026-10-10T09:15:00Z\n")
+    assert " minutes ago); gathering mail until 2026-10-10T09:15:00Z  new 1  open 0" in said[1]
+
+
+def test_a_watch_that_does_not_gather_leaves_no_sign(pond, root):
+    pond.at(5, "First")
+    pond.wait()
+    assert not (root / "b" / "duty" / "gathering").exists()
+
+
+def test_a_sign_that_cannot_be_written_does_not_stop_the_gathering(pond, root, fake_time):
+    pond.at(5, "First"), pond.at(8, "Second")
+    fake_time["at"][2] = lambda: (root / "b" / "duty" / "gathering").mkdir()
+    code, out, err = pond.wait("--gather", "10m")
+    assert (code, err) == (0, "") and subjects(out) == ["First", "Second"]
+
+
+@WAITING
+def test_the_sign_of_a_watch_that_was_killed_is_gone(run, root, two):       # on the real clock
+    def sign():
+        state = json.loads(run("duty", "status", "--json", "--root", str(root), "--as", "b")[1])
+        return state and state.get("gathering_until")
+
+    assert run("send", "--root", str(root), "--as", "a", "--to", "b", "--subject", "First", str(two))[0] == 0
+    program = os.path.join(os.path.dirname(COMMAND), "lobster-mail")
+    watch = subprocess.Popen([sys.executable, program, "wait", "--root", str(root), "--as", "b", "--session", "mac",
+                              "--every", "0.05", "--gather", "1h"], stdout=subprocess.DEVNULL)
+    try:
+        limit = time.monotonic() + 20
+        while not (root / "b" / "duty" / "heartbeat").exists() or sign() is None:
+            assert time.monotonic() < limit and watch.poll() is None, "the sign never came"
+            time.sleep(0.01)
+    finally:
+        watch.kill()
+        watch.wait()
+    assert sign() is None
