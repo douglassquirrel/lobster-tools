@@ -141,8 +141,32 @@ def test_a_diary_that_cannot_be_written_is_exit_1(pond):
 def test_the_program_runs_from_any_folder_on_the_real_clock(pond, tmp_path, monkeypatch):
     monkeypatch.delenv("LOBSTER_DIARY_NOW")
     program = os.path.join(os.path.dirname(COMMAND), "diary")
-    done = subprocess.run([sys.executable, program, "add"], input=b"Text.", cwd=str(tmp_path), capture_output=True)
+    done = subprocess.run([sys.executable, program, "add"], input=b"Text.", cwd=str(tmp_path), check=False,
+                          capture_output=True)
     assert done.returncode == 0, done.stderr
     assert done.stdout.decode()[:2] == "- " and done.stdout.decode()[7:] == "Z: Text.\n"
-    helped = subprocess.run([sys.executable, program, "add", "--help"], capture_output=True, text=True)
+    helped = subprocess.run([sys.executable, program, "add", "--help"], check=False, capture_output=True, text=True)
     assert helped.returncode == 0 and "--title" in helped.stdout
+
+
+@WAITING
+def test_an_empty_diary_takes_an_entry_at_its_first_line(pond):
+    pond.path.write_bytes(b"")
+    assert pond(b"Text.")[0] == 0
+    assert pond.path.read_bytes() == b"- 00:52Z: Text.\n"
+
+
+@WAITING
+@pytest.mark.parametrize("write, said", [
+    (lambda fd, data: 5, ("the disk took only part of it; 5 of the entry's 16 bytes are at its end: look there before "
+                          "trying again")),
+    (None, "No space left on device; nothing written")])
+def test_a_write_that_fails_or_is_cut_short_says_what_the_diary_holds(pond, monkeypatch, write, said):
+    from lobstertools import diary
+
+    def full(fd, data):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(diary.os, "write", write or full)
+    code, out, err = pond(b"Text.")
+    assert (code, out, err) == (1, "", "diary: DIARY.md could not be written: %s\n" % said)
