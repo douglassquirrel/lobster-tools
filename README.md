@@ -241,7 +241,9 @@ $R/video-tools/sent/2026-10-10-1252-video-tools-re-request-1-a-tool-to-count-wor
 A message moves `new/` → `open/` → `done/` (or straight to `done/`), always by rename. Nothing is
 ever deleted or rewritten; the folders are the record of what was asked and answered. A plain
 file dropped into a `new/` folder by hand is a message too: it is listed by its file name with
-`(no headers)` as the sender, and can be read, claimed and marked done, but not replied to.
+`(no headers)` as the sender, and can be read, claimed and marked done, but not replied to. What cannot be
+read (a folder dropped there, a file without the right to read it) is listed as `cannot be read: WHY`, with
+`"unreadable": true` in the JSON; it wakes no `wait` or `watch`, and `ack` without an id passes it by.
 
 ### A message
 
@@ -342,7 +344,7 @@ lobster-mail --help; lobster-mail <verb> --help
   `send-only`. Mail goes from it as from any mailbox (its copies in its `sent/`, so `list --sent`
   shows them), but `send`, `reply`, `request send` and `request answer` to it are refused, exit 3,
   writing nothing, with `--dry-run` too; and as nobody reads it, `wait`, `checkin`, `duty`,
-  `handover` and `status` refuse `--as` it, exit 3 (`start` says the same on standard error and
+  `handover` and `status` refuse `--as` it, exit 3 (`start` says the same on both streams and
   keeps its exit 0). Nothing turns an existing mailbox into a send-only one, or back.
   ```
   $ ./lobster-mail send --as tracker --to do-not-reply --subject "Re: Chase" answer.md
@@ -561,10 +563,15 @@ lobster-mail --help; lobster-mail <verb> --help
   mailbox itself: the project's own note, so it is read and filed in `done/`), then lists the rest
   of `new/` without claiming it, then `open/`, then the duty, then what to do. `--project DIR` names
   the mailbox as the project folder is (a trailing `-code` dropped), so a hook can pass the
-  project directory. It **always exits 0**, since a session start must never break: when the root
-  or the mailbox cannot be read, the reason goes to standard error as usual and standard output
-  says the mailbox could not be read and to tell the person in charge. It moves nothing but
-  handovers.
+  project directory. It **always exits 0** (but for a wrong command line, exit 2), since Claude Code shows a
+  session nothing at all of a start hook that ends otherwise (tried with exit 0, 1 and 4, 25 December 2026):
+  when the root or the mailbox cannot be read, standard output says why and to tell the person in charge (the
+  reason goes to standard error too); a part that cannot be read (`open/`, the duty, the pace) is one line,
+  `-- Could not read …`, and the rest follows. It moves nothing but handovers, and closes them last, once all
+  is printed: a `start` cut short leaves the handover for the next one. A handover whose body does not
+  match its checksum is printed, and said to be altered on standard output. Claude Code's documentation says
+  that a hook's output over 10,000 characters reaches the session only as a file's name and the first
+  2,000 characters: keep a handover short.
 
   In a run that a timer of the Claude desktop app started (a scheduled task opens in the project's folder, so the
   hook runs there too), `start --project` takes nothing: the handover is for the project's next session. It prints
@@ -3119,6 +3126,10 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   Before, a program that had been given the job's old number kept the queue shut, and `cancel --running` would have stopped
   it. A job with no lock to ask may now be "not known whether it still runs". A queue folder that cannot be read or written
   is a plain message, exit 1.
+- 25 December 2026: `lobster-mail start` ends with 0 whatever it meets, says on standard output what it could not read, and
+  closes the handover last. Before, a folder dropped into `new/`, or a `pace` file that was no text, ended it with an error
+  after the handover was closed, and Claude Code shows a session nothing of a hook that fails. The same stray folder no longer
+  stops `check`, `ack`, `wait` or `duty status --all`: it is listed as "cannot be read". Nothing to change in a hook.
 
 
 ## Contributing

@@ -3,6 +3,7 @@
 One folder per mailbox, one Markdown file per message, state kept as the folder a message is in.
 The tool adds files and renames them; it never edits, deletes or runs anything.
 """
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -497,10 +498,33 @@ def describe(box, box_name, filename):
             "path": path, "headers": False, "urgent": False}
 
 
+def cannot_be_read(box, box_name, filename, problem):
+    """The listing entry for what is no message, a folder say, or cannot be opened."""
+    path = os.path.join(box.folder(box_name), filename)
+    stamp = datetime.fromtimestamp(os.lstat(path).st_mtime).astimezone()
+    return {"id": filename.removesuffix(".md"), "from": None, "date": message.format_date(stamp),
+            "subject": "cannot be read: %s" % (problem.strerror or problem), "box": box_name,
+            "path": path, "headers": False, "urgent": False, "unreadable": True}
+
+
 def entries(box, box_name):
-    folder = box.folder(box_name)
-    found = [describe(box, box_name, n) for n in os.listdir(folder) if not n.startswith(".")]
+    """What is in a folder, oldest first. What cannot be read is listed as such, and what another
+    session moved between the listing and the look is passed over."""
+    found = []
+    for name in os.listdir(box.folder(box_name)):
+        if name.startswith("."):
+            continue
+        try:
+            found.append(describe(box, box_name, name))
+        except FileNotFoundError:
+            continue
+        except OSError as problem:
+            found.append(cannot_be_read(box, box_name, name, problem))
     return sorted(found, key=lambda e: (e["date"], e["id"]))
+
+
+def readable(found):
+    return [entry for entry in found if not entry.get("unreadable")]
 
 
 def line(entry):
@@ -589,8 +613,8 @@ def gathering_until(box):
         return None
 
 
-def report_new(box):
-    found = entries(box, "new")
+def report_new(box, leave_out=()):
+    found = [entry for entry in entries(box, "new") if entry["id"] not in leave_out]
     for entry in found:
         print(line(entry))
     if found:
@@ -611,7 +635,7 @@ def cmd_check(args):
 
 def cmd_watch(args):
     box = mailbox(resolve_root(args), args.me, "--as")
-    found = watch_loop(lambda: entries(box, "new"), time.monotonic, time.sleep,
+    found = watch_loop(lambda: readable(entries(box, "new")), time.monotonic, time.sleep,
                        args.timeout, args.every)
     if found is None:
         raise Failure(EXIT_UNEXPECTED, "No new mail for %s after %g seconds" % (box.name, args.timeout))
@@ -703,7 +727,7 @@ def move(box, id_, from_boxes, to_box, lost_race_text):
 def cmd_ack(args):
     box = mailbox(resolve_root(args), args.me, "--as")
     if args.id is None:
-        waiting = entries(box, "new")
+        waiting = readable(entries(box, "new"))
         if not waiting:
             raise Failure(EXIT_PRECONDITION, "no new mail for %s; nothing to claim" % box.name)
         args.id = waiting[0]["id"]
@@ -1058,8 +1082,9 @@ def check_senders(args):
 
 def new_mail(box, senders):
     """What is in new/, split into the mail that counts and the number of other messages: with
-    --from, only mail whose From is one of the senders counts; without it, all of it does."""
-    found = entries(box, "new")
+    --from, only mail whose From is one of the senders counts; without it, all of it does. What
+    cannot be read is no mail to wake for: nobody could claim it, and each watch would end at once."""
+    found = readable(entries(box, "new"))
     if not senders:
         return found, 0
     counted = [entry for entry in found if entry["from"] in senders]
@@ -1400,56 +1425,87 @@ def timed_run():
     return os.environ.get("CLAUDE_CODE_HOST_SCHEDULED_RUN", "") not in ("", "0")
 
 
+@contextlib.contextmanager
+def part_of_start(what):
+    """One part of start's report: whatever goes wrong in it is said on standard output, and the
+    next part follows. Any exception, since Claude Code shows a session nothing at all of a start hook
+    that does not end with 0 (tried, 25 December 2026)."""
+    try:
+        yield
+    except Exception as problem:  # noqa: BLE001
+        print("-- Could not read %s: %s" % (what, problem))
+
+
+def print_handover(entry):
+    print("-- Handover left by the previous session (%s), claimed and closed now:" % entry["id"])
+    data = print_file(entry["path"])
+    if not data.endswith(b"\n"):
+        print()
+    if check_hash(entry["path"], data, "start") != EXIT_OK:
+        print("-- The body of this handover does not match its Body-SHA-256 header: it may be stale or altered.")
+    print()
+
+
+def close_handovers(box, handovers):
+    """Last of all, once what start printed is out: a start cut short leaves them for the next."""
+    try:
+        sys.stdout.flush()
+    except OSError:      # nobody read it
+        return
+    for entry in handovers:
+        def elsewhere(where, id_=entry["id"]):
+            return "%s is in %s/" % (id_, where)
+
+        try:
+            move(box, entry["id"], ["new"], "done", elsewhere)
+        except (Failure, OSError) as problem:
+            print("-- The handover %s was not closed: %s" % (entry["id"], problem))
+
+
 def cmd_start(args):
-    """What a session reads first. Always exit 0: a session start must never break; a mailbox
-    that cannot be read is said on standard output too, for the reader."""
+    """What a session reads first. Always exit 0: a session start must never break; what cannot be
+    read is said on standard output, for the reader."""
     if args.project and timed_run():      # the hook's form; the handover is for the next session
         print("lobster-mail start: a timer started this run, so the mailbox of %s was left as it is: "
               "no handover or mail claimed, no duty taken." % args.me)
         return EXIT_OK
     try:
         box = duty_mailbox(resolve_root(args), args.me)
-    except Failure as failure:
-        print("lobster-mail start: %s" % failure, file=sys.stderr)
+    except Exception as problem:  # noqa: BLE001  (as in part_of_start)
+        print("lobster-mail start: %s" % problem, file=sys.stderr)
         print("== Mail for %s ==" % args.me)
-        print("The mailbox could not be read (the reason is on standard error). Tell the person "
-              "you work for, then carry on as the project's guidance says.")
+        print("The mailbox could not be read: %s. Tell the person you work for, then carry on as the "
+              "project's guidance says." % problem)
         return EXIT_OK
     now = clock()
     print("== Mail for %s, %s ==" % (box.name, message.format_date(now)))
-    handovers = [e for e in entries(box, "new") if e["from"] == box.name]
-    if not handovers:
-        print("-- No handover message from the previous session.")
+    handovers, printed = [], []
+    with part_of_start("the mail in new/"):
+        handovers = [e for e in entries(box, "new") if e["from"] == box.name]
+        if not handovers:
+            print("-- No handover message from the previous session.")
     for entry in handovers:
-        id_ = entry["id"]
-
-        def elsewhere(where, id_=id_):
-            return "%s is in %s/" % (id_, where)
-
-        try:
-            _, opened = move(box, id_, ["new"], "open", elsewhere)
-        except Failure as failure:        # another session claimed it between the listing and now
-            print("lobster-mail start: %s" % failure, file=sys.stderr)
-            continue
-        print("-- Handover left by the previous session (%s), claimed and closed now:" % id_)
-        data = print_file(opened)
-        check_hash(opened, data, "start")
-        if not data.endswith(b"\n"):
-            print()
-        print()
-        move(box, id_, ["open"], "done", elsewhere)
+        with part_of_start("the handover %s" % entry["id"]):
+            print_handover(entry)
+            printed.append(entry)
     print("-- Waiting in new/ (from other mailboxes: report each; claim and act only as your "
           "project's rules allow, by default with the OK of the person you work for):")
-    report_new(box)
+    with part_of_start("the mail in new/"):
+        report_new(box, leave_out=[entry["id"] for entry in printed])
     print("-- Open (claimed earlier, not yet closed with done):")
-    report_folders({"open": entries(box, "open")}, ["open"])
+    with part_of_start("the mail in open/"):
+        report_folders({"open": entries(box, "open")}, ["open"])
     print("-- Duty:")
     state = None
-    try:
-        state = duty_state(box, now, 45)
-        report_duty_status(box, state)
-    except DutyChanging:
-        print("T" + CHANGING_SAY[1:] % box.name)
+    with part_of_start("the duty"):
+        try:
+            state = duty_state(box, now, 45)
+            report_duty_status(box, state)
+        except DutyChanging:
+            print("T" + CHANGING_SAY[1:] % box.name)
+    pace = "normal"
+    with part_of_start("the pace, taken as normal"):
+        pace = pace_level(box)
     step0 = ""
     if state and state["reported"]:
         reported = state["reported"]
@@ -1457,9 +1513,10 @@ def cmd_start(args):
         step0 = START_STEP0 % {"me": box.name, "holder": state["holder"],
                                "status": reported["status"], "set": reported["set"],
                                "until": until}
-    step3 = START_STEP3[pace_level(box)] % {"me": box.name} + START_URGENT
+    step3 = START_STEP3[pace] % {"me": box.name} + START_URGENT
     print(START_INSTRUCTIONS % {"me": box.name, "step0": step0, "step3": step3,
                                 "keep_warm": keepwarm.own_command()})
+    close_handovers(box, printed)
     return EXIT_OK
 
 

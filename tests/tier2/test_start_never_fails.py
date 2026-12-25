@@ -30,7 +30,6 @@ def told_all_the_same(root, code, out):
     assert HID + ".md" in files_in(root / "b" / "done")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_folder_in_new_is_listed_as_unreadable_and_stops_nothing(start, root):
     (root / "b" / "new" / "photos").mkdir()
     code, out, _ = start()
@@ -38,7 +37,6 @@ def test_a_folder_in_new_is_listed_as_unreadable_and_stops_nothing(start, root):
     assert "photos  (no headers)  " in out and "  cannot be read: Is a directory\n" in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_pace_that_is_no_text_is_told_and_counts_as_normal(start, root):
     (root / "b" / "pace").write_bytes(b"\xff\xfe\x00")
     code, out, _ = start()
@@ -47,7 +45,6 @@ def test_a_pace_that_is_no_text_is_told_and_counts_as_normal(start, root):
     assert "3. Then watch, as a background command" in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_folder_open_that_cannot_be_read_is_told(start, root):
     folder = root / "b" / "open"
     folder.chmod(0)
@@ -59,16 +56,16 @@ def test_a_folder_open_that_cannot_be_read_is_told(start, root):
     assert "-- Could not read the mail in open/: [Errno 13] Permission denied: '%s'\n" % folder in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
-def test_a_heartbeat_that_is_no_time_is_told(start, run, root):
-    run("duty", "take", "--root", str(root), "--as", "b", "--session", "desk-1")
-    (root / "b" / "duty" / "heartbeat").write_text("yesterday\n")
+def test_a_fault_nobody_foresaw_in_one_part_is_told_and_the_rest_follows(start, root, monkeypatch):
+    def broken(*_):
+        raise TypeError("a figure where a word should be")
+
+    monkeypatch.setattr(mail, "duty_state", broken)
     code, out, _ = start()
     told_all_the_same(root, code, out)
-    assert "-- Could not read the duty: " in out
+    assert "-- Duty:\n-- Could not read the duty: a figure where a word should be\n" in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_handover_is_still_waiting_when_start_is_stopped_before_its_end(start, root, monkeypatch):
     def stop(*_):
         raise KeyboardInterrupt
@@ -79,7 +76,6 @@ def test_the_handover_is_still_waiting_when_start_is_stopped_before_its_end(star
     assert HID + ".md" in files_in(root / "b" / "new")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_handover_is_still_waiting_when_what_was_printed_did_not_get_out(start, root):
     class Shut(io.StringIO):
         def flush(self):
@@ -91,7 +87,6 @@ def test_the_handover_is_still_waiting_when_what_was_printed_did_not_get_out(sta
     assert HID + ".md" in files_in(root / "b" / "new")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_handover_that_was_altered_says_so_where_the_session_reads(start, root):
     path = root / "b" / "new" / (HID + ".md")
     path.write_bytes(path.read_bytes().replace(b"step 4", b"step 9"))
@@ -106,7 +101,6 @@ def test_the_handover_is_not_listed_among_the_mail_that_waits(start):
     assert "\n3 new messages for b\n" in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_reason_a_mailbox_cannot_be_read_is_told_where_the_session_reads(run, root, two, tmp_path):
     (tmp_path / "home" / ".lobster-tools.conf").write_bytes(b"MAIL_ROOT=\xff\n")
     code, out, _ = run("start", "--as", "b")
@@ -123,7 +117,6 @@ def stray(run, root, mail_for_b):
     return lambda *argv: run(*argv, "--root", str(root), "--as", "b")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_check_lists_what_cannot_be_read(stray):
     code, out, _ = stray("check", "--json")
     found = {entry["id"]: entry for entry in json.loads(out)}
@@ -132,7 +125,6 @@ def test_check_lists_what_cannot_be_read(stray):
     assert "unreadable" not in found[FIRST]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_ack_without_an_id_claims_the_oldest_that_can_be_read(stray, root):
     os.utime(root / "b" / "new" / "photos", (0, 0))
     code, out, _ = stray("ack")
@@ -140,7 +132,6 @@ def test_ack_without_an_id_claims_the_oldest_that_can_be_read(stray, root):
     assert (root / "b" / "new" / "photos").is_dir()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_wait_is_not_woken_by_what_cannot_be_read(stray, run, root, monkeypatch):
     for name in files_in(root / "b" / "new"):
         if name != "photos":
@@ -151,7 +142,6 @@ def test_wait_is_not_woken_by_what_cannot_be_read(stray, run, root, monkeypatch)
     assert stray("wait", "--session", "desk-1", "--timeout", "5")[0] == 5
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_duty_status_of_all_goes_on_past_it(run, root, stray):
     code, out, _ = run("duty", "status", "--all", "--root", str(root))
     assert code == 0
