@@ -164,7 +164,6 @@ def test_an_edit_saved_while_the_failures_are_looked_at_is_not_written_over(den,
 
 # 6. The tests and the hooks have git as it is
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_file_names_are_given_as_they_are_without_a_setting_for_the_programs(den, monkeypatch):
     seen, popen = [], den.toy.Popen
     monkeypatch.setattr(den.toy, "Popen", lambda argv, env, **more: seen.append(env) or popen(argv, **more))

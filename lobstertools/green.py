@@ -10,13 +10,14 @@ import collections
 import contextlib
 import fcntl
 import io
+import itertools
 import os
-import shutil
 import signal
 import subprocess
 import sys
 from xml.etree import ElementTree
 
+from lobstertools import whole
 from lobstertools.cleancopy import LOCAL
 from lobstertools.marks import (
     WAITING,
@@ -24,11 +25,13 @@ from lobstertools.marks import (
     first_line,
     functions,
     marked,
+    ours,
     tests_in,
     tree_of,
     unmarked,
     written,
 )
+from lobstertools.secrets import in_foreground
 
 PROG = "commit-green"
 EXIT_OK, EXIT_NOT_GREEN, EXIT_USAGE, EXIT_MISSING, EXIT_GIT = 0, 1, 2, 3, 4
@@ -44,6 +47,7 @@ IN_COMMIT = ["git", "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "-
 LITERAL = ":(literal)"      # before a file's name for git: the name is no pattern. A setting for that would reach the hooks too
 PASSED, FAILED, WAITS, EARLY, SKIPPED, UNLOADABLE = "passed", "failed", "waits", "early", "skipped", "unloadable"
 EXPECTED = "expected to fail"       # by a mark that is not ours
+ENDS_WITHIN = 10        # seconds, for a pytest that was asked to end
 
 Case = collections.namedtuple("Case", "file owner function line outcome said")
 
@@ -60,7 +64,7 @@ def allowed(argv):
     """Whether ARGV is one of the argument lists commit-green runs."""
     if argv in (["git", "rev-parse", "--show-toplevel"], ["git", "rev-parse", "--short", "HEAD"],
                 ["git", "rev-parse", "--verify", "--quiet", "HEAD"], ["git", "rev-parse", "--git-path", PROG],
-                ["git", "symbolic-ref", "--quiet", "--short", "HEAD"], STATUS, IN_COMMIT):
+                ["git", "symbolic-ref", "--quiet", "--short", "HEAD"], ["git", "cat-file", "-p", "HEAD"], STATUS, IN_COMMIT):
         return True
     if argv[:3] == ["git", "cat-file", "-p"]:
         return len(argv) == 4 and argv[3].startswith("HEAD:")
@@ -77,22 +81,43 @@ def allowed(argv):
 
 def start(argv, folder, output=None):
     """(exit code, what it printed) of ARGV in FOLDER; with OUTPUT, an open file, that has what it prints. A Ctrl-C at the terminal
-    does not reach git: one killed as it writes leaves its lock behind."""
+    does not reach git: one killed as it writes leaves its lock behind. Another program is asked to end at a stop."""
     if not allowed(argv):
         raise ValueError("commit-green runs only its few argument lists, not %r" % (argv,))
     env = {name: value for name, value in os.environ.items() if name not in LOCAL}
-    streams = {"stdout": output, "stderr": subprocess.STDOUT} if output else {"capture_output": True}
+    child = None
     try:
-        done = subprocess.run(argv, cwd=folder, env=env, check=False,
-                              stdin=subprocess.DEVNULL, start_new_session=argv[0] == "git", **streams)
+        with whole.held_back():         # no stop between a program's start and the name it has here
+            child = subprocess.Popen(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, start_new_session=argv[0] == "git",
+                                     stdout=output or subprocess.PIPE, stderr=subprocess.STDOUT if output else subprocess.PIPE)
+        out, wrong = child.communicate()
     except OSError as error:
         raise Failure(EXIT_MISSING, "%s cannot be run: %s" % (argv[0], error.strerror)) from None
-    said = b"" if output else done.stdout if done.returncode == 0 else done.stdout + done.stderr
-    return done.returncode, os.fsdecode(said)
+    except (KeyboardInterrupt, Stopped) as stop:
+        if child is not None and not ended(child, stop):
+            stop.killed = os.path.basename(argv[0])
+        raise
+    return child.returncode, os.fsdecode(b"" if output else out if child.returncode == 0 else out + wrong)
+
+
+def ended(child, stop):
+    """Have CHILD end at STOP; whether it did so by itself. It is sent SIGINT whichever stop came, since pytest takes its fixtures down
+    for that one alone; the terminal's own Ctrl-C has reached it already."""
+    try:
+        if getattr(stop, "signum", signal.SIGINT) != signal.SIGINT or not in_foreground():
+            child.send_signal(signal.SIGINT)
+        child.communicate(timeout=ENDS_WITHIN)
+        return True
+    except BaseException:       # noqa: BLE001  (the time is over, or a second stop has come: nobody waits any longer)
+        with whole.held_back():
+            child.kill()
+            child.communicate()
+        return False
 
 
 class Stopped(BaseException):
-    """A stop: raised where the program is, so that the files are put back on the way out."""
+    """A stop: raised where the program is, so that the files are put back on the way out. KILLED: the program that did not end at it."""
+    killed = None
 
     def __init__(self, signum):
         super().__init__(signum)
@@ -100,33 +125,21 @@ class Stopped(BaseException):
 
 
 class Stops:
-    """SIGINT, SIGTERM and SIGHUP while commit-green works: each raises Stopped or, while `kept_back`, is only noted, for `now` to
-    act on. Nothing is written in the handler: with the terminal gone that would raise, in the middle of what is kept from a stop."""
+    """SIGINT, SIGTERM and SIGHUP while commit-green works: each raises Stopped, after the steps where whole.held_back holds it; none does
+    anything once it is OVER, and what was done is being said."""
     SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
     def __init__(self):
-        self.kept, self.over, self.came = False, False, None
-        self.before = {signum: signal.signal(signum, self.handle) for signum in self.SIGNALS}
+        self.over, self.before = False, {}
+
+    def begin(self):
+        for signum in self.SIGNALS:
+            self.before[signum] = signal.getsignal(signum)      # noted first: a stop may come as the handler is put in place
+            signal.signal(signum, self.handle)
 
     def handle(self, signum, frame):
-        if self.over:           # it is ending already, and says what it did
-            return
-        if not self.kept:
+        if not self.over:
             raise Stopped(signum)
-        self.came = signum
-
-    @contextlib.contextmanager
-    def kept_back(self):
-        self.kept, outer = True, self.kept
-        try:
-            yield
-        finally:
-            self.kept = outer
-
-    def now(self):
-        """Act on a stop that was noted, unless it is still to be kept back."""
-        if self.came and not self.kept:
-            raise Stopped(self.came)
 
     def end(self):
         for signum, handler in self.before.items():
@@ -164,10 +177,11 @@ def is_of(path, only, case):
 
 class Project:
     """The project commit-green was started in. Its own folder in the repository, `kept`, has pytest's output, the files' first
-    texts and the lock that lets one commit-green work at a time."""
+    texts, the names of those that are changed now, and the lock that lets one commit-green work at a time."""
 
-    def __init__(self, stops):
-        self.stops, self.here, self.top, self.made, self.lock = stops, os.getcwd(), None, False, None
+    def __init__(self):
+        self.here, self.top, self.made, self.lock = os.getcwd(), None, False, None
+        self.against = ""                       # what is to be said against the commit made
         self.notes, self.left = [], False       # what to say of the files put back, and whether one could not be
         code, out = self.git("rev-parse", "--show-toplevel")
         if code:
@@ -186,10 +200,15 @@ class Project:
 
     def git(self, *args):
         """(exit code, what it printed) of git ARGS. A stop waits until git has ended."""
-        with self.stops.kept_back():
-            got = start(["git", *args], self.top or self.here)
-        self.stops.now()
-        return got
+        with whole.held_back():
+            return start(["git", *args], self.top or self.here)
+
+    def asked(self, *args):
+        """What git ARGS printed; a Failure when it could not say."""
+        code, out = self.git(*args)
+        if code:
+            raise Failure(EXIT_GIT, "git %s ended with %d: %s" % (args[0], code, out.strip()))
+        return out
 
     def alone(self):
         """Take the project's lock, held until `close`."""
@@ -200,9 +219,30 @@ class Project:
         except BlockingIOError:
             raise Failure(EXIT_NOT_GREEN, "another commit-green is at work in this project" + NOTHING) from None
 
+    def first(self, path, folder="first"):
+        """Where PATH's first text is kept, in case it cannot be put back."""
+        return os.path.join(self.kept, folder, path)
+
+    def working_on(self, paths):
+        """Note that PATHS are changed now; it stays there when this run is killed."""
+        whole.write_whole(os.path.join(self.kept, "at-work"), os.fsencode("\0".join(paths)))
+
+    def earlier(self):
+        """Say which files an earlier run did not put back, and keep their first texts from being written over by this one's."""
+        noted = os.fsdecode(self.read(os.path.join(self.kept, "at-work")) or b"")
+        left = [path for path in noted.split("\0") if path and self.read(path) != self.read(self.first(path))]
+        if left:
+            apart = next(name for name in map("first-%d".__mod__, itertools.count(1)) if not os.path.lexists(os.path.join(self.kept, name)))
+            os.rename(os.path.join(self.kept, "first"), os.path.join(self.kept, apart))
+            for path in left:
+                say("an earlier run ended before it had put back %s, so look at its marks: as it was, it is in %s" % (path, self.first(path, apart)))
+        if noted:
+            self.working_on([])
+
     def close(self):
         if self.lock is not None:
-            os.close(self.lock)
+            with contextlib.suppress(OSError):      # it is let go of all the same, and what was done has been said
+                os.close(self.lock)
 
     def program(self, name):
         return os.path.join(self.top, ".venv", "bin", name)
@@ -275,8 +315,8 @@ class Project:
         return self.git("rev-parse", "--verify", "--quiet", "HEAD")[1].strip()
 
     def commit(self, message, files, changed):
-        """Commit FILES, by git's word CHANGED; what is to be said against the commit, "" as a rule. Whether it is made is told by
-        HEAD, not by git's exit code: git can fail after it."""
+        """Commit FILES, by git's word CHANGED: the commit's short name, and what is to be said against it, "" as a rule. Whether it is
+        made is not told by git's exit code alone: git can fail after it."""
         before, new = self.head(), [LITERAL + path for path in files.paths if changed.get(path) == "??"]
         if new:
             code, said = self.git("add", "--intent-to-add", "--", *new)
@@ -284,14 +324,27 @@ class Project:
                 raise Failure(EXIT_GIT, "git did not commit: %s%s" % (said.strip(), NOTHING))
         files.check()
         code, said = self.git(*COMMIT[1:], message, "--", *(LITERAL + path for path in files.paths))
-        self.made = self.head() != before
+        ending = "git ended with %d: %s" % (code, said.strip())
+        self.made = code == 0 or (self.head() != before and self.is_ours(before, message, ending))
         if not self.made:
             known = "; git now knows %s as new (git add --intent-to-add)" % ", ".join(name[len(LITERAL):] for name in new) if new else ""
             raise Failure(EXIT_GIT, "git did not commit: %s%s%s" % (said.strip(), NOTHING, known))
+        name, wrong = "it", [ending] if code else []
+        try:
+            name = self.asked("rev-parse", "--short", "HEAD").strip()
+            differs = self.untested(files)
+        except Failure as error:
+            return name, "; ".join([*wrong, "it could not be looked at: %s" % error])
+        return name, "; ".join(wrong + (["not as it was tested: " + "; ".join(differs)] if differs else []))
+
+    def is_ours(self, before, message, ending):
+        """Whether HEAD, which has moved from BEFORE while git ended badly, is our commit: somebody else's can have come just before it."""
+        code, out = self.git("cat-file", "-p", "HEAD")
         if code:
-            return "git ended with %d: %s" % (code, said.strip())
-        wrong = self.untested(files)
-        return "not as it was tested: " + "; ".join(wrong) if wrong else ""
+            raise Failure(EXIT_GIT, ending + "; whether it made the commit is not known: look at git log")
+        header, _, body = out.partition("\n\n")
+        parents = [line[len("parent "):] for line in header.split("\n") if line.startswith("parent ")]
+        return parents == ([before] if before else []) and " ".join(message.split()) in " ".join(body.split())      # git tidies the blanks
 
     def untested(self, files):
         """How the commit just made differs from what was tested: an edit saved at the last moment, or a hook's doing."""
@@ -301,7 +354,7 @@ class Project:
             if (None if text is None else os.fsencode(text)) != files.now[path] and (
                     path in still or self.read(path) != files.now[path]):       # else git keeps it in a form of its own (line ends)
                 found.append("%s differs in it" % path)
-        more = sorted({path for path in self.git(*IN_COMMIT[1:])[1].split("\0") if path} - set(files.paths))
+        more = sorted({path for path in self.asked(*IN_COMMIT[1:]).split("\0") if path} - set(files.paths))
         return found + (["%s is in it too" % ", ".join(more)] if more else [])
 
 
@@ -317,9 +370,6 @@ class Files:
     def text(self, path):
         return self.now[path].decode("utf-8", "surrogateescape")
 
-    def kept(self, path):
-        """Where PATH's first text is kept, in case it cannot be put back."""
-        return os.path.join(self.project.kept, "first", path)
 
     def write(self, path, text):
         data = text.encode("utf-8", "surrogateescape")
@@ -329,25 +379,19 @@ class Files:
             raise Failure(EXIT_NOT_GREEN, CHANGED % path)
         try:
             if not self.ours[path]:
-                os.makedirs(os.path.dirname(self.kept(path)), exist_ok=True)
-                with open(self.kept(path), "wb") as handle:
-                    handle.write(self.first[path])
+                kept = self.project.first(path)
+                os.makedirs(os.path.dirname(kept), exist_ok=True)
+                whole.write_whole(kept, self.first[path])
+                self.project.working_on([*self.changed(), path])
             self.ours[path].add(data)
-            self.put(path, data)
+            whole.write_whole(self.project.full(path), data)
         except OSError as error:
             raise Failure(EXIT_NOT_GREEN, "%s cannot be written: %s%s" % (path, error.strerror or error, NOTHING)) from None
         self.now[path] = data
 
-    def beside(self, path):
-        folder, name = os.path.split(self.project.full(path))
-        return os.path.join(folder, ".%s.%s" % (name, PROG))
-
-    def put(self, path, data):
-        """PATH with DATA in it, whole: written beside it and renamed into place."""
-        with open(self.beside(path), "wb") as handle:
-            handle.write(data)
-        shutil.copymode(self.project.full(path), self.beside(path))
-        os.replace(self.beside(path), self.project.full(path))
+    def changed(self):
+        """The files that have been written here."""
+        return [path for path in self.paths if self.ours[path]]
 
     def check(self):
         """Refuse when a file is not what the tests ran on."""
@@ -356,35 +400,40 @@ class Files:
                 raise Failure(EXIT_NOT_GREEN, CHANGED % path)
 
     def put_back(self):
-        """Each file as it was first, but for one that somebody has changed since. What to say of them, and whether one is not."""
-        back, left, over = [], [], []
-        for path in (path for path in self.paths if self.ours[path]):
+        """Each file as it was first, but for one that somebody has changed since. What to say of them, and those that are not."""
+        back, left = [], {}
+        for path in self.changed():
+            kept = self.project.first(path)
             try:
                 there = self.project.read(path)
                 if there in self.ours[path]:
-                    self.put(path, self.first[path])
+                    whole.write_whole(self.project.full(path), self.first[path])
                     back.append(path)
                 elif there != self.first[path]:
-                    left.append("%s was changed meanwhile and is left as it is now, so look at its marks: as it was, it is in %s"
-                                % (path, self.kept(path)))
+                    left[path] = ("%s was changed meanwhile and is left as it is now, so look at its marks: as it was, it is in %s"
+                                  % (path, kept))
             except OSError as error:
-                left.append("%s could not be put back (%s): as it was, it is in %s" % (path, error.strerror or error, self.kept(path)))
-            if os.path.lexists(self.beside(path)):
-                over.append("left over, and of no more use: %s" % self.beside(path))
-        return (["as they were again: %s" % ", ".join(back)] if back else []) + left + over, bool(left)
+                left[path] = "%s could not be put back (%s): as it was, it is in %s" % (path, error.strerror or error, kept)
+        return (["as they were again: %s" % ", ".join(back)] if back else []) + list(left.values()), list(left)
 
 
 @contextlib.contextmanager
 def held(project, paths):
     """The files of a commit; put back as they were unless it is made."""
     project.alone()
+    project.earlier()
     files = Files(project, paths)
     try:
         yield files
     finally:
-        if not project.made:
-            with project.stops.kept_back():
-                project.notes, project.left = files.put_back()
+        with whole.held_back():
+            left = []
+            if not project.made:
+                project.notes, left = files.put_back()
+            project.left = bool(left)
+            if files.changed():
+                with contextlib.suppress(OSError):      # then the next run looks at files that are as they should be
+                    project.working_on(left)
 
 
 # The two forms
@@ -480,20 +529,25 @@ def commit_code(project, args):
         named = [(path, only) for path, only in unique(named) if files.first[path] is not None]
         if not named:
             raise Failure(EXIT_USAGE, NO_TESTS)
+        freed = []
         for path in unique(path for path, _ in named):
-            files.write(path, unmarked(path, files.text(path), [only for one, only in named if one == path]))
-        unchanged(project, paths)
+            of_it = [only for one, only in named if one == path]
+            freed += [(path, name) for name in ours(path, files.text(path), of_it).values()]
+            files.write(path, unmarked(path, files.text(path), of_it))
+        changed = unchanged(project, paths)
         ended, said = start([project.program("ruff"), "check", "."], project.top)
         if ended:
             raise Failure(EXIT_NOT_GREEN, "ruff is not clean%s:\n%s"
                           % (NOTHING, "\n".join("  " + line for line in said.strip().split("\n")[:40])))
         ended, cases = project.test([path + ("::" + only if only else "") for path, only in named])
-        green(project, named, ended, cases)
-        return finish(project, files, args, args.message, paths + ["ruff is clean; " + counted(cases)] + in_part(named))
+        green(project, named, freed, ended, cases)
+        return finish(project, files, args, args.message, [path for path in paths if path in changed]
+                      + ["ruff is clean; " + counted(cases)] + in_part(named))
 
 
-def green(project, named, ended, cases):
-    """Refuse unless every test ran and none failed, none waits for code still, and each item NAMED has one that passed."""
+def green(project, named, freed, ended, cases):
+    """Refuse unless every test ran and none failed, none waits for code still, and each item NAMED and each test FREED of its mark has
+    one that passed."""
     bad = [case for case in cases if case.outcome in (FAILED, EARLY, UNLOADABLE)]
     if bad:
         raise Failure(EXIT_NOT_GREEN, "%d of %d tests failed%s:\n%s\nAll of it: %s"
@@ -507,6 +561,10 @@ def green(project, named, ended, cases):
         if not any(case.outcome == PASSED and is_of(path, only, case) for case in cases):
             raise Failure(EXIT_NOT_GREEN, "no test of %s passed: skipped, left out by the project's settings, or not there (see %s)%s"
                           % (path + ("::" + only if only else ""), project.output, NOTHING))
+    for path, name in freed:
+        if not any(case.outcome == PASSED and is_of(path, name, case) for case in cases):
+            raise Failure(EXIT_NOT_GREEN, "%s: %s, whose mark came off, did not pass: skipped, or left out by the project's settings (see %s)%s"
+                          % (path, name, project.output, NOTHING))
 
 
 def counted(cases):
@@ -523,29 +581,31 @@ def in_part(named):
 
 
 def unchanged(project, paths):
-    if not set(paths) & set(project.changed()):
+    """Refuse when none of PATHS has changed; what has, as `changed` gives it."""
+    changed = project.changed()
+    if not set(paths) & set(changed):
         raise Failure(EXIT_USAGE, "none of the files named has changed since the last commit")
+    return changed
 
 
 def finish(project, files, args, message, lines):
     """Commit the files, still as they were tested, and say what was done and what was left out."""
     files.check()
-    changed = project.changed()
-    unchanged(project, files.paths)
-    subject, against = message.split("\n")[0], ""
+    changed = unchanged(project, files.paths)
+    subject = message.split("\n")[0]
     if args.dry_run:
         print("Would commit %s" % subject)
     else:
-        with project.stops.kept_back():
-            against = project.commit(message, files, changed)
-            print("Committed %s on %s: %s" % (project.git("rev-parse", "--short", "HEAD")[1].strip(), project.branch, subject))
+        with whole.held_back():
+            name, project.against = project.commit(message, files, changed)
+            print("Committed %s on %s: %s" % (name, project.branch, subject))
     for line in lines:
         print("  " + line)
     others = sorted(set(changed) - set(files.paths))
     if others:
         print("Changed and not in this commit: %s" % ", ".join(others))
-    if against:
-        raise Failure(EXIT_NOT_GREEN, "the commit is made, but " + against)
+    if project.against:
+        raise Failure(EXIT_NOT_GREEN, "the commit is made, but " + project.against)
     return EXIT_OK
 
 
@@ -596,10 +656,10 @@ def main(argv=None):
     stops, project = Stops(), None
     try:
         try:
+            stops.begin()
             args = parse(list(sys.argv[1:] if argv is None else argv))
-            project = Project(stops)
+            project = Project()
             code, why = (commit_tests if args.only_tests else commit_code)(project, args), None
-            stops.now()
         except SystemExit:
             raise
         except BaseException as error:      # noqa: BLE001  (so that the files are spoken of, and a commit not made twice)
@@ -623,7 +683,13 @@ def verdict(error, project):
     if isinstance(error, Unreadable):
         return EXIT_NOT_GREEN, str(error) + so_far
     if isinstance(error, (KeyboardInterrupt, Stopped)):
-        return 128 + getattr(error, "signum", signal.SIGINT), "stopped" + so_far
+        if project and project.made:
+            why = so_far + (", but " + project.against if project.against else "")
+        else:       # what was wrong already as it came is not lost
+            why = "; %s" % error.__context__ if isinstance(error.__context__, (Failure, Unreadable)) else so_far
+        killed = getattr(error, "killed", None)
+        return 128 + getattr(error, "signum", signal.SIGINT), "stopped" + why + (
+            "; %s did not end when it was asked to, and was killed: what its tests had started may still run" % killed if killed else "")
     if isinstance(error, OSError):
         return EXIT_NOT_GREEN, "%s: %s%s" % (error.filename or "the project", error.strerror or error, so_far)
     return EXIT_NOT_GREEN, "a fault of its own: %s: %s%s" % (type(error).__name__, error, so_far)

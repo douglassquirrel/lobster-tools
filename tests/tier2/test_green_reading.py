@@ -72,7 +72,6 @@ def test_the_line_that_brought_pytest_stays_while_something_uses_it(den):
 
 # 2. A test file is never left cut short
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_full_disk_leaves_the_test_file_whole(den, monkeypatch):
     committed(den, TWO)
     real = open
@@ -96,7 +95,6 @@ def test_a_full_disk_leaves_the_test_file_whole(den, monkeypatch):
     assert os.listdir(den.top / "tests") == ["test_x.py"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_first_text_is_kept_and_named_when_a_file_cannot_be_put_back(den, monkeypatch):
     committed(den, TWO)
     den.toy.failing = {"test_a"}

@@ -2549,18 +2549,22 @@ made by the program that read the result.
   another file, when pytest did not run them all, and when a file cannot be loaded: import what the code does not have yet inside the test.
 - **`-m TEXT FILE... -- TESTS...`** takes those marks off the TESTS (files, or `FILE::test_name`, `FILE::TestClass`: then only the marks of what is named),
   with the line that brought `pytest` in once nothing uses it, runs the project's `ruff check .` and then the TESTS, and commits the FILEs and the files of
-  the TESTS only if `ruff` is clean, no test fails, none still waits for the code and each of the TESTS named has one that passed; tests skipped or
+  the TESTS only if `ruff` is clean, no test fails, none still waits for the code, and each of the TESTS named and each test whose mark came off has passed; other tests skipped or
   expected to fail are counted, and where only some tests of a file were named it says which were run. A file that was removed can be named. A file of
   tests before the `--` is refused, since it would be committed without having run.
 - **Whenever nothing is committed, the test files are put back as they were,** marks included, after Ctrl-C, SIGTERM or a closed terminal too, and it
   says what failed and which files it put back. A file that somebody changes while the tests run is refused, not written over, and named. Files are
   written whole, beside and renamed into place, and as each was first it is kept in `.git/commit-green/first/`.
+- **A stop while the tests run** is passed on to pytest as a Ctrl-C, whichever it was, so that its fixtures are taken down. If it has not ended after 10 seconds, or a
+  second stop comes, it is killed, and `commit-green` says so: what a test had started may still run.
 - **A stop while git commits** waits until git has ended, and it says that the commit was made. One `commit-green` works in a project at a
   time; a second is refused. On no branch (a commit checked out, a rebase under way) it refuses.
+- **After a kill** (SIGKILL, a power cut) a test file can be left with its marks off, or newly on. The next `commit-green` in the project names each such file and
+  where it is as it was, `.git/commit-green/first-1/` (`-2` the next time), and goes on: look at the file's marks.
 - **Only the files named are committed,** whatever else is staged; what else has changed is named in a line, so that you see what
   the commit leaves out. The repository's own hooks run as for any commit. Nothing is pushed.
 - **The commit is looked at once it is made.** Where it is not as it was tested (an edit saved at the last moment, a hook that rewrites or adds a file), or
-  git failed after making it, it says so and ends with 1: the commit is there, and what to do about it is yours to say.
+  git failed after making it, or it cannot be looked at, it says so and ends with 1: the commit is there, and what to do about it is yours to say.
 - pytest's output is kept in the repository's own folder, `.git/commit-green/pytest.txt`, written over by the next run. Where the project's settings ask
   for coverage, `--no-cov` is given, since a part of a suite would miss a limit on it.
 
@@ -2594,7 +2598,7 @@ Changed and not in this commit: NOTES.md
 | 1 | Not green, or nothing that waits (`--tests`), or a file changed meanwhile, or another `commit-green` at work: nothing is committed. Or the commit is made and is not as it was tested, or a file could not be put back: it says so |
 | 2 | Bad arguments: no `-m`, or an empty one; no `--` and tests; a file that is not there, is outside the project or is not a test where one is asked for; none of the files has changed |
 | 3 | No git repository, or no `.venv/bin/pytest` or `.venv/bin/ruff` in the project |
-| 4 | git did not commit (a hook, say): what it said; or the project is on no branch |
+| 4 | git did not commit (a hook, say): what it said, and that it is not known, should it have ended badly and not tell; or the project is on no branch |
 | 129, 130, 143 | Stopped by a closed terminal, Ctrl-C or SIGTERM: nothing is committed, unless it says that the commit was made |
 
 ### `near-tests`: the test files, or the commands, that a change concerns
@@ -3405,6 +3409,8 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   the whole suite, and with `--commands` the commands that can load it; see "`near-tests`". Nothing that exists changes.
 - 25 December 2026: two files for another project's code, to be copied: `whole.py` (files written whole, a stop held back over a few steps) and
   `stopeach.py` (for tests: stops a function at each of its calls to the system). No command changes.
+- 25 December 2026: `commit-green` refuses when a test whose mark came off was skipped or left out; passes a stop on to pytest, so that fixtures are taken down;
+  names, after a run that was killed, the test files that may be left with their marks off or on; and no longer lists a file named that has not changed.
 
 
 ## Contributing

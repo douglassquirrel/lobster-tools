@@ -66,14 +66,20 @@ def marked(path, text, lines):
     return start_ + "\n".join(split)
 
 
+def ours(path, text, only=("",)):
+    """{line, counted from 1: name of the test or class} of each of our marks in TEXT, on what ONLY names ("": all of it)."""
+    split = text.split("\n")
+    return {decorator.lineno: name for name, node in functions(tree_of(path, text)) for decorator in node.decorator_list
+            if split[decorator.lineno - 1].strip() == MARK and any(one in ("", name) or name.startswith(one + "::") for one in only)}
+
+
 def unmarked(path, text, only=("",)):
     """TEXT without our marks on what ONLY names ("": all of it), and, once nothing uses pytest, without the line that brought it
     in for them."""
     if MARK not in text and IMPORT not in text:
         return text
-    above = {decorator.lineno for name, node in functions(tree_of(path, text)) for decorator in node.decorator_list
-             if any(one in ("", name) or name.startswith(one + "::") for one in only)}
-    left = [line for number, line in enumerate(text.split("\n"), 1) if not (number in above and line.strip() == MARK)]
+    above = ours(path, text, only)
+    left = [line for number, line in enumerate(text.split("\n"), 1) if number not in above]
     if not uses_pytest(tree_of(path, "\n".join(left))):
         left = [line for line in left if line.lstrip(BOM).rstrip("\r") != IMPORT]
     return "\n".join(left)

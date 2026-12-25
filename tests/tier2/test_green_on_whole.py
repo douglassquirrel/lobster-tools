@@ -48,7 +48,6 @@ def stop(signum):
 
 # A stop while the tests run
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGHUP, signal.SIGINT])
 def test_a_stop_is_passed_on_to_pytest_as_the_one_that_takes_its_fixtures_down(den, no_terminal, signum):
     den.toy.while_testing = stop(signum)
@@ -63,7 +62,6 @@ def test_a_ctrl_c_at_the_terminal_has_reached_pytest_already(den, at_terminal):
     assert (code, err, den.toy.sent) == (130, STOPPED, [])
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_pytest_that_does_not_end_is_killed_and_that_is_said(den, no_terminal):
     den.toy.while_testing, den.toy.stubborn = stop(signal.SIGTERM), True
     code, _, err = code_form(den)
@@ -72,7 +70,6 @@ def test_a_pytest_that_does_not_end_is_killed_and_that_is_said(den, no_terminal)
                    "may still run\n" + BACK)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_second_stop_does_not_wait_for_pytest(den, no_terminal, monkeypatch):
     from green_helpers import Child
     monkeypatch.setattr(Child, "send_signal", lambda self, signum: os.kill(os.getpid(), signal.SIGTERM))
@@ -81,7 +78,6 @@ def test_a_second_stop_does_not_wait_for_pytest(den, no_terminal, monkeypatch):
     assert code == 129 and den.toy.sent == [("pytest", "kill")] and "and was killed" in err and den.read(TESTS) == WAITS
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_what_was_wrong_is_said_with_a_stop_too(den):
     """The stop comes as git refuses: why it refused is not lost."""
     den.toy.git_refuses = "a hook said no"
@@ -91,7 +87,6 @@ def test_what_was_wrong_is_said_with_a_stop_too(den):
     assert (code, err) == (143, "commit-green: stopped; git did not commit: a hook said no; nothing is committed\n" + BACK)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_commit_that_is_not_as_it_was_tested_is_said_with_a_stop_too(den):
     den.toy.hook = lambda: den.write("code.py", "an edit\n")
     den.toy.while_committing = stop(signal.SIGTERM)
@@ -102,7 +97,6 @@ def test_a_commit_that_is_not_as_it_was_tested_is_said_with_a_stop_too(den):
 
 # A mark that came off
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_test_whose_mark_came_off_and_that_was_skipped_is_refused(den):
     den.toy.skipped = {"test_b"}
     code, _, err = code_form(den)
@@ -111,7 +105,6 @@ def test_a_test_whose_mark_came_off_and_that_was_skipped_is_refused(den):
                           "project's settings (see ")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_test_whose_mark_came_off_and_that_was_left_out_is_refused(den):
     den.toy.reached = 1
     assert code_form(den)[2].startswith("commit-green: tests/test_x.py: TestB::test_b, whose mark came off, did not pass: ")
@@ -134,7 +127,6 @@ def names_at_work(den):
     return kept(den, "at-work").read_text().split("\0")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_files_changed_are_named_while_they_are_and_no_longer(den):
     seen = []
     den.toy.while_testing = lambda: seen.append(names_at_work(den))
@@ -152,7 +144,6 @@ def killed(den, now):
     den.write(TESTS, now)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_what_a_killed_run_left_is_said_and_its_first_text_kept_apart(den):
     killed(den, FREED)
     code, _, err = code_form(den)
@@ -170,7 +161,6 @@ def test_nothing_is_said_of_a_file_that_is_as_it_was(den):
     assert (code, err) == (0, "") and not kept(den, "first-1").exists()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_that_could_not_be_put_back_is_still_named_at_the_next_run(den):
     den.toy.failing = {"test_a"}
     den.toy.while_testing = lambda: den.write(TESTS, "# an edit\n")
@@ -185,7 +175,6 @@ def fails_after_the_commit(den, word):
     return lambda args, cwd: (128, "fatal: no more memory") if word in args and den.toy.commits else git(args, cwd)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("word", ["status", "--short"])
 def test_a_commit_that_cannot_be_looked_at_is_still_said_to_be_made(den, word):
     den.toy.git = fails_after_the_commit(den, word)
@@ -194,7 +183,6 @@ def test_a_commit_that_cannot_be_looked_at_is_still_said_to_be_made(den, word):
     assert err.startswith("commit-green: the commit is made, but it could not be looked at: ") and "fatal: no more memory" in err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_somebody_elses_commit_is_not_taken_for_ours(den):
     """It comes just before ours, which a hook then refuses."""
     git = den.toy.git
@@ -211,7 +199,6 @@ def test_somebody_elses_commit_is_not_taken_for_ours(den):
     assert err == "commit-green: git did not commit: a hook said no; nothing is committed\n" + BACK
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_commit_that_may_have_been_made_is_said_to_be_so(den):
     den.toy.ends_badly = "fatal: no more memory"
     git = den.toy.git
@@ -227,7 +214,6 @@ def test_a_message_that_git_tidies_is_still_ours(den):
     assert code == 1 and out.startswith("Committed ")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_named_that_has_not_changed_is_not_said_to_be_committed(den):
     den.write("same.py", "x = 1\n")
     den.toy.head["same.py"] = b"x = 1\n"
@@ -235,7 +221,6 @@ def test_a_file_named_that_has_not_changed_is_not_said_to_be_committed(den):
     assert code == 0 and "  code.py\n" in out and "same.py" not in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_stop_as_the_handlers_are_put_in_place_is_said_in_words(den, monkeypatch):
     from lobstertools import green
     real, before = signal.signal, signal.getsignal(signal.SIGTERM)
@@ -252,7 +237,6 @@ def test_a_stop_as_the_handlers_are_put_in_place_is_said_in_words(den, monkeypat
     assert (code, err) == (143, "commit-green: stopped; nothing is committed\n") and signal.getsignal(signal.SIGTERM) == before
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_lock_whose_closing_fails_is_nothing_to_speak_of(den, monkeypatch):
     from lobstertools import green
     close, failed = os.close, []
@@ -271,7 +255,6 @@ def test_a_lock_whose_closing_fails_is_nothing_to_speak_of(den, monkeypatch):
 
 # Stopped anywhere
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("stop_", [signal.SIGTERM, OSError(28, "No space left on device")], ids=["a stop", "a full disk"])
 def test_stopped_anywhere_the_marks_are_back_or_the_commit_is_made_and_what_is_not_so_is_said(den, no_terminal, stop_, monkeypatch):
     import shutil
