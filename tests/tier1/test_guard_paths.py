@@ -73,3 +73,14 @@ def test_the_default_temporary_folders_include_tmp_and_the_scratchpads_folder():
     assert judge("python3 /tmp/x.py", "code", temp=None) == "a script in a temporary folder (/tmp/x.py)"
     assert judge("python3 /private/var/folders/ab/T/x.py", "code", temp=None) == (
         "a script in a temporary folder (/private/var/folders/ab/T/x.py)")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_project_in_a_clean_turns_command_is_read_as_the_working_folder(places):
+    """`job turn --clean` puts the working folder in for {project} at the start of an argument (gardener's I3, 25 December 2026)."""
+    script = "a script run by its path from the project or a temporary folder (./tools/run.sh)"
+    assert places("job turn --clean HEAD -- {project}/tools/run.sh", "non-code") == script
+    assert places("nohup job turn --clean HEAD -- env X=1 {project}/tools/run.sh a", "non-code") == script
+    assert places("job turn --clean HEAD -- {project}/tools/binary", "non-code") is None
+    assert places("each a -- {project}/tools/run.sh", "non-code") is None       # only job turn gives the word a meaning
+    assert places("job turn --clean HEAD -- python3 {project}/tools/run.py", "code") is None
