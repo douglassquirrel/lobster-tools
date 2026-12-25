@@ -139,11 +139,15 @@ def test_a_fault_of_its_own_allows_the_command_with_one_line(desk, monkeypatch):
 NOT_LOGGED = "script-guard: this refusal is not logged: "
 
 
-@pytest.mark.parametrize("root_set", [False, True])
-def test_a_malformed_config_file_leaves_the_refusal_standing_and_says_it_is_not_logged(
-        desk, root_set):
-    if not root_set:
-        desk.monkeypatch.delenv("LOBSTER_MAIL_ROOT")
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_malformed_config_file_does_not_matter_to_the_log_when_the_variable_names_the_root(desk):
+    (desk.home / ".lobster-tools.conf").write_text("not a setting\n", "utf-8")
+    assert desk.hook("sleep 60", desk.ganglion()) == (2, "", GANGLION_MESSAGE)
+    assert len(desk.log("pond")) == 1
+
+
+def test_a_malformed_config_file_leaves_the_refusal_standing_and_says_it_is_not_logged(desk):
+    desk.monkeypatch.delenv("LOBSTER_MAIL_ROOT")
     (desk.home / ".lobster-tools.conf").write_text("not a setting\n", "utf-8")
     assert desk.hook("sleep 60", desk.ganglion()) == (
         2, "", GANGLION_MESSAGE + NOT_LOGGED + "~/.lobster-tools.conf: line 1 of the config file "
@@ -152,6 +156,7 @@ def test_a_malformed_config_file_leaves_the_refusal_standing_and_says_it_is_not_
 
 
 def test_a_config_file_that_is_not_utf_8_leaves_the_refusal_standing(desk):
+    desk.monkeypatch.delenv("LOBSTER_MAIL_ROOT")
     (desk.home / ".lobster-tools.conf").write_bytes(b"\xff\xfe\n")
     code, out, err = desk.hook("sleep 60", desk.ganglion())
     assert (code, out) == (2, "")
@@ -160,6 +165,7 @@ def test_a_config_file_that_is_not_utf_8_leaves_the_refusal_standing(desk):
 
 
 def test_a_config_file_that_cannot_be_read_leaves_the_refusal_standing(desk):
+    desk.monkeypatch.delenv("LOBSTER_MAIL_ROOT")
     path = desk.home / ".lobster-tools.conf"
     path.write_text("MAIL_ROOT=%s\n" % desk.root, "utf-8")
     path.chmod(0)

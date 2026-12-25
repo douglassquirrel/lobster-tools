@@ -54,13 +54,13 @@ def test_each_limit_is_a_setting_of_its_own(env):
 
 
 @pytest.mark.parametrize("name", ["PLAN_MD_WARN", "DIARY_MD_WARN"])
-def test_a_setting_that_is_not_a_number_is_refused_as_the_others_are(env, name):
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_setting_that_is_not_a_number_is_told_as_the_others_are(env, name):
     (env.home / ".lobster-tools.conf").write_text(name + "=lots\n", encoding="utf-8")
     code, out, err = env.run("end")
-    assert (code, out) == (2, "")
-    assert err == ('session-check: %s in ~/.lobster-tools.conf is "lots": give a whole number of bytes, '
-                   "such as 20000000\n" % name)
-    assert env.calls() == []
+    assert (code, err) == (1, "")
+    assert tell(out) == ['%s in ~/.lobster-tools.conf is "lots", so the default, 100,000, is used: give a whole '
+                         "number of bytes, such as 20000000" % name]
 
 
 def test_json_has_both_sizes_and_the_limits_and_null_for_no_plan(env):

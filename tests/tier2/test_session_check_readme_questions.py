@@ -105,13 +105,14 @@ def test_each_limit_is_a_setting_of_its_own(env):
 
 @pytest.mark.parametrize("name", ["README_MD_WARN", "ANSWERED_QUESTIONS_MD_WARN", "OPEN_QUESTIONS_MD_WARN"])
 @pytest.mark.parametrize("value", ["lots", "0", "-5", "1.5", ""])
-def test_a_setting_that_is_not_a_number_is_refused_as_the_others_are(env, name, value):
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_setting_that_is_not_a_number_is_told_as_the_others_are(env, name, value):
     (env.home / ".lobster-tools.conf").write_text("%s=%s\n" % (name, value), encoding="utf-8")
     code, out, err = env.run("end")
-    assert (code, out) == (2, "")
-    assert err == ('session-check: %s in ~/.lobster-tools.conf is "%s": give a whole number of bytes, '
-                   "such as 20000000\n" % (name, value))
-    assert env.calls() == []
+    assert (code, err) == (1, "")
+    default = "250,000" if name == "README_MD_WARN" else "200,000"
+    assert tell(out) == ['%s in ~/.lobster-tools.conf is "%s", so the default, %s, is used: give a whole number of '
+                         "bytes, such as 20000000" % (name, value, default)]
 
 
 def test_json_has_the_sizes_and_the_limits_and_nothing_of_the_text(env):

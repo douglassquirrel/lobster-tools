@@ -153,13 +153,25 @@ def test_the_limits_in_the_config_are_followed(env):
         "CLAUDE.md is 6 bytes with what it names, over 5: move history out of it before you hand over"]
 
 
-def test_a_bad_limit_is_refused_with_a_plain_error_before_anything_is_looked_at(env):
-    (env.home / ".lobster-tools.conf").write_text("MEMORY_WARN=a lot\n", encoding="utf-8")
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_bad_limit_is_told_and_the_whole_check_made_with_the_default(env):
+    (env.home / ".lobster-tools.conf").write_text("MEMORY_WARN=a lot\nCLAUDE_MD_WARN=5\n", encoding="utf-8")
+    (env.project / "CLAUDE.md").write_bytes(b"x" * 6)
+    code, out, err = env.run("start")
+    assert (code, err) == (1, "")
+    assert tell(out) == [
+        ('MEMORY_WARN in ~/.lobster-tools.conf is "a lot", so the default, 20,000, is used: give a whole number of '
+        "bytes, such as 20000000"),
+        "CLAUDE.md is 6 bytes with what it names, over 5: move history out of it before you hand over"]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_settings_file_that_cannot_be_understood_is_told_and_the_defaults_used(env):
+    (env.home / ".lobster-tools.conf").write_text("MEMORY_WARN=1\na stray word\n", encoding="utf-8")
     code, out, err = env.run("end")
-    assert (code, out) == (2, "")
-    assert err == ('session-check: MEMORY_WARN in ~/.lobster-tools.conf is "a lot": give a whole '
-                   'number of bytes, such as 20000000\n')
-    assert env.calls() == []
+    assert (code, err) == (1, "")
+    assert tell(out) == [("~/.lobster-tools.conf cannot be read, so none of its settings is used: line 2 of the config "
+                         "file is not KEY=value: 'a stray word'")]
 
 
 # Request 82: CLAUDE.md and the memory

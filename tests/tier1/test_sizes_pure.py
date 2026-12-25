@@ -41,12 +41,13 @@ def test_the_limits_default_to_the_requests_figures_and_a_setting_changes_one():
     assert s.limits({"MEMORY_WARN": "5,000", "OTHER": "x"})["MEMORY_WARN"] == 5000
 
 
-def test_a_bad_limit_is_refused_naming_the_setting_and_its_value():
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_bad_limit_falls_back_to_its_default_and_is_named_with_its_value():
     s = sizes()
-    with pytest.raises(s.BadLimit) as caught:
-        s.limits({"GIT_FILE_WARN": "lots"})
-    assert str(caught.value) == ('GIT_FILE_WARN in ~/.lobster-tools.conf is "lots": give a whole '
-                                 'number of bytes, such as 20000000')
+    conf = {"GIT_FILE_WARN": "lots", "MEMORY_WARN": "5"}
+    assert s.limits(conf) == dict(s.DEFAULTS, MEMORY_WARN=5)
+    assert s.bad_limits(conf) == [('GIT_FILE_WARN in ~/.lobster-tools.conf is "lots", so the default, 20,000,000, '
+                                  "is used: give a whole number of bytes, such as 20000000")]
 
 
 def test_the_object_listing_gives_the_size_of_each_blob_and_nothing_else():
