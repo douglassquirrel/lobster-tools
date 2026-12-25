@@ -28,7 +28,6 @@ def there(scene):
     return {name: (scene.folder / name).read_text() for name in sorted(os.listdir(scene.folder))}
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("stop", [signal.SIGTERM, FULL])
 def test_a_gap_between_two_calls_is_found_and_its_place_said(scene, stop):
     from lobstertools import stopeach
@@ -44,7 +43,6 @@ def test_a_gap_between_two_calls_is_found_and_its_place_said(scene, stop):
         stopeach.after_each(gap, look, stop, scene=scene)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_function_with_no_gap_passes_and_each_place_is_told(scene):
     from lobstertools import stopeach
     seen = []
@@ -67,7 +65,6 @@ def test_a_function_with_no_gap_passes_and_each_place_is_told(scene):
     assert [text for _, text in seen[1:-1]] == ["old"] * (len(places) - 1)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_error_stands_in_place_of_the_call_which_is_not_made(scene):
     from lobstertools import stopeach
     seen = []
@@ -79,14 +76,12 @@ def test_an_error_stands_in_place_of_the_call_which_is_not_made(scene):
     assert seen == [(None, "new"), (FULL, "old")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_program_started_is_a_call_too(scene):
     from lobstertools import stopeach
     places = stopeach.after_each(lambda: subprocess.run(["/usr/bin/true"], check=False), lambda ended: None, FULL, scene=scene)
     assert "_posixsubprocess.fork_exec" in places
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_what_only_reckons_or_writes_to_memory_is_no_call(scene):
     import io
 
@@ -95,7 +90,6 @@ def test_what_only_reckons_or_writes_to_memory_is_no_call(scene):
                                lambda ended: None, FULL, scene=scene) == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_handler_and_the_profiler_from_before_are_put_back(scene):
     from lobstertools import stopeach
     before = signal.getsignal(signal.SIGTERM), sys.getprofile()
@@ -103,14 +97,12 @@ def test_the_handler_and_the_profiler_from_before_are_put_back(scene):
     assert (signal.getsignal(signal.SIGTERM), sys.getprofile()) == before
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_run_that_fails_of_itself_is_not_taken_for_a_stop(scene):
     from lobstertools import stopeach
     with pytest.raises(FileNotFoundError):
         stopeach.after_each(lambda: os.replace(scene.new + "?", scene.text), lambda ended: None, FULL, scene=scene)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_run_that_never_comes_to_its_end_is_given_up(scene):
     from lobstertools import stopeach
 
