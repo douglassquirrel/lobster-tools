@@ -129,7 +129,6 @@ def pasted(keys, pause=0):
 KEY = b"-----BEGIN KEY-----\r" + b"\r".join([b"abcdefgh" * 8] * 12) + b"\r-----END KEY-----\r"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("keys, pause", [(b"one\rtwo\rthree\r", 0), (b"one\r\r", 0), (b"one\ntwo", 0), (KEY, 0), (KEY, 0.05)])
 def test_prompt_refuses_a_value_of_several_lines_and_leaves_none_of_it_unread(keys, pause):
     got, shown, left = pasted(keys, pause)
@@ -142,13 +141,11 @@ def test_prompt_takes_a_value_ended_by_a_return_and_a_newline_together():
     assert pasted(b"one\r\n") == ({"value": "one"}, PROMPT + "\r\n", False)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_prompt_after_ctrl_c_leaves_nothing_unread():
     got, _, left = pasted(b"half\x03" + b"more\r" * 100, pause=0.02)
     assert (str(got["error"]), left) == ("stopped at the prompt; nothing changed", False)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_set_stores_nothing_of_a_pasted_value_of_several_lines(vault, monkeypatch):
     folder = vault.make("dropbox", "export D_TOKEN='old'\n")
     result = {}

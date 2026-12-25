@@ -10,6 +10,7 @@ import argparse
 import collections
 import os
 import re
+import select
 import signal
 import stat
 import subprocess
@@ -339,25 +340,45 @@ def ask(prompt):
         os.close(fd)
 
 
+SEVERAL = "the value has more than one line; nothing changed"
+GAP = 0.2       # seconds with nothing more from the terminal: what was pasted has all come
+
+
+def rest_of_paste(fd):
+    """What the terminal still sends, until it has been quiet for GAP: read so that it is thrown away here and never
+    reaches the shell, which would show it, try it and keep it in its history."""
+    rest = b""
+    while select.select([fd], [], [], GAP)[0]:
+        chunk = os.read(fd, 4096)
+        if not chunk:
+            break
+        rest += chunk
+    return rest
+
+
 def read_hidden(fd, prompt):
     """Write PROMPT to the terminal FD and read a line from it, not echoed, with the terminal out
     of its line mode, so the value has no length limit (macOS takes 1,024 characters on a line).
     Return or newline or Ctrl-D ends it; Backspace takes back one character, Ctrl-U clears, Ctrl-C
-    stops. The terminal's settings are put back however it ends."""
+    stops. A pasted value of several lines is refused. The terminal's settings are put back however it
+    ends, and what is still unread is thrown away."""
     saved = termios.tcgetattr(fd)
     quiet = list(saved)
+    quiet[0] &= ~(termios.ICRNL | termios.INLCR | termios.IGNCR)     # a return and a newline stay told apart
     quiet[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG | termios.IEXTEN)
     quiet[6] = list(saved[6])
     quiet[6][termios.VMIN], quiet[6][termios.VTIME] = 1, 0
-    typed = bytearray()
+    typed, after, ended = bytearray(), b"", None
     try:
         termios.tcsetattr(fd, termios.TCSAFLUSH, quiet)
         os.write(fd, prompt.encode("utf-8"))
-        while True:
+        while ended is None:
             chunk = os.read(fd, 4096)
-            for byte in chunk:
+            if not chunk:
+                break
+            for at, byte in enumerate(chunk):
                 if byte in (0x0A, 0x0D, 0x04):
-                    chunk = b""
+                    ended, after = byte, chunk[at + 1:]
                     break
                 if byte == 0x03:
                     raise Refusal(EXIT_STOPPED, "stopped at the prompt; nothing changed")
@@ -370,11 +391,12 @@ def read_hidden(fd, prompt):
                     typed.clear()
                 else:
                     typed.append(byte)
-            if not chunk:
-                break
     finally:
-        termios.tcsetattr(fd, termios.TCSANOW, saved)
+        after += rest_of_paste(fd)
+        termios.tcsetattr(fd, termios.TCSAFLUSH, saved)
         os.write(fd, b"\n")
+    if after and not (ended == 0x0D and after == b"\n"):        # a return and a newline together end one line
+        raise Refusal(EXIT_USAGE, SEVERAL)
     try:
         return typed.decode("utf-8")
     except UnicodeDecodeError:

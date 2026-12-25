@@ -1967,7 +1967,8 @@ No value is ever printed, logged, put in an argument list or written anywhere bu
   it does not, it says so with the `mkdir -m 700` line to make it.
 - **`set`** replaces one name's line, for a person at the keyboard. It asks for the value on the
   terminal without echoing it, and takes a value of any length: a long token (a 1,400-character
-  OAuth token, say) can be pasted at the prompt, though the terminal's usual line mode stops at
+  OAuth token, say) can be pasted at the prompt (a value of several lines, a private key file say, is refused
+  and none of it stored or left for the shell to read), though the terminal's usual line mode stops at
   1,024 characters. Return ends the value; Backspace takes back a character; Ctrl-U clears what
   was typed; Ctrl-C stops with nothing changed (exit 130). With `--stdin` it reads standard input to its end, less one final
   newline, for a tool that hands it a value. With neither a terminal nor `--stdin` it refuses, so a
@@ -3096,7 +3097,11 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
 - 25 December 2026: a fifteenth command, `diary add`, puts an entry in a project's `DIARY.md` with the date and time read
   from the clock; see "`diary add`". Nothing that exists changes. (Later that day: a line without a title gives the day too
   when the diary's last dated heading is of another day; and `move-history diary` counts a list item that starts with a time
-  with its Z, `15:38Z`, as a dated one, as it did `15:38`.)
+  with its Z, `15:38Z`, as a dated one, as it did `15:38`.)- 25 December 2026: `secrets set` at its prompt refuses a pasted value of more than one line, as `--stdin` did, and throws the
+  rest of the paste away. Before, it stored the first line, said the value was set, and could leave the other lines to the
+  shell, which shows and remembers them. **If you ever pasted a value of several lines there, look at your shell's history,
+  and set that value anew.**
+
 
 ## Contributing
 
