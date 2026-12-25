@@ -5,6 +5,7 @@ import pty
 import select
 import termios
 import threading
+import time
 
 import pytest
 
@@ -13,10 +14,11 @@ from lobstertools import secrets
 PROMPT = "Value (not shown): "
 
 
-def drive(keys, call, prompt=PROMPT):
+def drive(keys, call, prompt=PROMPT, pause=0):
     """Run CALL(slave_fd) in a thread on a fresh pseudo-terminal; once the prompt has appeared
-    (so the terminal is in the prompt's mode), type KEYS. Return what CALL returned or raised,
-    everything the terminal showed, and the slave's settings before and after."""
+    (so the terminal is in the prompt's mode), type KEYS, 256 at a time with PAUSE seconds between.
+    Return what CALL returned or raised, everything the terminal showed, and the slave's settings
+    before and after."""
     master, slave = pty.openpty()
     before = termios.tcgetattr(slave)
     got = {}
@@ -58,6 +60,7 @@ def drive(keys, call, prompt=PROMPT):
                                  % (len(keys) - len(left), len(keys)))
         try:
             left = left[os.write(master, left[:256]):]
+            time.sleep(pause)
         except BlockingIOError:
             if not thread.is_alive():
                 break
@@ -106,6 +109,59 @@ def test_prompt_ctrl_c_stops_with_nothing_given_and_puts_the_terminal_back():
     assert (error.code, str(error)) == (130, "stopped at the prompt; nothing changed")
     assert shown == PROMPT + "\r\n"
     assert after == before
+
+
+def pasted(keys, pause=0):
+    """What the prompt gave for KEYS, what the terminal showed, and whether any of it was left for the shell to read."""
+    left = []
+
+    def call(fd):
+        try:
+            return secrets.read_hidden(fd, PROMPT)
+        finally:
+            left.append(bool(select.select([fd], [], [], 0.05)[0]))
+
+    got, shown, before, after = drive(keys, call, pause=pause)
+    assert after == before
+    return got, shown, left[0]
+
+
+KEY = b"-----BEGIN KEY-----\r" + b"\r".join([b"abcdefgh" * 8] * 12) + b"\r-----END KEY-----\r"
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("keys, pause", [(b"one\rtwo\rthree\r", 0), (b"one\r\r", 0), (b"one\ntwo", 0), (KEY, 0), (KEY, 0.05)])
+def test_prompt_refuses_a_value_of_several_lines_and_leaves_none_of_it_unread(keys, pause):
+    got, shown, left = pasted(keys, pause)
+    error = got["error"]
+    assert (error.code, str(error)) == (2, "the value has more than one line; nothing changed")
+    assert (shown, left) == (PROMPT + "\r\n", False)
+
+
+def test_prompt_takes_a_value_ended_by_a_return_and_a_newline_together():
+    assert pasted(b"one\r\n") == ({"value": "one"}, PROMPT + "\r\n", False)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_prompt_after_ctrl_c_leaves_nothing_unread():
+    got, _, left = pasted(b"half\x03" + b"more\r" * 100, pause=0.02)
+    assert (str(got["error"]), left) == ("stopped at the prompt; nothing changed", False)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_set_stores_nothing_of_a_pasted_value_of_several_lines(vault, monkeypatch):
+    folder = vault.make("dropbox", "export D_TOKEN='old'\n")
+    result = {}
+
+    def call(slave):
+        monkeypatch.setattr(secrets, "TTY", os.ttyname(slave))
+        result["run"] = vault.run("set", "dropbox", "D_TOKEN", *vault.r, tty=True)
+
+    drive(KEY, call, prompt="Value for D_TOKEN in dropbox (not shown): ")
+    code, out, err = result["run"]
+    assert (code, out) == (2, "") and "the value has more than one line; nothing changed" in err
+    assert "BEGIN" not in err
+    assert (folder / "env.sh").read_text(encoding="utf-8") == "export D_TOKEN='old'\n"
 
 
 def test_prompt_refuses_bytes_that_are_not_utf_8():
