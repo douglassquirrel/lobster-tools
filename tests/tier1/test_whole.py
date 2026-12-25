@@ -27,6 +27,19 @@ def signals_as_they_were():
     signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
+@pytest.fixture(autouse=True)
+def without_the_macs_slow_flush(request, monkeypatch):
+    """F_FULLFSYNC waits for the drive itself: some 10 ms a time, a thousand times in these tests."""
+    if "whole_as_it_is" not in request.fixturenames:
+        from lobstertools import whole
+        monkeypatch.setattr(whole, "FULL", None)
+
+
+@pytest.fixture
+def whole_as_it_is():
+    """Asked for by a test that wants the module as it is."""
+
+
 class Pond:
     """A folder with an invented film: film, credits, licences; made anew for each run."""
 
@@ -175,7 +188,6 @@ def put_all(pond):
     whole.put_together([(pond.path(name + ".r"), pond.path(name)) for name in ("licences", "credits")], (pond.path("film.r"), pond.path("film")))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("before", [OLD, {}, {"film": "old"}, {"credits": "old"}])
 def test_several_files_are_put_and_nothing_is_left_beside_them(pond, before):
     pond.make(**before, **READY)
@@ -183,7 +195,6 @@ def test_several_files_are_put_and_nothing_is_left_beside_them(pond, before):
     assert pond.there() == NEW
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @EITHER
 @pytest.mark.parametrize("before", [OLD, {}, {"film": "old", "credits": "old"}])
 def test_several_files_stopped_anywhere_are_all_the_old_or_all_the_new(pond, stop, before):
@@ -197,7 +208,6 @@ def test_several_files_stopped_anywhere_are_all_the_old_or_all_the_new(pond, sto
     stopeach.after_each(lambda: put_all(pond), look, stop, scene=lambda: pond.make(**before, **READY))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_main_file_is_never_there_without_the_others_even_after_a_kill(pond, monkeypatch):
     """A kill cannot be caught: what a run has done up to each of its renames is looked at from outside."""
     replace, seen = os.replace, []
@@ -214,7 +224,6 @@ def test_the_main_file_is_never_there_without_the_others_even_after_a_kill(pond,
     assert seen == [NEW]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_old_file_set_aside_that_cannot_be_removed_is_named_and_the_new_ones_stay(pond, monkeypatch):
     from lobstertools import whole
 
@@ -240,7 +249,6 @@ def acted():
         signal.signal(signum, handler)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("signum", STOPS)
 def test_each_different_stop_is_acted_on_after_the_steps_and_once(acted, signum):
     from lobstertools import whole
@@ -324,7 +332,6 @@ class Alarm(BaseException):
     """What a handler of the caller's own raises, for a signal that is not held back."""
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_text_given_for_bytes_leaves_nothing_beside(pond):
     from lobstertools import whole
     pond.make(film="old")
@@ -333,7 +340,6 @@ def test_text_given_for_bytes_leaves_nothing_beside(pond):
     assert pond.there() == {"film": "old"}
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("error", [Alarm("rang"), KeyError("x")])
 def test_any_error_at_any_call_is_undone(pond, error):
     def look(ended):
@@ -343,7 +349,6 @@ def test_any_error_at_any_call_is_undone(pond, error):
     stopeach.after_each(lambda: put_all(pond), look, error, scene=lambda: pond.make(**OLD, **READY))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_paths_of_pathlib_are_named_as_well(pond, monkeypatch):
     from lobstertools import whole
 
@@ -357,7 +362,6 @@ def test_paths_of_pathlib_are_named_as_well(pond, monkeypatch):
     assert caught.value.left == [pond.path("film")] and not caught.value.done
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_finished_files_are_flushed_first_and_the_old_ones_removed_last(pond, monkeypatch):
     from lobstertools import whole
     done = []
@@ -373,7 +377,6 @@ def test_finished_files_are_flushed_first_and_the_old_ones_removed_last(pond, mo
         "replace film", "settle", "remove .film", "remove .credits", "settle"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize(("others", "main", "why"), [
     ([("a.r", "x")], ("b.r", "x"), "x comes twice"), ([("a.r", "Film")], ("b.r", "film"), "film comes twice"),
     ([("a.r", "b.r")], ("b.r", "c"), "b.r comes twice"), ([("a.r", "x")], ("a.r", "y"), "a.r comes twice"),
@@ -390,7 +393,6 @@ def test_what_cannot_go_well_is_refused_before_anything_is_moved(tmp_path, other
     assert sorted(os.listdir(tmp_path)) == before and (tmp_path / "a.r").read_text() == "a.r"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_when_one_cannot_be_put_back_what_hangs_on_it_is_left_and_named(pond, monkeypatch):
     """The new credits cannot go back to their ready name, so the old ones are not put over them, and the old film stays aside."""
     from lobstertools import whole
@@ -410,7 +412,6 @@ def test_when_one_cannot_be_put_back_what_hangs_on_it_is_left_and_named(pond, mo
     assert [name.split(".old-")[0] for name in left] == ["credits", ".credits", ".film"] and all(name in there for name in left)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_error_of_write_whole_names_the_callers_file(pond):
     from lobstertools import whole
     with pytest.raises(FileNotFoundError) as caught:
@@ -418,7 +419,6 @@ def test_an_error_of_write_whole_names_the_callers_file(pond):
     assert caught.value.filename == os.path.realpath(pond.path("nowhere/film"))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_folder_the_disk_cannot_flush_is_passed_over_and_a_real_fault_is_said(pond, monkeypatch):
     from lobstertools import whole
     fsync, answer = os.fsync, [errno.EINVAL]
@@ -436,7 +436,6 @@ def test_a_folder_the_disk_cannot_flush_is_passed_over_and_a_real_fault_is_said(
     assert caught.value.done and caught.value.left == [] and pond.there() == {"film": "two"}
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_handler_that_raises_while_the_handlers_go_back_leaves_none_of_ours(acted, monkeypatch):
     from lobstertools import whole
     real, rang, before = signal.signal, [], [signal.getsignal(one) for one in STOPS]
@@ -454,7 +453,6 @@ def test_a_handler_that_raises_while_the_handlers_go_back_leaves_none_of_ours(ac
     assert not signal.pthread_sigmask(signal.SIG_BLOCK, [])
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_stop_as_the_mask_is_set_does_not_leave_the_mask(acted, monkeypatch):
     from lobstertools import whole
     real, rang = signal.pthread_sigmask, []
@@ -471,3 +469,13 @@ def test_a_stop_as_the_mask_is_set_does_not_leave_the_mask(acted, monkeypatch):
         pass
     monkeypatch.undo()
     assert not signal.pthread_sigmask(signal.SIG_BLOCK, [])
+
+
+def test_on_a_mac_the_drive_itself_is_told_to_write(pond, monkeypatch, whole_as_it_is):
+    import fcntl
+
+    from lobstertools import whole
+    told = []
+    monkeypatch.setattr(fcntl, "fcntl", lambda held, what: told.append(what))
+    whole.write_whole(pond.path("film"), b"new")
+    assert told == ([fcntl.F_FULLFSYNC] * 2 if hasattr(fcntl, "F_FULLFSYNC") else [])

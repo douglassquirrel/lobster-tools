@@ -128,7 +128,6 @@ def test_an_error_is_not_put_in_place_of_a_call_about_signals_but_a_signal_comes
     signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGHUP])
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_last_run_that_fails_of_itself_is_no_end(scene):
     """The stop before left something behind that the scene does not clear, so the run after it refuses at once."""
     from lobstertools import stopeach
@@ -146,7 +145,6 @@ def test_a_last_run_that_fails_of_itself_is_no_end(scene):
         stopeach.after_each(locking, lambda ended: None, signal.SIGTERM, scene=scene)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_runs_that_make_other_calls_each_time_are_no_end(scene):
     from lobstertools import stopeach
     times = iter([3, 3, 3, 1, 1])
@@ -159,7 +157,6 @@ def test_runs_that_make_other_calls_each_time_are_no_end(scene):
         stopeach.after_each(changing, lambda ended: None, FULL, scene=scene)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_call_that_calls_python_inside_is_stopped_at_its_own_return(scene):
     from lobstertools import stopeach
     seen = []
@@ -179,7 +176,6 @@ def test_a_call_that_calls_python_inside_is_stopped_at_its_own_return(scene):
     assert counts[1] == ("Stopped", 0) and counts[2] == ("Stopped", 0)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_whatever_look_raises_the_place_is_said(scene):
     from lobstertools import stopeach
     with pytest.raises(AssertionError, match=r"stopped at posix\.rename, call 1 of the run .*FileNotFoundError"):

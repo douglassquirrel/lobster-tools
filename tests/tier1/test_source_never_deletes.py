@@ -42,7 +42,7 @@ def test_the_source_names_no_delete():
 def test_whole_py_removes_only_what_it_made_or_set_aside_itself():
     """The one module that removes files: its own unfinished ones, and old ones it set aside ("Settled" 123)."""
     removes = [text.strip() for _, text in lines(PACKAGE / "lobstertools" / "whole.py") if DELETE.search(text)]
-    assert removes == ["self.undo.append((os.remove, path))", "os.remove(ready)", "os.remove(old)"]
+    assert removes == ["self.undo.append((path, os.remove, path))", "os.remove(ready)", "os.remove(old)"]
     users = [path.name for path in SOURCES if path.name != "whole.py" and re.search(r"(?m)^\s+whole,$|import .*\bwhole\b", path.read_text("utf-8"))]
     assert "mail.py" not in users and "message.py" not in users         # L1: a message is never deleted
 

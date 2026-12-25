@@ -2818,13 +2818,17 @@ where this checkout is not.
 - `write_whole(path, data)`: the old file or the new, never a part. Written beside it, to the disk (`fsync`), and renamed. It keeps its mode; a link stays a link.
 - `put_if_free(ready, path)`: a finished file gets its name, or `FileExistsError` when somebody has it, and both stay. On a disk without hard links (exFAT) too: there a
   kill at the wrong moment can leave an empty file of that name.
-- `put_together([(ready, path), ..., (ready, main)])`: finished files get their names, all or none, the main one last. The old main one is set aside first, so that even a
-  kill leaves no main file without the others; the old files are then beside, as `.NAME.old-…`.
+- `put_together([(ready, path), ...], (ready, main))`: finished files get their names, all or none, and the main one is never there without the others, also after a
+  kill. **A file that has one of the names is replaced, and removed at the end:** a caller that must not lose it looks first. It checks before it moves anything: a path given twice, a
+  ready file that is not there, a folder in the way. It writes the new files and names to the disk before it removes the old.
 - `with held_back(): ...`: a stop that comes in it is acted on after it, by the handler that was there before. The first three do this by themselves. A
-  program started in it can be stopped as ever.
+  program started in it can be stopped as ever. In another thread than the main one no stop is held back.
 
-After an error everything is as it was before. What could not be put back or removed is named: `NotPut`, an `OSError`, with the paths in `left`. "The files are put, but …; left
-behind" means that the new files are in place and only an old one is left over. All files are to be on one disk.
+A pair is (from, to), and all files of a call are on one disk. **After a stop the work is done,** and the stop comes then: a caller that gets a `KeyboardInterrupt` must not say that
+nothing was written.
+
+After an error, any error, everything is as it was before. Where that cannot be, `NotPut`, an `OSError`, names in `left` what is left behind; its `done` is `True` when the new files are in
+place all the same and only an old one could not be removed.
 
 **`stopeach.py`** is for tests: it runs a function again and again, and stops it at each of its calls to the system in turn, which it finds by running:
 
@@ -2837,8 +2841,9 @@ stopeach.after_each(run, look, OSError(errno.ENOSPC, "No space left on device"),
 ```
 
 A signal comes just after a call has ended; an error stands in place of the call. When `look` finds something wrong, the test fails with the place: "stopped at posix.close, call 7
-of the run". It found such a gap in `whole.py` itself as it was written. It does not see what a program that was started does, nor another thread, and
-it cannot stand for a kill (SIGKILL), after which nothing of the function runs.
+of the run". It fails too when it could not look everywhere: when the last run, which nothing stopped, failed or made other calls than the first. It found such a gap in `whole.py`
+itself as it was written. It does not see what a program that was started does, nor another thread. The signal raises, as in a program with a handler for it: one
+without a handler dies of SIGTERM at once, and that, like a kill (SIGKILL), it cannot stand for.
 
 ## Errors and exit codes
 

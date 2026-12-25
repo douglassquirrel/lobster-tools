@@ -8,15 +8,18 @@ Python 3.9 or newer, so a project may take a copy along: keep these lines.
     after_each(run, look, OSError(errno.ENOSPC, "No space left on device"), scene=make_the_files)
 
 The calls are found by running, with sys.setprofile, and are not listed by who writes the test: files, folders, programs started, locks,
-signal handlers, in whatever module they are made. A signal comes just after a call has ended; an error stands in place of the call, which
-is not made (but for calls about signals, which no disk makes fail). Not seen: a call that a program started makes, one made in another thread, and one that C code makes for itself."""
+sockets, signal handlers. A signal comes just after a call has ended, and raises, as in a program whose handler for it does; a program
+without one dies of SIGTERM at once, and no `finally` of its runs. An error stands in place of the call, which is not made (but for calls
+about signals, which no disk makes fail). RUN must make the same calls each time.
+Not seen: what a program that was started does, another thread, a class called itself (io.FileIO(...)), ctypes, what C code does for
+itself (print to a file)."""
 import signal
 import sys
 
 MODULES = ("posix", "_posixsubprocess", "fcntl", "_signal", "_socket")
 RECKON = frozenset(("fspath", "fsencode", "getpid", "getppid", "getuid", "getcwd", "urandom", "cpu_count", "WIFSTOPPED", "WIFSIGNALED",
                     "WIFEXITED", "WEXITSTATUS", "WTERMSIG", "WSTOPSIG", "waitstatus_to_exitcode", "getsignal"))
-FILES = ("FileIO", "BufferedReader", "BufferedWriter", "BufferedRandom", "TextIOWrapper")
+FILES = ("FileIO", "BufferedReader", "BufferedWriter", "BufferedRandom", "TextIOWrapper", "socket", "mmap")
 
 
 class Stopped(BaseException):
@@ -34,8 +37,8 @@ def place_of(call):
 
 
 def one_run(run, stop, number):
-    """Run RUN, with STOP at its call to the system with NUMBER (0: none): (the calls made, how it ended)."""
-    calls = []
+    """Run RUN, with STOP at its call to the system with NUMBER (0: none): (the calls made, how it ended, whether STOP was given)."""
+    calls, running, given = [], [], []       # RUNNING: the numbers of the calls that have not ended yet, one inside another
 
     def handler(signum, frame):
         raise Stopped(signum)
@@ -48,10 +51,12 @@ def one_run(run, stop, number):
             return
         if event == "c_call":
             calls.append(place)
+            running.append(len(calls))
             if len(calls) == number and isinstance(stop, BaseException):
+                given.append(True)
                 raise stop
-        elif len(calls) == number and not isinstance(stop, BaseException):
-            calls.append(None)          # so that it is sent once
+        elif running and running.pop() == number and not isinstance(stop, BaseException):
+            given.append(True)
             signal.raise_signal(stop)
 
     before = None if isinstance(stop, BaseException) else signal.signal(stop, handler)
@@ -70,15 +75,16 @@ def one_run(run, stop, number):
     finally:
         if before is not None:
             signal.signal(stop, before)
-    return [call for call in calls if call], ended
+    return calls, ended, bool(given)
 
 
 def after_each(run, look, stop, scene=lambda: None, most=1000):
     """Run RUN with no stop, and then with STOP, a signal's number or an error, at its first call to the system, its second, and so on
     until it ends without one. SCENE is called before each run, to make what RUN works on; LOOK(ended) after each: ENDED is what the run
-    raised, or None. The places stopped at, in order. An AssertionError of LOOK's says at which."""
+    raised, or None. The places stopped at, in order. What LOOK raises comes as an AssertionError that says at which; so does a run that
+    was not stopped and yet made other calls than the first, or failed: the end would only seem to be reached."""
     scene()
-    calls, ended = one_run(run, stop, 0)
+    first, ended, _ = one_run(run, stop, 0)
     look(ended)
     places = []
     while True:
@@ -86,12 +92,21 @@ def after_each(run, look, stop, scene=lambda: None, most=1000):
         if number > most:
             raise AssertionError("more than %d calls to the system: is there an end to it?" % most)
         scene()
-        calls, ended = one_run(run, stop, number)
+        calls, ended, given = one_run(run, stop, number)
         if len(calls) < number:
+            if ended is not None:
+                raise AssertionError("the run after the stop at %s, call %d, was not stopped and failed: %s: %s" % (
+                    places[-1] if places else "nothing", len(places), type(ended).__name__, ended))
+            if calls != first or calls != places:
+                raise AssertionError("the runs do not make the same calls, so not each was stopped at: %s, then %s, stopped at %s"
+                                     % (first, calls, places))
             return places
+        if not given:
+            raise AssertionError("call %d, %s, was reached and the stop never given" % (number, calls[number - 1]))
         places.append(calls[number - 1])
         try:
             look(ended)
-        except AssertionError as error:
+        except Exception as error:
             raise AssertionError("stopped at %s, call %d of the run (%s): %s" % (
-                places[-1], number, "it ended" if ended is None else "%s: %s" % (type(ended).__name__, ended), error)) from error
+                places[-1], number, "it ended" if ended is None else "%s: %s" % (type(ended).__name__, ended),
+                error if isinstance(error, AssertionError) else "%s: %s" % (type(error).__name__, error))) from error
