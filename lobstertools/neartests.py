@@ -10,8 +10,9 @@ import re
 import sys
 import sysconfig
 import warnings
+from functools import partial
 
-from lobstertools import check, once
+from lobstertools import check, conftests, once
 from lobstertools.green import is_test
 
 PROG = "near-tests"
@@ -20,6 +21,7 @@ NO_TEST = "no-test-is-concerned"        # no file has this name, so pytest stops
 DOTTED = re.compile(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)+")
 ONE_COMMIT = re.compile(r"(?!-)(?!.*\.\.)\S+")
 MOST_NAMED = 10
+ALL_OF = "all of "      # a conftest imported as a module, beside the conftest itself, which only says that it has changed
 NOT_SEEN = ("not seen: a %s that reaches the change by a name put together as it runs, or through a program that is not Python")
 
 Links = collections.namedtuple("Links", "imports names")
@@ -44,8 +46,9 @@ def standard_modules():
 
 
 def wanted(tree):
-    """What TREE asks for: [(level, dotted parts)] of its imports, [dotted parts] of its strings, and its strings."""
-    imports, dotted, strings = [], [], []
+    """What TREE asks for: [(level, dotted parts)] of its imports, [dotted parts] of its strings, its strings, and those of them that
+    are part of a path: `folder / "x"`, `join(folder, "x")`."""
+    imports, dotted, strings, parts = [], [], [], set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             imports += [(0, alias.name.split(".")) for alias in node.names]
@@ -61,7 +64,10 @@ def wanted(tree):
             strings.append(node.value)
             if DOTTED.fullmatch(node.value) and not node.value.endswith(".py"):
                 dotted.append(node.value.split("."))
-    return imports, dotted, strings
+        for part in ([node.left, node.right] if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) else
+                     node.args if isinstance(node, ast.Call) and getattr(node.func, "attr", None) in ("join", "joinpath") else []):
+            parts.add(getattr(part, "value", None))
+    return imports, dotted, strings, parts
 
 
 def above(path):
@@ -71,6 +77,10 @@ def above(path):
         found.append(folder)
         folder = os.path.dirname(folder)
     return found + [""]
+
+
+def in_tests(path):
+    return is_test(path) or "tests" in path.split("/")[:-1]
 
 
 def is_document(path):
@@ -119,7 +129,7 @@ class Files:
 
     def links(self, path, tree):
         """The Links of PATH, whose text is TREE."""
-        imports, dotted, strings = wanted(tree)
+        imports, dotted, strings, parts = wanted(tree)
         found = set()
         for level, parts in imports:
             if level:
@@ -131,7 +141,9 @@ class Files:
         for parts in dotted:
             found.update(self.absolute(path, parts, anywhere=False))
         names = set()
-        for text in strings:
+        for text in strings:       # outside the tests a bare word, "card" say, is hardly ever a file: there it counts in a path alone
+            if not (in_tests(path) or text in parts or "/" in text or "." in text):
+                continue
             names |= self.called.get(text.rsplit("/", 1)[-1], set())
         return Links((found & self.paths) - {path}, names - {path})
 
@@ -249,13 +261,34 @@ class Project:
 
     def links(self):
         """({file: files} by import alone, {file: files} by import and by name)."""
-        files, imports, both = Files(self.paths), {}, {}
+        files, imports, both, mentioned, statements = Files(self.paths), {}, {}, {}, {}
+        shared = {path for path in self.there if os.path.basename(path) == "conftest.py"}
         for path in sorted(self.there):
             if self.is_python(path):
-                found = files.links(path, self.tree(path))
-                imports[path] = found.imports | (files.around(path) if is_test(path) else set())
-                both[path] = imports[path] | found.names
+                tree = self.tree(path)
+                found = files.links(path, tree)
+                imports[path], both[path] = found.imports, found.imports | found.names
+                if path in shared:
+                    statements[path] = conftests.statements(tree, partial(self.led_to, files, path))
+                elif any(path.startswith(folder) for folder in map(os.path.dirname, shared)):
+                    mentioned[path] = conftests.mentions(tree)
+        for path, links in both.items():
+            if path in shared:
+                continue
+            if is_test(path):       # of a conftest it has what it uses; and a change to the conftest itself concerns it
+                around = files.around(path)
+                given = conftests.given(path, [statements[one] for one in sorted(around & shared)], mentioned, both)
+                both[path] = (links - shared) | around | given
+            else:                   # it imports the conftest as a module: all of it
+                both[path] = links | {ALL_OF + one for one in links & shared}
+        for path in shared:
+            both[ALL_OF + path], both[path] = both[path], set()
         return imports, both
+
+    @staticmethod
+    def led_to(files, path, node):
+        found = files.links(path, node)
+        return found.imports | found.names
 
     def commands(self):
         """The programs at the project's top: files marked as executable that say what runs them."""

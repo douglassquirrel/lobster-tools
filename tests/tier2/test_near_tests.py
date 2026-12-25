@@ -1,7 +1,6 @@
 """near-tests: the test files of a change (in-house-tools' Request 51)."""
 import pytest
 
-WAITS = pytest.mark.xfail(strict=True, reason="waiting for the code")
 NOT_SEEN = ("near-tests: not seen: a test that reaches the change by a name put together as it runs, or through a program that is "
             "not Python. The whole suite still has to run.\n")
 
@@ -208,7 +207,7 @@ def test_without_git_it_says_so(pond, monkeypatch):
 
 
 @pytest.mark.parametrize(("line", "leads"), [
-    pytest.param("KINDS = ('cast-net', 'reeds')", False, marks=WAITS), pytest.param("MARK = 'cast-net'", False, marks=WAITS),
+    ("KINDS = ('cast-net', 'reeds')", False), ("MARK = 'cast-net'", False),
     ("CAST = os.path.join(HERE, 'cast-net')", True),
     ("CAST = HERE / 'cast-net'", True), ("CAST = HERE.joinpath('cast-net')", True), ("CAST = '../cast-net'", True),
     ("FAR = 'fish.py'", True)])
