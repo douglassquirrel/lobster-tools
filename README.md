@@ -1929,6 +1929,9 @@ goes to standard error, each line beginning `job turn: `; when it does not wait 
     run made. When one is not, or cannot be known, nothing is removed and it says so. If git could delete only part of the folder, it has
     already dropped the copy from its list: the line then names the folder, to look at and remove by hand. The exit code is the
     command's all the same.
+  - **A git that hangs** (a large-file filter that waits for the network, say) does not hold the turn for ever: the making and the removing of the copy
+    are ended after 5 minutes, its questions to git after 1. After 10 seconds of making it says so. A stop while the copy is made waits for git; a second one
+    ends it. git then takes the half-made copy away; what git itself had started may still run, and it says so. The command does not run.
   - **A run killed outright** (SIGKILL, a power cut) leaves its copy. The next `--clean` run in that repository names it, with the
     line that removes it, and neither uses nor removes it. It says nothing while a process has the number of that run.
 - **`--dry-run`** says whether it would wait, and for whom, and runs and writes nothing.
@@ -3411,6 +3414,7 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   `stopeach.py` (for tests: stops a function at each of its calls to the system). No command changes.
 - 25 December 2026: `commit-green` refuses when a test whose mark came off was skipped or left out; passes a stop on to pytest, so that fixtures are taken down;
   names, after a run that was killed, the test files that may be left with their marks off or on; and no longer lists a file named that has not changed.
+- 25 December 2026: `job turn --clean` ends a git that hangs, after 5 minutes or at a second stop, and gives up the turn.
 
 
 ## Contributing

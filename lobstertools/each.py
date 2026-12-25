@@ -164,9 +164,10 @@ class Stop:
     passed on to the running command as secrets passes it on ("Settled" 77, 78)."""
 
     def __init__(self):
-        self.signum, self.relay = None, Relay(in_foreground)
+        self.signum, self.times, self.relay = None, 0, Relay(in_foreground)
 
     def handle(self, signum, frame):
+        self.times += 1
         if self.signum is None:
             self.signum = signum
         self.relay.handle(signum, frame)

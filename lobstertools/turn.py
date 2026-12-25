@@ -389,14 +389,14 @@ def run(command, turns, stop, clean):
     if clean is None:
         return start_command(command, turns, stop)
     try:
-        with clean.made(say) as folder:
+        with clean.made(say, lambda: stop.times) as folder:
             if stop.signum is not None:         # it came while the copy was made
                 return 128 + stop.signum
             say("commit %s, in %s" % (clean.commit, folder))
             return start_command(command, turns, stop, folder)
     except CannotCopy as why:
         say("no copy of commit %s: %s; the command is not run" % (clean.commit, why))
-        return EXIT_FOLDER
+        return EXIT_FOLDER if stop.signum is None else 128 + stop.signum
 
 
 def start_command(command, turns, stop, folder=None):

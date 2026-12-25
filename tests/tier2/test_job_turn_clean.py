@@ -437,7 +437,7 @@ def test_git_gone_at_the_clean_up_leaves_the_commands_exit_code_as_it_was(projec
 def test_a_git_that_cannot_be_started_is_said_as_one_that_is_not_there_is(project, monkeypatch):
     def refused(*_, **__):
         raise PermissionError(13, "Permission denied")
-    monkeypatch.setattr(InProcess, "run", staticmethod(refused))
+    monkeypatch.setattr(InProcess, "Popen", staticmethod(refused))
     assert project.sh("HEAD", SAY)[::2] == (2, "job turn: --clean: git cannot be started: Permission denied\n")
 
 
@@ -483,7 +483,6 @@ def stops_at(*ticks):
     return staticmethod(lambda tick: os.kill(os.getpid(), signal.SIGTERM) if tick in ticks else None)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_copy_that_takes_long_is_spoken_of_and_waited_for(project, git):
     git.hangs = {"add": 100}
     code, _, err = project.sh("HEAD", "exit 3")
@@ -491,7 +490,6 @@ def test_a_copy_that_takes_long_is_spoken_of_and_waited_for(project, git):
     assert err.splitlines()[0] == "job turn: git is still making the copy of commit %s; it is stopped after 5m, or at a second stop" % TWO
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_copy_that_is_never_made_gives_up_the_turn(project, git):
     git.hangs = {"add": EVER}
     code, _, err = project.sh("HEAD", SAY)
@@ -501,14 +499,12 @@ def test_a_copy_that_is_never_made_gives_up_the_turn(project, git):
     assert project.pond.states() == [("pond", "ended")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_one_stop_while_the_copy_is_made_waits_for_git(project, git):
     git.hangs, git.ticking = {"add": 9}, stops_at(2)
     code, _, _ = project.sh("HEAD", SAY)
     assert code == 143 and SENT == [] and project.nothing_left() and not (project.scene.stub / "said").exists()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_second_stop_while_the_copy_is_made_ends_git(project, git):
     git.hangs, git.ticking = {"add": EVER}, stops_at(2, 4)
     code, _, err = project.sh("HEAD", SAY)
@@ -516,7 +512,6 @@ def test_a_second_stop_while_the_copy_is_made_ends_git(project, git):
     assert err == "job turn: no copy of commit %s: git worktree add was stopped; %s; the command is not run\n" % (TWO, MAY_RUN)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_git_that_does_not_end_is_killed_and_what_it_had_begun_is_named(project, git):
     git.hangs, git.stubborn = {"add": EVER}, True
     code, _, err = project.sh("HEAD", SAY)
@@ -526,7 +521,6 @@ def test_a_git_that_does_not_end_is_killed_and_what_it_had_begun_is_named(projec
         left, shlex.quote(str(project.top)), left) in err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_copy_that_is_never_removed_is_named_and_the_commands_exit_code_kept(project, git):
     git.hangs = {"remove": EVER}
     code, _, err = project.sh("HEAD", "exit 3")
@@ -541,7 +535,6 @@ def test_stops_that_came_before_do_not_cut_the_removal_short(project, git):
     assert code == 3 and SENT == [] and project.nothing_left()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_question_git_never_answers_is_refused_before_any_waiting(project, git):
     git.hangs = {"rev-parse": EVER}
     assert project.sh("HEAD", SAY)[::2] == (2, "job turn: --clean: git rev-parse had not ended after 1m and was stopped; %s\n" % MAY_RUN)

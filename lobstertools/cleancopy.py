@@ -21,6 +21,8 @@ REASON = "job turn --clean %s: process %d"
 OURS = re.compile(r"job turn --clean [0-9a-f]{16}: process ([0-9]+)\Z")
 COMMIT = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?\Z")
 PATH = re.compile(r"/.*-[0-9a-f]{12}-[0-9a-f]{16}\Z", re.DOTALL)
+EVERY, SLOW, READING, WRITING, ENDS_WITHIN = 0.5, 10, 60, 300, 10       # seconds: between two looks at git; until it is spoken of; what a
+#       call that reads and one that makes or removes a copy may take; until a git asked to end is killed
 PROJECT = "{project}"       # at the start of an argument: the project's own folder, for what is not in git (a .venv)
 ADD = ["worktree", "add", "--quiet", "--detach", "--lock", "--reason"]
 REMOVE = ["worktree", "remove", "--force", "--force"]       # twice, since the copy is locked
@@ -48,23 +50,46 @@ def allowed(args):
     return args[:4] == REMOVE and len(args) == 5 and bool(PATH.match(args[4]))
 
 
-def run_git(folder, args):
+def run_git(folder, args, stops=lambda: 0, slow=lambda: None):
     """(exit code, output, first line of the error) of git ARGS in FOLDER. No hook of the repository runs, no GIT_DIR of
     the caller's misleads it, and a Ctrl-C at the terminal does not reach it: a copy half made or half removed is worse
-    than a moment's wait."""
+    than a moment's wait. But a git that hangs is ended, after its time or once STOPS(), the number of stops so far, has grown by
+    two; SLOW is called when it takes long. It is asked to end first: then git takes away the copy it had begun."""
     if not allowed(args):
         raise ValueError("job turn --clean gives git only its few argument lists, not %r" % (args,))
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    before, looks = stops(), 0
+    verb, limit = ("worktree " + args[1], WRITING) if args[:4] == REMOVE or args[:6] == ADD else (args[0], READING)
     try:
-        done = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-C", folder] + args, check=False,
-                              stdin=subprocess.DEVNULL, capture_output=True, start_new_session=True,
-                              env=dict(env, LC_ALL="C", GIT_TERMINAL_PROMPT="0"))
+        child = subprocess.Popen(["git", "-c", "core.hooksPath=/dev/null", "-C", folder] + args, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+                                 env=dict(env, LC_ALL="C", GIT_TERMINAL_PROMPT="0"))
     except FileNotFoundError:
         raise CannotCopy("git is not installed") from None
     except OSError as problem:
         raise CannotCopy("git cannot be started: %s" % (problem.strerror or problem)) from None
-    error = done.stderr.decode("utf-8", "replace").strip().splitlines()
-    return done.returncode, os.fsdecode(done.stdout), error[0] if error else ""
+    while True:
+        try:
+            out, wrong = child.communicate(timeout=EVERY)
+            break
+        except subprocess.TimeoutExpired:
+            looks += 1
+        hurried = stops() - before > 1
+        if hurried or looks * EVERY >= limit:
+            child.terminate()
+            try:
+                child.wait(ENDS_WITHIN)         # for git alone: what it had started may live on, and keep its output open
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+            child.stdout.close()
+            child.stderr.close()
+            raise CannotCopy("git %s %s stopped; what it had started, a filter say, may still run" % (
+                verb, "was" if hurried else "had not ended after %dm and was" % (limit // 60)))
+        if looks * EVERY == SLOW:
+            slow()
+    error = wrong.decode("utf-8", "replace").strip().splitlines()
+    return child.returncode, os.fsdecode(out), error[0] if error else ""
 
 
 class CleanCopy:
@@ -131,8 +156,8 @@ class CleanCopy:
         return said
 
     @contextlib.contextmanager
-    def made(self, say):
-        """The copy, for as long as the block runs: the folder in it that the project's folder is."""
+    def made(self, say, stops):
+        """The copy, for as long as the block runs: the folder in it that the project's folder is. STOPS() is the number of stops so far."""
         token = os.urandom(8).hex()
         reason = REASON % (token, os.getpid())
         project = re.sub(r"[^A-Za-z0-9._-]+", "-", os.path.basename(self.top)).strip("-.") or "project"
@@ -141,7 +166,16 @@ class CleanCopy:
         except OSError as problem:
             raise CannotCopy(problem.strerror or str(problem)) from None
         path = os.path.join(temporary, "%s-%s-%s" % (project, self.commit[:12], token))
-        code, _, error = run_git(self.top, ADD + [reason, path, self.commit])
+
+        def slow():
+            say("git is still making the copy of commit %s; it is stopped after %dm, or at a second stop" % (self.commit, WRITING // 60))
+
+        try:
+            code, _, error = run_git(self.top, ADD + [reason, path, self.commit], stops, slow)
+        except CannotCopy as why:
+            if os.path.lexists(path):       # git was killed
+                raise CannotCopy("%s; what git had begun is left: %s; see that nothing runs in it, then: %s" % (why, path, self.by_hand(path))) from None
+            raise
         if code:
             raise CannotCopy(error or "git worktree add ended with %d" % code)
         mark, held = seen(path), None
@@ -153,11 +187,11 @@ class CleanCopy:
                 raise CannotCopy(problem.strerror or str(problem)) from None
             yield os.path.normpath(os.path.join(path, self.within))
         finally:
-            self.remove(path, mark, reason, say)
+            self.remove(path, mark, reason, say, stops)
             if held is not None:
                 os.close(held)
 
-    def remove(self, path, mark, reason, say):
+    def remove(self, path, mark, reason, say, stops):
         """Take away the copy this run made, and nothing else. Whatever goes wrong here is only said: the command has run, and its
         exit code stands."""
         gone = not os.path.lexists(path)        # the command removed it: git still lists it
@@ -166,7 +200,10 @@ class CleanCopy:
             if changed or not self.lists(path, reason):
                 say("%s is not removed: it is no longer the copy this run made" % path)
                 return
-            code, _, error = run_git(self.top, REMOVE + [path])
+            try:
+                code, _, error = run_git(self.top, REMOVE + [path], stops)
+            except CannotCopy as why:
+                code, error = 1, why
             if code and self.lists(path, reason):
                 say("the copy is still there: %s; look, then: %s" % (error, self.by_hand(path)))
             elif code and os.path.lexists(path):        # git drops its entry also when it could not delete all of the folder
