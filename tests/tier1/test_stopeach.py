@@ -112,3 +112,18 @@ def test_a_run_that_never_comes_to_its_end_is_given_up(scene):
 
     with pytest.raises(AssertionError, match="more than 10 calls to the system"):
         stopeach.after_each(stubborn, lambda ended: None, FULL, scene=scene, most=10)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_an_error_is_not_put_in_place_of_a_call_about_signals_but_a_signal_comes_after_one(scene):
+    """No disk or network makes those fail, and one left out would leave the test's own process with its signals shut off."""
+    from lobstertools import stopeach
+
+    def shut_off():
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGHUP])
+        os.replace(scene.new, scene.text)
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+
+    assert stopeach.after_each(shut_off, lambda ended: None, FULL, scene=scene) == ["posix.replace"]
+    assert "_signal.pthread_sigmask" in stopeach.after_each(shut_off, lambda ended: None, signal.SIGTERM, scene=scene)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGHUP])
