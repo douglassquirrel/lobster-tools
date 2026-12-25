@@ -23,7 +23,6 @@ def b(run, root, two):
     return Box()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_ack_never_writes_over_a_file_of_the_same_name(b):
     b.put("open", "note.md", "first\n")
     b.put("new", "note.md", "second\n")
@@ -35,7 +34,6 @@ def test_ack_never_writes_over_a_file_of_the_same_name(b):
     assert (b.read("open", "note.md"), b.read("new", "note.md")) == ("first\n", "second\n")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_done_asks_which_when_two_folders_hold_the_name(b):
     b.put("open", "note.md", "read\n")
     b.put("new", "note.md", "unread\n")
@@ -47,7 +45,6 @@ def test_done_asks_which_when_two_folders_hold_the_name(b):
     assert files_in(b.path / "done") == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_done_never_writes_over_a_file_of_the_same_name(b):
     b.put("done", "note.md", "first\n")
     b.put("open", "note.md", "second\n")
@@ -57,7 +54,6 @@ def test_done_never_writes_over_a_file_of_the_same_name(b):
     assert b.read("done", "note.md") == "first\n"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_of_another_kind_is_claimed_and_closed_by_the_name_it_is_listed_under(b):
     b.put("new", "note.txt", "hello\n")
     assert "note.txt  (no headers)" in b.run("check")[1]
@@ -80,7 +76,6 @@ def half_made(b, age):
     return duty
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_duty_half_made_over_a_minute_ago_is_nobodys_and_can_be_taken(b):
     duty = half_made(b, 61)
     assert b.run("duty", "status")[:2] == (0, "Nobody is on duty for b\n")
@@ -97,7 +92,6 @@ def test_a_duty_half_made_just_now_is_still_being_taken(b):
     assert code == 3 and "being taken or given up right now" in err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_duty_whose_files_cannot_be_written_is_never_seen_half_made(b, monkeypatch):
     from lobstertools import mail
     write = mail.write_new_file
@@ -112,7 +106,6 @@ def test_a_duty_whose_files_cannot_be_written_is_never_seen_half_made(b, monkeyp
     assert not (b.path / "duty").exists()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_of_two_that_take_the_duty_at_once_one_is_told_to_run_again(b, monkeypatch):
     from lobstertools import mail
     rename = os.rename

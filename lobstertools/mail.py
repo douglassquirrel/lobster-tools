@@ -4,6 +4,7 @@ One folder per mailbox, one Markdown file per message, state kept as the folder 
 The tool adds files and renames them; it never edits, deletes or runs anything.
 """
 import contextlib
+import errno
 import fcntl
 import hashlib
 import json
@@ -33,6 +34,7 @@ NO_DUTY = ("%s is a send-only mailbox: nobody reads it, so no session watches it
 
 EXIT_OK, EXIT_USAGE, EXIT_PRECONDITION, EXIT_WRITE, EXIT_UNEXPECTED, EXIT_PACE = 0, 2, 3, 4, 5, 6
 EXIT_DELIVERED = 7   # delivered, but the sent copy could not be written: do not send again
+HALF_MADE_FOR = 60   # seconds after which a duty/ without its files is taken to have been left so
 
 ROOT_README = """# Mail between projects (lobster-mail)
 
@@ -664,12 +666,22 @@ def report_folders(found, boxes):
             print("  " + line(entry))
 
 
+def filed(box, folder, id_):
+    """The file that FOLDER lists as ID: ID.md, or one put there by hand under the name ID; else None."""
+    if os.path.basename(id_) != id_ or id_.startswith("."):
+        return None
+    for path in (box.file(folder, id_), os.path.join(box.folder(folder), id_)):
+        if os.path.isfile(path):
+            return path
+    return None
+
+
 def find_message(box, id_, boxes=BOXES):
     for name in boxes:
-        path = box.file(name, id_)
-        if os.path.isfile(path):
+        path = filed(box, name, id_)
+        if path:
             return name, path
-    waiting = [e["id"] for e in entries(box, "new")]
+    waiting = [e["id"] for e in readable(entries(box, "new"))]
     raise Failure(
         EXIT_PRECONDITION,
         "no message %s in %s's %s; new/ %s" % (
@@ -707,13 +719,27 @@ def cmd_read(args):
     return check_hash(path, data, "read")
 
 
-def move(box, id_, from_boxes, to_box, lost_race_text):
-    """Rename <id>.md from one of from_boxes into to_box: the claim, or the closing. A rename
-    that finds nothing to move means another session moved it first."""
+def way(box, id_, from_boxes, to_box, lost_race_text):
+    """(folder, file, destination) of a move that may be made: ID is in one of from_boxes alone, and to_box
+    holds no file of that name, which the rename would write over."""
     where, src = find_message(box, id_)
     if where not in from_boxes:
         raise Failure(EXIT_PRECONDITION, lost_race_text(where))
-    dest = box.file(to_box, id_)
+    others = [name for name in from_boxes if name != where and filed(box, name, id_)]
+    if others:
+        raise Failure(EXIT_PRECONDITION, "%s is in %s/ and in %s/, so nothing was moved: rename the one in %s/, then "
+                      "say which" % (id_, where, others[0], where))
+    dest = os.path.join(box.folder(to_box), os.path.basename(src))
+    if os.path.lexists(dest):
+        raise Failure(EXIT_PRECONDITION, "%s/ holds another %s already, so nothing was moved: rename the one in %s/"
+                      % (to_box, os.path.basename(src), where))
+    return where, src, dest
+
+
+def move(box, id_, from_boxes, to_box, lost_race_text):
+    """Rename the file of ID from one of from_boxes into to_box: the claim, or the closing. A rename
+    that finds nothing to move means another session moved it first."""
+    where, src, dest = way(box, id_, from_boxes, to_box, lost_race_text)
     try:
         os.rename(src, dest)
     except FileNotFoundError:
@@ -737,9 +763,7 @@ def cmd_ack(args):
         return "already claimed: %s is in %s/" % (args.id, where)
 
     if args.dry_run:
-        where, _ = find_message(box, args.id)
-        if where != "new":
-            raise Failure(EXIT_PRECONDITION, elsewhere(where))
+        way(box, args.id, ["new"], "open", elsewhere)
         print("Would claim %s: new/ -> open/" % args.id)
         return EXIT_OK
     _, dest = move(box, args.id, ["new"], "open", elsewhere)
@@ -766,9 +790,7 @@ def cmd_done(args):
         return "%s is already in done/" % args.id
 
     if args.dry_run:
-        where, _ = find_message(box, args.id)
-        if where not in ("new", "open"):
-            raise Failure(EXIT_PRECONDITION, elsewhere(where))
+        where, _, _ = way(box, args.id, ["new", "open"], "done", elsewhere)
         print("Would move %s: %s/ -> done/" % (args.id, where))
         return EXIT_OK
     where, dest = move(box, args.id, ["new", "open"], "done", elsewhere)
@@ -783,8 +805,8 @@ def cmd_done(args):
 
 def duty_state(box, now, stale_minutes):
     """Who holds the duty of box, or None: holder, since, last beat, age in minutes, stale.
-    A duty/ gone before its files are read is None; one whose files are missing or not yet
-    written is DutyChanging (exit 3). Never a retry."""
+    A duty/ gone before its files are read is None, and so is one left half made; one whose files are
+    missing or not yet written is else DutyChanging (exit 3). Never a retry."""
     duty = box.folder("duty")
     if not os.path.isdir(duty):
         return None
@@ -795,7 +817,7 @@ def duty_state(box, now, stale_minutes):
             last_beat = handle.read().strip()
         beat_time = message.parse_date(last_beat)
     except (OSError, ValueError):
-        if not os.path.exists(duty):
+        if not os.path.exists(duty) or left_half_made(duty, now):
             return None
         raise DutyChanging(box.name)
     age = now - beat_time
@@ -810,10 +832,27 @@ def duty_state(box, now, stale_minutes):
     return dict(state, gathering_until=until) if until else state   # only then, so other readers see no change
 
 
-def write_duty(box, session, since, beat):
-    duty = box.folder("duty")
-    write_new_file(os.path.join(duty, "holder"), ("%s\n%s\n" % (session, since)).encode("utf-8"))
-    write_new_file(os.path.join(duty, "heartbeat"), ("%s\n" % beat).encode("utf-8"))
+def left_half_made(duty, now):
+    """Whether a duty/ that cannot be read has been so for over a minute: whoever made or left it is not
+    still at it, so it is nobody's."""
+    try:
+        return now.timestamp() - os.stat(duty).st_mtime > HALF_MADE_FOR
+    except FileNotFoundError:
+        return True
+
+
+def make_duty(box, session, stamp):
+    """Make duty/ with both its files at once: written in a folder of another name, then renamed."""
+    fresh = os.path.join(box.folder("tmp"), "duty-%s-%d" % (stamp.replace(":", "-"), os.getpid()))
+    os.mkdir(fresh)
+    write_new_file(os.path.join(fresh, "holder"), ("%s\n%s\n" % (session, stamp)).encode("utf-8"))
+    write_new_file(os.path.join(fresh, "heartbeat"), ("%s\n" % stamp).encode("utf-8"))
+    try:
+        os.rename(fresh, box.folder("duty"))
+    except OSError as error:
+        if error.errno in (errno.ENOTEMPTY, errno.EEXIST):      # another session took it just before
+            raise DutyChanging(box.name) from None
+        raise
 
 
 def retire_duty(box, now, holder):
@@ -1041,10 +1080,14 @@ def take_duty(box, session, now, stale):
                       "ago); take it when the heartbeat is older than %g minutes"
                       % (box.name, state["holder"], state["last_beat"], state["minutes"], stale))
     logged = retire_duty(box, now, state["holder"]) if state else None
-    os.mkdir(box.folder("duty"))
-    write_duty(box, session, stamp, stamp)
+    half = None
+    if state is None and os.path.isdir(box.folder("duty")) and duty_state(box, now, stale) is None:
+        half = retire_duty(box, now, "half-made")
+    make_duty(box, session, stamp)
     lines = ["Duty for %s taken by %s at %s" % (box.name, session, stamp)]
     extra = {"reported": None}
+    if half:
+        lines.append("a duty folder left half made is now %s" % half)
     if logged:
         lines.append("took over from %s, whose heartbeat was stale (last beat %s, %d minutes "
                      "ago); its duty folder is now %s" % (state["holder"], state["last_beat"],

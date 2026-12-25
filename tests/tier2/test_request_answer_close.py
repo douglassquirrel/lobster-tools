@@ -106,7 +106,6 @@ def test_close_dry_run_moves_nothing(world):
     assert world.files() == before
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("more", [(), ("--dry-run",)])
 def test_close_is_refused_while_a_reply_waits_that_nobody_has_read(world, more):
     id_ = sent(world, "b", "Asked")

@@ -606,6 +606,10 @@ def cmd_close(args, stdin=None):
         raise Failure(EXIT_PRECONDITION, "request %02d has no reply yet; nothing to close" % number)
     if not waiting:
         raise Failure(EXIT_PRECONDITION, "every reply to request %02d is in done/ already" % number)
+    unread = [reply["id"] for reply in waiting if reply["box"] == "new"]
+    if unread:
+        raise Failure(EXIT_PRECONDITION, "a reply to request %02d waits in new/ that nobody has claimed: %s; nothing "
+                      "was closed. Read it first (lobster-mail ack ID), then close" % (number, ", ".join(unread)))
     for reply in waiting:
         if args.dry_run:
             print("Would move %s: %s/ -> done/" % (reply["id"], reply["box"]))
