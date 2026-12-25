@@ -105,7 +105,6 @@ def test_each_limit_is_a_setting_of_its_own(env):
 
 @pytest.mark.parametrize("name", ["README_MD_WARN", "ANSWERED_QUESTIONS_MD_WARN", "OPEN_QUESTIONS_MD_WARN"])
 @pytest.mark.parametrize("value", ["lots", "0", "-5", "1.5", ""])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_setting_that_is_not_a_number_is_told_as_the_others_are(env, name, value):
     (env.home / ".lobster-tools.conf").write_text("%s=%s\n" % (name, value), encoding="utf-8")
     code, out, err = env.run("end")

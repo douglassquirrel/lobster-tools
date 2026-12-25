@@ -205,10 +205,9 @@ def git_tree(folder):
 def find_root(args):
     home = os.path.expanduser("~")
     try:
-        conf = config.read_conf(home)
+        root = config.setting("SECRETS_ROOT", home, args.root, os.environ.get("LOBSTER_SECRETS_ROOT"))
     except config.ConfigError as error:
         raise Refusal(EXIT_USAGE, "%s/.lobster-tools.conf: %s" % (home, error))
-    root = args.root or os.environ.get("LOBSTER_SECRETS_ROOT") or conf.get("SECRETS_ROOT")
     if not root:
         raise Refusal(EXIT_USAGE, "no root for the sets: give --root DIR, or put SECRETS_ROOT=DIR "
                                   "in ~/.lobster-tools.conf (or LOBSTER_SECRETS_ROOT in the "

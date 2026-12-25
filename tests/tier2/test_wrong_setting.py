@@ -15,7 +15,6 @@ def wrong(request, run, two, tmp_path):
     return run
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_mail_goes_on_with_the_root_given_by_the_flag(wrong, root):
     at = ("--root", str(root))
     assert wrong("send", *at, "--as", "a", "--to", "b", "--subject", "Hello", "-", stdin="x\n")[0] == 0
@@ -24,7 +23,6 @@ def test_mail_goes_on_with_the_root_given_by_the_flag(wrong, root):
     assert code == 0 and "1 new message for b" in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_mail_goes_on_with_the_root_given_by_the_variable(wrong, root, monkeypatch):
     monkeypatch.setenv("LOBSTER_MAIL_ROOT", str(root))
     assert wrong("check", "--as", "b")[0] == 0
@@ -36,14 +34,12 @@ def refusal(run):
     return err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_settings_file_that_is_no_text_is_a_plain_refusal_where_it_is_needed(run, two, tmp_path):
     path = tmp_path / "home" / ".lobster-tools.conf"
     path.write_bytes(b"\xff\n")
     assert refusal(run).startswith("lobster-mail check: %s: 'utf-8' codec can't decode" % path)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_settings_file_that_may_not_be_read_is_a_plain_refusal_where_it_is_needed(run, two, tmp_path):
     path = tmp_path / "home" / ".lobster-tools.conf"
     path.write_text("MAIL_ROOT=/x\n")

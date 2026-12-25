@@ -173,7 +173,7 @@ def readings_path(home):
     """The readings file: USAGE_READINGS in ~/.lobster-tools.conf, else bernstein-tools' own default."""
     try:
         conf = config.read_conf(home)
-    except (config.ConfigError, OSError, UnicodeDecodeError):
+    except config.ConfigError:
         conf = {}
     return conf.get("USAGE_READINGS") or os.path.join(home, READINGS)
 

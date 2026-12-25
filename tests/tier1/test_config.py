@@ -17,8 +17,10 @@ def test_a_line_without_an_equals_sign_is_reported_with_its_number():
     assert "line 2" in str(caught.value)
 
 
-def test_root_comes_from_the_flag_then_the_variable_then_the_file():
-    assert config.resolve_root("/flag", "/env", {"MAIL_ROOT": "/file"}) == "/flag"
-    assert config.resolve_root(None, "/env", {"MAIL_ROOT": "/file"}) == "/env"
-    assert config.resolve_root(None, None, {"MAIL_ROOT": "/file"}) == "/file"
-    assert config.resolve_root(None, "", {}) is None
+def test_root_comes_from_the_flag_then_the_variable_then_the_file(tmp_path):
+    home = str(tmp_path)
+    assert config.setting("MAIL_ROOT", home, None, "") is None
+    (tmp_path / ".lobster-tools.conf").write_text("MAIL_ROOT=/file\n", "utf-8")
+    assert config.setting("MAIL_ROOT", home, "/flag", "/env") == "/flag"
+    assert config.setting("MAIL_ROOT", home, None, "/env") == "/env"
+    assert config.setting("MAIL_ROOT", home, None, None) == "/file"

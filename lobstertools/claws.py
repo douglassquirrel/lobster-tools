@@ -147,7 +147,7 @@ def projects_under(code_dir, depth=DEPTH):
 def code_dir_setting(flag, env, home):
     """CODE_DIR: the flag, else LOBSTER_CODE_DIR, else ~/.lobster-tools.conf. Raises
     config.ConfigError when that file cannot be understood."""
-    return flag or env or config.read_conf(home).get("CODE_DIR") or None
+    return config.setting("CODE_DIR", home, flag, env)
 
 
 def record(project, name, data):

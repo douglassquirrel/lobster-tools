@@ -350,7 +350,7 @@ def test_a_code_dir_that_is_not_a_folder_is_said(yard):
 def test_a_settings_file_that_cannot_be_understood_is_said_for_the_claws_too(yard):
     (yard.home / ".lobster-tools.conf").write_text("this is not a setting\n", encoding="utf-8")
     code, out, _ = yard.run("start")
-    assert code == 3    # as before this part: the mail root cannot be told from that file either
+    assert code == 1    # told, under "To tell"; the mail root is given, so the mailbox is read all the same
     assert part(out) == [
         "cannot look for the claws a-tools, b-tools: %s/.lobster-tools.conf: line 1 of the config "
         "file is not KEY=value: 'this is not a setting'" % yard.home]

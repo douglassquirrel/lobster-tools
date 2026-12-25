@@ -871,7 +871,7 @@ def context_line(args):
         try:
             conf = {} if args.window is not None else config.read_conf(home)
             window = context.window_of(args.window, conf)
-        except (ValueError, config.ConfigError, OSError, UnicodeDecodeError) as problem:
+        except (ValueError, config.ConfigError) as problem:
             raise context.CannotTell(str(problem)) from None
         found = context.read(args.transcript, os.environ, home, measures=args.measures)
         tokens, as_of = found[:2]
@@ -936,13 +936,12 @@ def main(argv=None):
         return EXIT_USAGE
     try:
         settings = config.read_conf(run.home)
-    except (config.ConfigError, OSError, UnicodeDecodeError):
-        settings = {}           # the limits' defaults; the claws part says what is wrong with it
-    try:
-        run.limits.update(sizes.limits(settings))
-    except sizes.BadLimit as bad:
-        print("session-check: %s" % bad, file=sys.stderr)
-        return EXIT_USAGE
+    except config.ConfigError as wrong:
+        settings = {}
+        run.add(problem("~/.lobster-tools.conf cannot be read, so none of its settings is used: %s" % wrong))
+    run.limits.update(sizes.limits(settings))
+    for wrong in sizes.bad_limits(settings):
+        run.add(problem(wrong))
     conf = run.settings()
     me = args.me or conf.get("SELF") or mail.project_name(run.project)
     try:

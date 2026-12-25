@@ -2,7 +2,6 @@
 "Settled" 70-73)."""
 import os
 
-import pytest
 from secrets_helpers import mode
 
 
@@ -31,7 +30,6 @@ def test_a_config_file_it_cannot_read_is_a_plain_error(vault):
     assert err.startswith("secrets: %s/.lobster-tools.conf: line 1" % vault.home)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_wrong_config_file_does_not_matter_when_the_root_is_given(vault):
     (vault.home / ".lobster-tools.conf").write_text("not a setting\n")
     vault.make("google", "export A='x'\n")

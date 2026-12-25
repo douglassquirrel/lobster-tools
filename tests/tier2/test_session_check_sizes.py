@@ -153,7 +153,6 @@ def test_the_limits_in_the_config_are_followed(env):
         "CLAUDE.md is 6 bytes with what it names, over 5: move history out of it before you hand over"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_bad_limit_is_told_and_the_whole_check_made_with_the_default(env):
     (env.home / ".lobster-tools.conf").write_text("MEMORY_WARN=a lot\nCLAUDE_MD_WARN=5\n", encoding="utf-8")
     (env.project / "CLAUDE.md").write_bytes(b"x" * 6)
@@ -165,7 +164,6 @@ def test_a_bad_limit_is_told_and_the_whole_check_made_with_the_default(env):
         "CLAUDE.md is 6 bytes with what it names, over 5: move history out of it before you hand over"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_settings_file_that_cannot_be_understood_is_told_and_the_defaults_used(env):
     (env.home / ".lobster-tools.conf").write_text("MEMORY_WARN=1\na stray word\n", encoding="utf-8")
     code, out, err = env.run("end")

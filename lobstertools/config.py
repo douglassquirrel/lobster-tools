@@ -24,13 +24,20 @@ def parse_conf(text, home):
     return settings
 
 
-def resolve_root(flag, env, conf):
-    return flag or env or conf.get("MAIL_ROOT") or None
-
-
 def read_conf(home):
+    """The settings, {} when there is no file. Raises ConfigError, saying why, when it cannot be read."""
     path = os.path.join(home, ".lobster-tools.conf")
-    if not os.path.exists(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+    except FileNotFoundError:
         return {}
-    with open(path, encoding="utf-8") as handle:
-        return parse_conf(handle.read(), home)
+    except (OSError, UnicodeDecodeError) as error:
+        raise ConfigError(getattr(error, "strerror", None) or str(error)) from None
+    return parse_conf(text, home)
+
+
+def setting(name, home, *given):
+    """The first value given (a flag, a variable), else NAME in the settings file, which is read only then:
+    one wrong line in it must not stop those who do not need it. None when nothing names it."""
+    return next(filter(None, given), None) or read_conf(home).get(name) or None

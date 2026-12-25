@@ -41,7 +41,6 @@ def test_the_limits_default_to_the_requests_figures_and_a_setting_changes_one():
     assert s.limits({"MEMORY_WARN": "5,000", "OTHER": "x"})["MEMORY_WARN"] == 5000
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_bad_limit_falls_back_to_its_default_and_is_named_with_its_value():
     s = sizes()
     conf = {"GIT_FILE_WARN": "lots", "MEMORY_WARN": "5"}

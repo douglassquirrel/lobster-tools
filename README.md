@@ -749,8 +749,9 @@ lobster-mail --help; lobster-mail <verb> --help
 optional quotes, a leading `~` for your home folder. For `lobster-mail`, one setting, `MAIL_ROOT`;
 `session-check start` also reads `CODE_DIR` (the folder that holds the tools projects, where it
 finds a project's claws), `secrets` reads `SECRETS_ROOT`, and `job turn` reads `TURNS_DIR`, `TURN_AT_MOST`
-and `TURN_UNDER`. The file is read,
-never run. A line that is not `KEY=value` is reported with its number. With no setting, no flag
+and `TURN_UNDER`. The file is read, never run, and only by a command that needs it: when `--root` or
+`LOBSTER_MAIL_ROOT` names the mail root (`--root` or `LOBSTER_SECRETS_ROOT` for `secrets`), a mistake in the file
+stops nothing. Otherwise a line that is not `KEY=value` is refused with its number, exit 2. With no setting, no flag
 and no variable, `~/mnt/mail` is the root if that folder exists.
 
 ### For a Claude session
@@ -1105,9 +1106,10 @@ The limits are whole numbers of bytes in `~/.lobster-tools.conf` (commas or unde
 | `ANSWERED_QUESTIONS_MD_WARN` | 200,000 | the project's `answered-questions.md` |
 | `OPEN_QUESTIONS_MD_WARN` | 200,000 | the project's `open-questions.md` |
 
-A setting that is not such a number stops `session-check` before it looks at anything: exit 2 with
-`session-check: MEMORY_WARN in ~/.lobster-tools.conf is "a lot": give a whole number of bytes, such as
-20000000`. It reads only: one `git cat-file --batch-all-objects --batch-check` (sizes, never contents)
+A setting that is not such a number is a line under "To tell", and its default is used: `MEMORY_WARN in
+~/.lobster-tools.conf is "a lot", so the default, 20,000, is used: give a whole number of bytes, such as
+20000000`. A file that cannot be read or understood is told in the same place, and every default used. It reads
+only: one `git cat-file --batch-all-objects --batch-check` (sizes, never contents)
 for each repository, and, only when a file is over the smaller of the two git limits, `git ls-files`,
 `git rev-list --objects --all` and `git log --find-object`. It changes no exit code's meaning: a line
 under "To tell" is exit 1, as every such line is. Real output, 16 December 2026, on an invented project
@@ -3130,6 +3132,8 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   closes the handover last. Before, a folder dropped into `new/`, or a `pace` file that was no text, ended it with an error
   after the handover was closed, and Claude Code shows a session nothing of a hook that fails. The same stray folder no longer
   stops `check`, `ack`, `wait` or `duty status --all`: it is listed as "cannot be read". Nothing to change in a hook.
+- 25 December 2026: a mistake in `~/.lobster-tools.conf` no longer stops the mail or `secrets` when the root is given by its flag
+  or its variable, and a wrong size limit no longer ends `session-check` with exit 2: it is told, and the default used.
 
 
 ## Contributing

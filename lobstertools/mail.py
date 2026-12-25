@@ -98,10 +98,9 @@ def clock():
 def resolve_root(args):
     home = os.path.expanduser("~")
     try:
-        conf = config.read_conf(home)
+        root = config.setting("MAIL_ROOT", home, args.root, os.environ.get("LOBSTER_MAIL_ROOT"))
     except config.ConfigError as problem:
         raise Failure(EXIT_USAGE, "%s/.lobster-tools.conf: %s" % (home, problem))
-    root = config.resolve_root(args.root, os.environ.get("LOBSTER_MAIL_ROOT"), conf)
     mount = os.path.join(home, "mnt", "mail")   # the device shell, with the mail folder connected
     if not root and os.path.isdir(mount):
         root = mount

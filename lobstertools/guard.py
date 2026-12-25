@@ -632,9 +632,8 @@ def log_refusal(settings, project, data, reason, command):
     on: the command is judged already, and main allows a command on any fault ("Settled" 112)."""
     reading = "~/.lobster-tools.conf: "
     try:
-        conf = config.read_conf(os.path.expanduser("~"))
+        root = config.setting("MAIL_ROOT", os.path.expanduser("~"), os.environ.get("LOBSTER_MAIL_ROOT"))
         reading = ""
-        root = config.resolve_root(None, os.environ.get("LOBSTER_MAIL_ROOT"), conf)
         if not root:
             say("%s: this refusal is not logged: no mail root (LOBSTER_MAIL_ROOT, or MAIL_ROOT in "
                 "~/.lobster-tools.conf)" % PROG)

@@ -19,10 +19,6 @@ Blob = collections.namedtuple("Blob", "path oid size versions")
 Memory = collections.namedtuple("Memory", "folder total files")
 
 
-class BadLimit(Exception):
-    pass
-
-
 def parse_limit(text):
     """A whole number of bytes, at least 1, commas or underscores allowed between figures; else None."""
     text = text.strip()
@@ -33,18 +29,15 @@ def parse_limit(text):
 
 
 def limits(conf):
-    """The limits, from the settings in ~/.lobster-tools.conf or the defaults. Raises BadLimit."""
-    found = {}
-    for name, default in DEFAULTS:
-        if name not in conf:
-            found[name] = default
-            continue
-        number = parse_limit(conf[name])
-        if number is None:
-            raise BadLimit('%s in ~/.lobster-tools.conf is "%s": give a whole number of bytes, '
-                           'such as 20000000' % (name, conf[name]))
-        found[name] = number
-    return found
+    """The limits, from the settings in ~/.lobster-tools.conf; the default for one not there or not a number."""
+    return {name: parse_limit(conf.get(name, "")) or default for name, default in DEFAULTS}
+
+
+def bad_limits(conf):
+    """What to tell of each limit in the settings that is not a number, so its default is used."""
+    return ['%s in ~/.lobster-tools.conf is "%s", so the default, %s, is used: give a whole number of bytes, such as '
+            "20000000" % (name, conf[name], format(default, ","))
+            for name, default in DEFAULTS if name in conf and parse_limit(conf[name]) is None]
 
 
 def memory_folder_name(path):

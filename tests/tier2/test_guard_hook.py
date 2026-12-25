@@ -2,8 +2,6 @@
 refuse, exit 0 and nothing on standard error to allow, and every refusal logged ("Settled" 84)."""
 import json
 
-import pytest
-
 GANGLION_MESSAGE = (
     "script-guard refused this command: sleep. A ganglion writes no scripts and types no loops "
     "(its rule 11).\n"
@@ -139,7 +137,6 @@ def test_a_fault_of_its_own_allows_the_command_with_one_line(desk, monkeypatch):
 NOT_LOGGED = "script-guard: this refusal is not logged: "
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_malformed_config_file_does_not_matter_to_the_log_when_the_variable_names_the_root(desk):
     (desk.home / ".lobster-tools.conf").write_text("not a setting\n", "utf-8")
     assert desk.hook("sleep 60", desk.ganglion()) == (2, "", GANGLION_MESSAGE)

@@ -54,7 +54,6 @@ def test_each_limit_is_a_setting_of_its_own(env):
 
 
 @pytest.mark.parametrize("name", ["PLAN_MD_WARN", "DIARY_MD_WARN"])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_setting_that_is_not_a_number_is_told_as_the_others_are(env, name):
     (env.home / ".lobster-tools.conf").write_text(name + "=lots\n", encoding="utf-8")
     code, out, err = env.run("end")
