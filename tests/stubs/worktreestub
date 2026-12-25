@@ -3,7 +3,8 @@
 A toy repository is a folder with .toygit/: names.json (what a name stands for: {"HEAD": "<40 figures>"}), commits/<40 figures>/ (the
 files of a commit) and trees.json (its worktrees: path to [commit, reason]). Knows only what the tool asks, and answers as git
 2.55 and Apple's 2.50 did when tried (25 December 2026); anything else ends with 99. Each call is a line of $TOYGIT_LOG.
-$TOYGIT_FAIL: a verb, add or remove, that fails. Most tests call `answer` in their own process, which is quicker."""
+$TOYGIT_FAIL: what fails: add; list; remove, half-way, as real git does (the folder stays, its .git and git's own entry are gone);
+refuse, a removal that changes nothing. Most tests call `answer` in their own process, which is quicker."""
 import json
 import os
 import pathlib
@@ -14,8 +15,8 @@ import sys
 class Fatal(Exception):
     """An answer that is no success: the exit code, and what is said on standard error."""
 
-    def __init__(self, text="", code=128):
-        super().__init__(code, "fatal: %s\n" % text if text else "")
+    def __init__(self, text="", code=128, word="fatal"):
+        super().__init__(code, "%s: %s\n" % (word, text) if text else "")
 
 
 def answer(args, env):
@@ -33,6 +34,8 @@ def answer(args, env):
 
 def done(here, args, env):
     """What git ARGS prints in the folder HERE, once done; a Fatal when it cannot be."""
+    if not here.is_dir():
+        raise Fatal("cannot change to '%s': No such file or directory" % here)
     top = next((p for p in [here, *here.parents] if (p / ".toygit").is_dir()), None)
     if top is None:
         raise Fatal("not a git repository (or any of the parent directories): .git")
@@ -42,6 +45,8 @@ def done(here, args, env):
         return "%s\n" % top
     if args[:4] == ["rev-parse", "--verify", "--quiet", "--end-of-options"] and args[4].endswith("^{commit}"):
         names, name = json.loads((toy / "names.json").read_text("utf-8")), args[4][:-len("^{commit}")]
+        if name.startswith("^"):
+            return "^%s\n" % names.get(name[1:], name[1:])
         commit = names.get(name, name)
         if not commit or not (toy / "commits" / commit).is_dir():
             raise Fatal(code=1)
@@ -52,6 +57,8 @@ def done(here, args, env):
             raise Fatal("path does not exist")
         return ""
     if args == ["worktree", "list", "--porcelain"]:
+        if env.get("TOYGIT_FAIL") == "list":
+            raise Fatal("the list went wrong")
         return "worktree %s\nHEAD %s\nbranch refs/heads/main\n\n" % (top, "0" * 40) + "".join(
             "worktree %s\nHEAD %s\ndetached\nlocked %s\n\n" % (path, commit, reason)
             for path, (commit, reason) in trees.items())
@@ -64,7 +71,12 @@ def done(here, args, env):
         trees[path] = [commit, reason]
     elif args[:4] == ["worktree", "remove", "--force", "--force"]:
         if env.get("TOYGIT_FAIL") == "remove":
-            raise Fatal("failed to delete '%s': Directory not empty" % args[4])
+            pathlib.Path(args[4], ".git").unlink()
+            del trees[args[4]]
+            (toy / "trees.json").write_text(json.dumps(trees), "utf-8")
+            raise Fatal("failed to delete '%s': Permission denied" % args[4], 255, "error")
+        if env.get("TOYGIT_FAIL") == "refuse":
+            raise Fatal("could not lock '%s'" % args[4])
         if args[4] not in trees:
             raise Fatal("'%s' is not a working tree" % args[4])
         if os.path.isdir(args[4]):
