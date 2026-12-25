@@ -30,7 +30,7 @@ class Scene:
         monkeypatch.setenv("LOBSTER_JOB_NOW", NOW)
         monkeypatch.setenv("JOBSTUB_DIR", str(self.stub))
         self.queue = tmp_path / "jobs" / "default"
-        self.runners = []
+        self.runners, self.locks = [], []
 
     def run(self, *argv):
         out, err = io.StringIO(), io.StringIO()
@@ -92,6 +92,8 @@ class Scene:
                 except subprocess.TimeoutExpired:
                     runner.kill()
                     runner.communicate()
+        for fd in self.locks:
+            os.close(fd)
 
     @contextlib.contextmanager
     def runner_lock_held(self):
@@ -103,8 +105,9 @@ class Scene:
         finally:
             os.close(fd)
 
-    def left_running(self, ident, pid, argv=("sleep", "1")):
-        """A job in running/ as a runner that stopped would leave it."""
+    def left_running(self, ident, pid, argv=("sleep", "1"), held=None):
+        """A job in running/ as a runner that stopped would leave it. HELD: whether its lock is held, as a job
+        that runs holds it; None: no lock at all, as an older runner left it. No PID: its start was not recorded."""
         folder = self.queue / "running" / ident
         folder.mkdir(parents=True)
         for which in ("waiting", "done", "cancelled"):
@@ -112,8 +115,14 @@ class Scene:
         (folder / "job.json").write_text(json.dumps(
             {"id": ident, "argv": list(argv), "cwd": str(self.tmp), "added": NOW,
              "go_on": False}), "utf-8")
-        (folder / "started.json").write_text(json.dumps({"started": NOW, "pid": pid}), "utf-8")
+        if pid is not None:
+            (folder / "started.json").write_text(json.dumps({"started": NOW, "pid": pid}), "utf-8")
         (folder / "output").write_bytes(b"")
+        if held is not None:
+            fd = os.open(str(folder / "job.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+            self.locks.append(fd)
+            if held:
+                fcntl.flock(fd, fcntl.LOCK_EX)
 
 
 def dead_pid():

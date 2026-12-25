@@ -80,7 +80,7 @@ def test_returns_when_the_running_job_ends_naming_it_and_its_exit_code(scene, mo
 
 def test_exits_5_at_the_timeout_naming_the_job_still_running(scene, monkeypatch):
     Clock(monkeypatch)
-    scene.left_running("0001", os.getpid())
+    scene.left_running("0001", os.getpid(), held=True)
     with scene.runner_lock_held():
         code, out, err = scene.run("wait", "--timeout", "5")
     assert (code, out) == (5, "")
@@ -96,7 +96,7 @@ def test_says_at_once_when_the_running_job_was_interrupted(scene, monkeypatch):
 
 def test_waits_on_while_a_job_runs_without_its_runner(scene, monkeypatch):
     Clock(monkeypatch)
-    scene.left_running("0001", os.getpid())
+    scene.left_running("0001", os.getpid(), held=True)
     code, _, err = scene.run("wait", "--timeout", "3")
     assert code == 5 and "job 0001 is running, since" in err
 
@@ -104,7 +104,7 @@ def test_waits_on_while_a_job_runs_without_its_runner(scene, monkeypatch):
 def test_wait_writes_nothing(scene, monkeypatch):
     Clock(monkeypatch)
     scene.add("A")
-    scene.left_running("0002", os.getpid())
+    scene.left_running("0002", os.getpid(), held=True)
     before = snapshot(scene.tmp)
     scene.run("wait", "--timeout", "2")
     assert snapshot(scene.tmp) == before
@@ -156,7 +156,7 @@ def test_cancel_running_refuses_a_job_whose_process_is_gone(scene):
 
 
 def test_list_shows_a_job_running_under_its_runner(scene):
-    scene.left_running("0001", os.getpid())
+    scene.left_running("0001", os.getpid(), held=True)
     with scene.runner_lock_held():
         out = scene.run("list")[1]
     assert out.startswith("Queue default (%s): runner running\n" % scene.queue)
@@ -164,7 +164,7 @@ def test_list_shows_a_job_running_under_its_runner(scene):
 
 
 def test_cancel_running_says_so_when_the_signal_cannot_be_sent(scene, monkeypatch):
-    scene.left_running("0001", os.getpid())
+    scene.left_running("0001", os.getpid(), held=True)
 
     def refused(pid):
         raise PermissionError(1, "Operation not permitted")

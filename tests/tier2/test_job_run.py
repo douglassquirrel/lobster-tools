@@ -122,7 +122,7 @@ def test_a_job_left_running_by_a_runner_that_stopped_is_marked_interrupted(scene
 
 
 def test_a_job_still_running_without_its_runner_blocks_a_new_runner(scene):
-    scene.left_running("0001", os.getpid())
+    scene.left_running("0001", os.getpid(), held=True)
     scene.add("B")
     code, out, err = scene.run("run")
     assert (code, out) == (3, "")
@@ -136,7 +136,7 @@ def test_list_shows_done_and_running_jobs(scene):
     scene.add("A")
     scene.add("B", 3)
     scene.run("run")
-    scene.left_running("0004", os.getpid(), ["sleep", "9"])
+    scene.left_running("0004", os.getpid(), ["sleep", "9"], held=True)
     code, out, _ = scene.run("list")
     assert code == 0
     assert out == ("Queue default (%s): no runner\n"
@@ -159,7 +159,7 @@ def test_cancel_refuses_a_job_that_has_ended_or_is_running(scene):
     scene.add("A")
     scene.run("run")
     assert scene.run("cancel", "1") == (3, "", "job: job 0001 has already ended\n")
-    scene.left_running("0002", os.getpid())
+    scene.left_running("0002", os.getpid(), held=True)
     assert scene.run("cancel", "2") == (
         3, "", "job: job 0002 is running; add --running to stop it (SIGTERM)\n")
 
