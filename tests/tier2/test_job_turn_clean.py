@@ -549,7 +549,6 @@ def test_a_question_git_never_answers_is_refused_before_any_waiting(project, git
     assert project.sh("HEAD", SAY)[::2] == (2, "job turn: --clean: git rev-parse had not ended after 1m and was stopped; %s\n" % MAY_RUN)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("word", ["add", "remove", "rev-parse", "list"])
 def test_a_git_that_has_ended_is_not_waited_for_while_something_keeps_its_output_open(project, git, word):
     """What it said is what it had said by then; the copy is whole, used and taken away."""

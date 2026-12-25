@@ -343,7 +343,6 @@ def test_what_look_raises_after_the_first_run_is_said_to_be_of_that_run(scene):
         stopeach.after_each(lambda: os.remove(scene.text), lambda ended: os.stat(scene.text), FULL, scene=scene)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_keyboard_interrupt_the_function_raises_in_answer_to_the_stop_does_not_end_the_test(scene):
     from lobstertools import stopeach
     ends = []

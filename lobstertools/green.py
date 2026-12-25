@@ -243,7 +243,8 @@ class Project:
         for path in left:
             there = self.first(path, apart)
             say("%s was not put back by an earlier run, so look at its marks: %s" % (
-                path, "as it was, it is in " + there if os.path.lexists(there) else "its first text is not kept any more"))
+                path, "as it was, it is in " + there if os.path.lexists(there) else
+                "its first text is not in %s: look in %s-*" % ((os.path.join(self.kept, "first"),) * 2)))
         if noted:
             self.working_on([])
         again = [path for path in left if path in paths]

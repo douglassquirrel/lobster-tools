@@ -86,8 +86,8 @@ def one_run(run, stop, number):
         finally:
             sys.setprofile(profiler)
     except BaseException as error:
-        if number == 0 or (isinstance(error, KeyboardInterrupt) and error is not stop and not isinstance(error, Stopped)):
-            raise       # a real Ctrl-C, of who runs the tests
+        if number == 0 or (isinstance(error, KeyboardInterrupt) and not given):
+            raise       # a real Ctrl-C, of who runs the tests; after the stop it is the function's answer to it
         ended = error
     finally:
         if before is not None:

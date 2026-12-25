@@ -69,11 +69,17 @@ def run_git(folder, args, stops=lambda: 0, slow=lambda: None):
     except OSError as problem:
         raise CannotCopy("git cannot be started: %s" % (problem.strerror or problem)) from None
     while True:
+        over = child.poll() is not None
         try:
             out, wrong = child.communicate(timeout=EVERY)
             break
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as late:
             looks += 1
+            out, wrong = late.output or b"", late.stderr or b""
+        if over:        # all that git wrote is read by now; something it had started keeps the output open
+            child.stdout.close()
+            child.stderr.close()
+            break
         hurried = stops() - before > 1
         if hurried or looks * EVERY >= limit:
             child.terminate()
