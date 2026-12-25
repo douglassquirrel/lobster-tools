@@ -41,7 +41,6 @@ def everything(root):
     return found
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_in_a_timed_run_the_handover_still_waits_and_one_line_says_so(hook, root, handover_for_b):
     before = everything(root)
     assert hook("1") == (0, LEFT_ALONE, "")
@@ -49,7 +48,6 @@ def test_in_a_timed_run_the_handover_still_waits_and_one_line_says_so(hook, root
     assert (root / "b" / "new" / (HANDOVER + ".md")).exists()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("now", ["2026-10-10T10:00:00+01:00", "2026-10-10T14:00:00+01:00"],
                          ids=["fresh", "stale"])
 def test_in_a_timed_run_another_sessions_duty_and_status_are_left(hook, run, root, mail_for_b, monkeypatch, now):
@@ -62,17 +60,14 @@ def test_in_a_timed_run_another_sessions_duty_and_status_are_left(hook, run, roo
     assert everything(root) == before
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_in_a_timed_run_an_empty_mailbox_gives_the_same_line(hook, two):
     assert hook("1") == (0, LEFT_ALONE, "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_in_a_timed_run_a_missing_mail_root_is_not_looked_for(hook):
     assert hook("1") == (0, LEFT_ALONE, "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_start_after_a_timed_one_gets_the_handover(hook, root, handover_for_b):
     assert hook("1")[1] == LEFT_ALONE
     code, out, err = hook(None)

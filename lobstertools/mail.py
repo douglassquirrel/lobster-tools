@@ -1305,9 +1305,18 @@ def pace_level(box):
     return level if level in PACES else "normal"
 
 
+def timed_run():
+    """Whether a timer of the Claude desktop app started this run: the app's own marker says so."""
+    return os.environ.get("CLAUDE_CODE_HOST_SCHEDULED_RUN", "") not in ("", "0")
+
+
 def cmd_start(args):
     """What a session reads first. Always exit 0: a session start must never break; a mailbox
     that cannot be read is said on standard output too, for the reader."""
+    if args.project and timed_run():      # the hook's form; the handover is for the next session
+        print("lobster-mail start: a timer started this run, so the mailbox of %s was left as it is: "
+              "no handover or mail claimed, no duty taken." % args.me)
+        return EXIT_OK
     try:
         box = duty_mailbox(resolve_root(args), args.me)
     except Failure as failure:
@@ -1456,7 +1465,9 @@ def build_parser():
     sub = verb("start", "what a session reads first: the handover, the mail waiting, what is open, "
                "the duty, and what to do", json_=False)
     sub.add_argument("--project", metavar="DIR",
-                     help="name the mailbox as this project folder is (a trailing -code dropped)")
+                     help="name the mailbox as this project folder is (a trailing -code dropped); "
+                     "for a session-start hook: in a run a timer of the desktop app started, "
+                     "the mailbox is left as it is")
 
     sub = verb("wait", "take the duty (or keep it), wait for mail, then say what to do with it")
     sub.add_argument("--session", metavar="NAME",

@@ -556,6 +556,18 @@ lobster-mail --help; lobster-mail <verb> --help
   or the mailbox cannot be read, the reason goes to standard error as usual and standard output
   says the mailbox could not be read and to tell the person in charge. It moves nothing but
   handovers.
+
+  In a run that a timer of the Claude desktop app started (a scheduled task opens in the project's folder, so the
+  hook runs there too), `start --project` takes nothing: the handover is for the project's next session. It prints
+  one line, exits 0 and does not look at the mailbox. It knows such a run by the app's own marker,
+  `CLAUDE_CODE_HOST_SCHEDULED_RUN`, set to anything but nothing or `0`; should the app drop the marker, `start` does
+  what it does in any session. `start --as NAME`, typed by hand, is the same in every run.
+  ```
+  $ CLAUDE_CODE_HOST_SCHEDULED_RUN=1 ./lobster-mail start --project ~/projects/code/video-tools
+  lobster-mail start: a timer started this run, so the mailbox of video-tools was left as it is: no handover or mail claimed, no duty taken.
+  ```
+
+  In any other session:
   ```
   $ ./lobster-mail start --as video-tools
   == Mail for video-tools, 2026-10-10T20:44:45Z ==
@@ -2930,6 +2942,11 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   logged. Before, a `~/.lobster-tools.conf` that was malformed, not UTF-8 or not readable (or a command or project name
   that could not be written to the log) made it say "refused" and then let the command run. It now says "this refusal is
   not logged" and why. Nothing to do: the hook takes effect at the next command.
+
+- 25 December 2026: `lobster-mail start --project DIR`, the form the session-start hook runs, leaves the mailbox alone in
+  a run that a timer of the Claude desktop app started (a scheduled task), and says so in one line. Before, such a run
+  claimed and closed a waiting handover, and the project's next session found none. Nothing to do: hooks take it up at
+  the next run. `start --as NAME` and every ordinary session are as before.
 
 ## Contributing
 
