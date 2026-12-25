@@ -186,7 +186,6 @@ def test_whatever_look_raises_the_place_is_said(scene):
 
 # What the second reading, of e5195d6, found (gardener, 25 December 2026)
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_wrong_branch_for_ctrl_c_is_found(scene):
     from lobstertools import stopeach
 
@@ -201,7 +200,6 @@ def test_a_wrong_branch_for_ctrl_c_is_found(scene):
         stopeach.after_each(wrong, lambda ended: os.stat(scene.text), signal.SIGINT, scene=scene)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_keyboard_interrupt_given_as_the_error_does_not_end_the_test(scene):
     from lobstertools import stopeach
     stop, ends = KeyboardInterrupt(), []
@@ -212,7 +210,6 @@ def test_a_keyboard_interrupt_given_as_the_error_does_not_end_the_test(scene):
     assert places == ["posix.replace"] and ends == [None, stop]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_sound_branch_for_ctrl_c_is_run(scene):
     from lobstertools import stopeach
     ends = []
@@ -274,7 +271,6 @@ def test_a_lock_let_go_of_by_the_function_itself_is_free_after_a_stop(scene, tmp
     lock_is_let_go_of(scene, tmp_path_factory, locking, signal.SIGTERM)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize(("locking", "stop"), [
     (lock_by_number, FULL), (lock_by_with, FULL), (lock_by_name_alone, FULL), (lock_by_name_alone, signal.SIGTERM)])
 def test_a_lock_that_the_scene_does_not_touch_is_let_go_of_between_runs(scene, tmp_path_factory, locking, stop):
@@ -292,7 +288,6 @@ def lock_is_let_go_of(scene, tmp_path_factory, locking, stop):
     assert "fcntl.flock" in places and "posix.replace" in places
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_close_that_fails_has_let_go_of_the_file(scene):
     from lobstertools import stopeach
     numbers = []
@@ -308,7 +303,6 @@ def test_a_close_that_fails_has_let_go_of_the_file(scene):
     assert stopeach.after_each(closing, look, FULL, scene=scene) == ["posix.open", "posix.close"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_error_given_carries_nothing_from_one_run_to_the_next(scene):
     from lobstertools import stopeach
     carried, stop = [], OSError(errno.ENOSPC, "No space left on device")
@@ -324,7 +318,6 @@ def test_the_error_given_carries_nothing_from_one_run_to_the_next(scene):
     assert carried == [(None, None)] * 4 and (stop.__traceback__, stop.__context__) == (None, None)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_run_in_which_no_call_is_seen_is_an_error(scene):
     import functools
 
@@ -333,7 +326,6 @@ def test_a_run_in_which_no_call_is_seen_is_an_error(scene):
         stopeach.after_each(functools.partial(os.replace, scene.new, scene.text), lambda ended: None, FULL, scene=scene)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_pytest_fail_in_look_is_told_with_its_place(scene):
     from lobstertools import stopeach
 
@@ -345,7 +337,6 @@ def test_a_pytest_fail_in_look_is_told_with_its_place(scene):
         stopeach.after_each(lambda: os.replace(scene.new, scene.text), look, FULL, scene=scene)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_what_look_raises_after_the_first_run_is_said_to_be_of_that_run(scene):
     from lobstertools import stopeach
     with pytest.raises(AssertionError, match="the first run, which nothing stopped: FileNotFoundError"):

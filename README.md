@@ -2815,20 +2815,22 @@ where this checkout is not.
 
 **`whole.py`** puts files in place so that no stop (Ctrl-C, SIGTERM, a closed terminal) and no full disk leaves a part of one:
 
-- `write_whole(path, data)`: the old file or the new, never a part. Written beside it, to the disk (`fsync`), and renamed. It keeps its mode; a link stays a link.
+- `write_whole(path, data)`: the old file or the new, never a part. Written beside it, to the disk (`fsync`), and renamed. It keeps its mode; a symbolic link stays
+  one, and another name of the same file (a hard link) keeps the old text.
 - `put_if_free(ready, path)`: a finished file gets its name, or `FileExistsError` when somebody has it, and both stay. On a disk without hard links (exFAT) too: there a
   kill at the wrong moment can leave an empty file of that name.
 - `put_together([(ready, path), ...], (ready, main))`: finished files get their names, all or none, and the main one is never there without the others, also after a
-  kill. **A file that has one of the names is replaced, and removed at the end:** a caller that must not lose it looks first. It checks before it moves anything: a path given twice, a
+  kill. **A file that has one of the names is replaced, and removed at the end:** a caller that must not lose it looks first. It checks before it moves anything: a place given twice, a
   ready file that is not there, a folder in the way. It writes the new files and names to the disk before it removes the old.
-- `with held_back(): ...`: a stop that comes in it is acted on after it, by the handler that was there before. The first three do this by themselves. A
-  program started in it can be stopped as ever. In another thread than the main one no stop is held back.
+- `with held_back(): ...`: a stop that comes in it is acted on after it, by the handler that was there before; so is any other signal the program has a
+  handler for, such as a time limit by `SIGALRM`. The first three do this by themselves. A program started in it can be stopped as ever. In another thread
+  than the main one no stop is held back.
 
-A pair is (from, to), and all files of a call are on one disk. **After a stop the work is done,** and the stop comes then: a caller that gets a `KeyboardInterrupt` must not say that
-nothing was written.
+A pair is (from, to), and all files of a call are on one disk. **After a stop the work is done or not begun** (or undone, when an error came as well), never half done: a caller that
+gets a `KeyboardInterrupt` looks before it says which.
 
 After an error, any error, everything is as it was before. Where that cannot be, `NotPut`, an `OSError`, names in `left` what is left behind; its `done` is `True` when the new files are in
-place all the same and only an old one could not be removed.
+place all the same, and only an old one could not be removed or the disk did not confirm the last write.
 
 **`stopeach.py`** is for tests: it runs a function again and again, and stops it at each of its calls to the system in turn, which it finds by running:
 
@@ -2840,10 +2842,15 @@ stopeach.after_each(run, look, signal.SIGTERM, scene=make_the_files)
 stopeach.after_each(run, look, OSError(errno.ENOSPC, "No space left on device"), scene=make_the_files)
 ```
 
-A signal comes just after a call has ended; an error stands in place of the call. When `look` finds something wrong, the test fails with the place: "stopped at posix.close, call 7
-of the run". It fails too when it could not look everywhere: when the last run, which nothing stopped, failed or made other calls than the first. It found such a gap in `whole.py`
-itself as it was written. It does not see what a program that was started does, nor another thread. The signal raises, as in a program with a handler for it: one
-without a handler dies of SIGTERM at once, and that, like a kill (SIGKILL), it cannot stand for.
+A signal comes just after a call has ended; an error stands in place of the call, but for the closing of a file, which is done and then fails, as a real one does. When `look` finds
+something wrong, the test fails with the place: "stopped at posix.close, call 7 of the run". It fails too when it could not look everywhere: when the last run, which nothing
+stopped, failed or made other calls than the first, or when no call was seen at all. It found such a gap in `whole.py` itself as it was written. `signal.SIGINT` comes as a
+`KeyboardInterrupt`, as Ctrl-C does. Another signal raises too, as in a program with a handler for it: one without a handler dies of SIGTERM at once, and that, like a kill (SIGKILL),
+it cannot stand for.
+
+**`after_each` returns the places it stopped at: look whether the calls that matter are among them.** It does not see what a program that was started does, another thread, or
+what C code does for itself: `for line in handle`, a function of the system's handed on (`functools.partial(os.replace, a, b)`, `map(os.remove, paths)`), `sqlite3`, `ssl`.
+A lock that only the end of the program lets go of is still held in the next run.
 
 ## Errors and exit codes
 

@@ -11,9 +11,9 @@ A pair is (from, to), as in os.replace. All of a call's files are on one disk.
 
 After an error everything is as it was before, and the error comes through. Where that cannot be, NotPut says what is left behind, in
 `left`; its `done` is True when the new files ARE in place and only something old, or the disk's own word, is wanting.
-After a stop (Ctrl-C, SIGTERM, SIGHUP, SIGQUIT) the work IS DONE, and the stop comes then: a caller that gets a KeyboardInterrupt must
-not say that nothing was written. With an error and a stop at once, the stop is what the caller sees. In another thread than the main one
-no stop is held back.
+A stop (Ctrl-C, SIGTERM, SIGHUP, SIGQUIT, and any signal the program has a handler for, a time limit by SIGALRM too) comes after the
+work, which is then DONE; or it came just before it, or together with an error, and then it is NOT BEGUN, or undone. So a caller that gets
+a KeyboardInterrupt looks before it says which. In another thread than the main one no stop is held back.
 After a kill (SIGKILL): write_whole leaves the old file or the new, perhaps with a `.NAME.part-...` beside it; put_if_free no file, or the
 whole one, but an empty one on a disk without hard links; put_together no main file without the others, and the old ones beside, as
 `.NAME.old-...`. After a power cut the same, as far as the disk keeps the order in which it was told to write."""
@@ -28,7 +28,8 @@ import unicodedata
 
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
 NO_LINKS = (errno.ENOTSUP, errno.EOPNOTSUPP, errno.EPERM, errno.ENOSYS, errno.EMLINK)     # what a disk without hard links answers
-NO_FLUSH = (errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EACCES)                  # and one that cannot flush a folder
+UNKNOWN = (errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOTTY)     # and one that does not know a call: any other answer is a fault
+NO_FLUSH = (*UNKNOWN, errno.EACCES)                                         # and one that cannot flush a folder
 FULL = getattr(fcntl, "F_FULLFSYNC", None)      # on a Mac fsync alone does not make the drive itself write
 
 
@@ -40,7 +41,10 @@ class NotPut(OSError):
         name = getattr(error, "filename", None) if str(getattr(error, "filename", None)) not in what else None
         why = "%s%s" % (getattr(error, "strerror", None) or error or type(error).__name__, ": %s" % name if name else "")
         super().__init__(getattr(error, "errno", None), what + why + ("; left behind: %s" % ", ".join(left) if left else ""))
-        self.left, self.done = left, done
+        self.left, self.done, self.made_of = left, done, (what, error, left, done)
+
+    def __reduce__(self):       # so that it comes out of another process (multiprocessing) as it is
+        return type(self), self.made_of
 
     def __str__(self):
         return self.strerror
@@ -50,9 +54,10 @@ class NotPut(OSError):
 
 @contextlib.contextmanager
 def held_back():
-    """SIGINT, SIGTERM, SIGHUP and SIGQUIT are only noted in here; after it each that came is sent anew, in turn, to the handler that was
-    there before, until one of them raises. Nothing is written meanwhile, and a stop that was ignored stays so. In another thread than
-    the main one, where Python never acts on a stop, it does nothing."""
+    """SIGINT, SIGTERM, SIGHUP and SIGQUIT, and every other signal that has a handler in Python, which might raise, are only noted in here;
+    after it each that came is sent anew, in turn, to the handler that was there before, until one of them raises. Nothing is written
+    meanwhile, and a stop that was ignored stays so. In another thread than the main one, where Python never acts on a stop, it does
+    nothing."""
     if threading.current_thread() is not threading.main_thread():
         yield
         return
@@ -62,8 +67,8 @@ def held_back():
         came.append(signum)
 
     mask = signal.pthread_sigmask(signal.SIG_BLOCK, [])
-    before = {signum: signal.getsignal(signum) for signum in SIGNALS}
-    ours = [signum for signum, handler in before.items() if handler not in (signal.SIG_IGN, None)]      # None: not Python's to put back
+    before = {signum: signal.getsignal(signum) for signum in signal.valid_signals()}        # None: not Python's to put back
+    ours = [signum for signum, handler in before.items() if callable(handler) or (signum in SIGNALS and handler == signal.SIG_DFL)]
 
     def put(handlers):
         """Every one of HANDLERS, whatever is raised meanwhile by a handler not yet replaced: that comes after. The signals wait at the
@@ -72,7 +77,7 @@ def held_back():
         try:
             for _ in range(100):
                 try:
-                    signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+                    signal.pthread_sigmask(signal.SIG_BLOCK, ours)
                     for signum in ours:
                         if signal.getsignal(signum) is not handlers[signum]:
                             signal.signal(signum, handlers[signum])
@@ -88,9 +93,11 @@ def held_back():
         put(dict.fromkeys(ours, note))
         yield
     finally:
-        put(before)
-        for signum in dict.fromkeys(came):
-            signal.raise_signal(signum)
+        try:
+            put(before)
+        finally:
+            for signum in dict.fromkeys(came):
+                signal.raise_signal(signum)
 
 
 # Files
@@ -106,8 +113,13 @@ class Steps:
         os.replace(one, other)
         self.undo.append((name, os.replace, other, one))
 
-    def made(self, path):
-        self.undo.append((path, os.remove, path))
+    def made(self, path, finished=None):
+        """PATH was made here. FINISHED: the other name of the same finished file; while that is gone, PATH is its last name and stays."""
+        def remove(path):
+            if finished is not None:
+                os.lstat(finished)
+            os.remove(path)
+        self.undo.append((path, remove, path))
 
     def back(self, what, error):
         """Undo all and raise ERROR again, or NotPut when something could not be undone: then what hangs on it is left alone too."""
@@ -135,8 +147,11 @@ def beside(path, word):
 def flush(held):
     os.fsync(held)
     if FULL is not None:
-        with contextlib.suppress(OSError):      # a disk that does not know it
+        try:
             fcntl.fcntl(held, FULL)
+        except OSError as error:
+            if error.errno not in UNKNOWN:
+                raise
 
 
 def to_disk(path):
@@ -158,13 +173,14 @@ def settle(folder):
 
 def write_whole(path, data):
     """PATH with DATA (bytes) in it: written beside it, to the disk, and renamed. It keeps its mode and, where that is allowed, its owner; a
-    link stays a link, and its file is written."""
+    symbolic link stays one, and its file is written; another name of the same file (a hard link) keeps the old text."""
     path = os.path.realpath(os.fspath(path))
     ready, steps = beside(path, "part"), Steps()
     with held_back():
         try:
-            with open(ready, "xb") as handle:
-                steps.made(ready)
+            handle = open(ready, "xb")          # noqa: SIM115  (noted before anything else can fail)
+            steps.made(ready)
+            with handle:
                 with contextlib.suppress(FileNotFoundError):        # before there is anything in it for others to read
                     was, now = os.stat(path), os.fstat(handle.fileno())
                     if (was.st_uid, was.st_gid) != (now.st_uid, now.st_gid):
@@ -194,14 +210,16 @@ def put_if_free(ready, path):
             to_disk(ready)
             try:
                 os.link(ready, path)
-                steps.made(path)
+                steps.made(path, finished=ready)
                 settle(os.path.dirname(path))
-                os.remove(ready)
+                with contextlib.suppress(FileNotFoundError):        # somebody has tidied it away: PATH has the file
+                    os.remove(ready)
             except OSError as error:
                 if steps.undo or error.errno not in NO_LINKS:
                     raise
-                with open(path, "xb"):          # the name is ours, with nothing in it yet
-                    steps.made(path)
+                empty = open(path, "xb")        # noqa: SIM115  (the name is ours, with nothing in it yet; noted at once)
+                steps.made(path)
+                empty.close()
                 os.replace(ready, path)
         except BaseException as error:      # noqa: BLE001  (back raises it again)
             steps.back("%s is not put: " % path, error)
@@ -212,23 +230,26 @@ def put_if_free(ready, path):
 
 
 def check(pairs):
-    """Refuse, before anything is moved, what would lose a file: a path given twice, by the file itself or by its name as a Mac's disk
-    compares names; a READY that is no file; a folder in a new file's way."""
-    seen = set()
+    """Refuse, before anything is moved, what would lose a file: a place given twice, its name compared as a Mac's disk compares names; a
+    READY that is a target as well, under another name of the file; a READY that is no file; a folder in a new file's way."""
+    places, files = set(), {True: set(), False: set()}
     for ready, path in pairs:
         if not stat.S_ISREG(os.lstat(ready).st_mode):
             raise ValueError("%s is no file" % ready)
         if os.path.isdir(path) and not os.path.islink(path):
             raise IsADirectoryError(errno.EISDIR, "%s is a folder" % path, path)
-        for one in (ready, path):
+        for one, is_ready in ((ready, True), (path, False)):
             folder, name = os.path.split(one)
-            marks = {os.path.join(os.path.realpath(folder), unicodedata.normalize("NFC", name).casefold())}
+            held = os.stat(folder or ".")
+            place = (held.st_dev, held.st_ino, unicodedata.normalize("NFC", name).casefold())
+            twice = place in places
+            places.add(place)
             with contextlib.suppress(FileNotFoundError):
                 there = os.lstat(one)
-                marks.add((there.st_dev, there.st_ino))
-            if marks & seen:
+                twice = twice or (there.st_dev, there.st_ino) in files[not is_ready]
+                files[is_ready].add((there.st_dev, there.st_ino))
+            if twice:
                 raise ValueError("%s comes twice" % one)
-            seen |= marks
 
 
 def put_together(others, main):

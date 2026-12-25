@@ -489,7 +489,6 @@ WAYS = {
     "put_together": (lambda whole, pond: put_all(pond), dict(OLD, **READY), NEW)}
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize(("name", "links"), [("write_whole", True), ("put_if_free", True), ("put_if_free", False), ("put_together", True)])
 def test_a_time_limit_that_raises_just_after_any_call_loses_nothing(pond, name, links, request):
     """SIGALRM with a handler of the caller's own, which raises between a step and the note of it."""
@@ -516,7 +515,6 @@ def tidied_away(monkeypatch):
     monkeypatch.setattr(os, "link", link_and_tidy)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_ready_name_somebody_tidied_away_does_not_cost_the_finished_file(pond, tidied_away):
     from lobstertools import whole
     pond.make(ready="new")
@@ -524,7 +522,6 @@ def test_a_ready_name_somebody_tidied_away_does_not_cost_the_finished_file(pond,
     assert pond.there() == {"film": "new"}
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_last_name_of_a_finished_file_is_never_undone(pond, tidied_away, monkeypatch):
     """The ready name is gone, and then the disk refuses: the file stays under its new name, and that is said."""
     from lobstertools import whole
@@ -554,7 +551,6 @@ def drive(pond, monkeypatch):
     return answers
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("answer", ["EIO", "ENOSPC"])
 def test_a_drive_that_says_it_has_not_written_keeps_the_old_files(pond, drive, answer):
     drive(answer)
@@ -570,7 +566,6 @@ def test_a_disk_that_does_not_know_the_full_flush_is_passed_over(pond, drive, an
     assert pond.there() == NEW
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_one_place_by_two_spellings_of_its_folder_is_refused(tmp_path):
     from lobstertools import whole
     (tmp_path / "Out").mkdir()
@@ -583,7 +578,6 @@ def test_one_place_by_two_spellings_of_its_folder_is_refused(tmp_path):
     assert (tmp_path / "a.r").read_text() == "a.r" and (tmp_path / "b.r").read_text() == "b.r" and not os.listdir(tmp_path / "Out")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("twins", [("credits", "licences"), ("credits.r", "licences.r")])
 def test_two_names_of_one_file_may_both_be_old_or_both_be_ready(pond, twins):
     pond.make(**OLD, **READY)
@@ -601,7 +595,6 @@ def test_a_ready_file_that_is_a_target_too_by_another_name_is_refused(pond):
         put_all(pond)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_every_signal_with_a_handler_of_the_programs_own_is_held_back_and_no_other():
     from lobstertools import whole
     rang = []
@@ -615,7 +608,6 @@ def test_every_signal_with_a_handler_of_the_programs_own_is_held_back_and_no_oth
         signal.signal(signal.SIGALRM, before)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_stop_noted_is_acted_on_also_when_putting_a_handler_back_raises(acted, monkeypatch):
     from lobstertools import whole
     real, rang, before = signal.signal, [], [signal.getsignal(one) for one in STOPS]
@@ -633,7 +625,6 @@ def test_a_stop_noted_is_acted_on_also_when_putting_a_handler_back_raises(acted,
     assert acted == [signal.SIGTERM]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_not_put_comes_out_of_another_process_as_it_was():
     import pickle
 
@@ -643,7 +634,6 @@ def test_not_put_comes_out_of_another_process_as_it_was():
         whole.NotPut, "x is put, but said the disk; left behind: y", ["y"], True, errno.EIO)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("name", ["write_whole", "put_if_free"])
 def test_a_file_just_made_is_undone_also_when_the_with_around_it_cannot_begin(pond, name, no_links, monkeypatch):
     """Python 3.14 and newer tell of the start of a `with` as of a call, so stopeach puts an error there."""
