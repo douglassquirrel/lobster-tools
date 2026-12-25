@@ -98,6 +98,9 @@ The sixteenth is **`commit-green`**, a commit that waits for its tests: with `--
 the code and commits them alone; without, it takes the marks off and commits the code only if `ruff` is clean and the tests named
 have just passed. It commits only the files named, and never pushes.
 
+The seventeenth is **`near-tests`**: it names the test files that a change concerns, found by what they import and name and not from
+memory, for a quick run before the whole suite has its turn; and with `--commands`, which commands can load what changed. It only reads.
+
 ## Requirements
 
 - macOS with the command-line developer tools, which give `/usr/bin/python3` (Python 3.9 or
@@ -2594,6 +2597,76 @@ Changed and not in this commit: NOTES.md
 | 4 | git did not commit (a hook, say): what it said; or the project is on no branch |
 | 129, 130, 143 | Stopped by a closed terminal, Ctrl-C or SIGTERM: nothing is committed, unless it says that the commit was made |
 
+### `near-tests`: the test files, or the commands, that a change concerns
+
+```
+near-tests [--since COMMIT | FILE...] [--for-pytest]             (the test files)
+near-tests --commands [--server PATH]... [--since COMMIT | FILE...]   (the commands)
+```
+
+For a Python project in git, in any folder of it. Before the whole suite has its turn, run the tests near the change; which those are
+is read from the code, not remembered:
+
+```
+job turn --under 5m -- .venv/bin/pytest $(near-tests --for-pytest)
+```
+
+It prints the test files that lead to a changed file, one a line, as named from the folder you are in. What changed is what is not committed; with
+`--since COMMIT`, what was committed since as well; or the FILEs you name, and git is not asked what changed. It runs nothing of the project's, and
+writes nothing.
+
+**What it follows,** through the project's other files too:
+
+- **Imports,** read with Python's own `ast`: inside a function as well, relative ones, `import_module("pkg.mod")`, a module named in a string as
+  `monkeypatch.setattr("pkg.mod.name", …)` has it, and each package's `__init__.py`.
+- **Names:** a string that ends in the name of a file of the project, for a stand-in under `tests/`, a command a test starts, a file copied to a
+  server. Outside the tests a bare word counts only as part of a path (`folder / "card"`, `join(folder, "card")`, `"../card"`) or with an ending
+  (`"step.py"`): "card" alone is hardly ever a file.
+- **`conftest.py`:** one that changed concerns every test beneath it. Of what it loads, a test has what it uses: the fixtures it names, those
+  they use, and whatever runs for every test (autouse, pytest's hooks).
+
+In doubt a test is listed: a file that cannot be read as Python counts as changed, and is named.
+
+**What it cannot see:** a name put together as the program runs, what a program that is not Python starts, a stand-in that no test names (a whole folder
+linked onto `PATH`), a settings file such as `pyproject.toml`. So it says on stderr how many test files it left out and which changed files no test leads
+to, and the whole suite still has to run. A document at the top of the project (`README.md`) is not looked for by name. In a
+project whose parts all import each other the list is long, since that is so.
+
+**No test at all:** it prints no line, and exits 0. Given no file `pytest` runs the whole suite, so in `$( )` use `--for-pytest`: it then prints
+`no-test-is-concerned`, a file `pytest` does not find, and `pytest` stops with 4.
+
+**`--commands`** says of each command, a program at the top of the project, whether a change can reach it:
+
+- `loads`: it imports a changed file, or one that does, late imports included; `names`: only by a name, as above; `neither`; `unread`: it is not Python.
+- `--server PATH`, once for each file or folder that is copied to a server: a line `server` for each changed file that is among them or that they import,
+  so that you see whether the server's copy must follow. Which files are copied it cannot know: name them.
+
+From the check with real git and pytest (25 December 2026), on an invented project where `cast-net` imports `pond/net.py`, which imports
+`pond/fish.py`, and `pond/reeds.py` has the path of `runner/tide.py`:
+
+```
+$ near-tests                                    (pond/fish.py and README.md edited)
+tests/test_net.py
+near-tests: 1 of 2 test files; 1 left out
+near-tests: no test leads to README.md (a document at the top of the project is not looked for)
+near-tests: not seen: a test that reaches the change by a name put together as it runs, or through a program that is not Python. The whole suite still has to run.
+$ near-tests --commands --server runner runner/tide.py
+names    cast-reeds
+neither  cast-net
+server   runner/tide.py
+near-tests: not seen: a command that reaches the change by a name put together as it runs, or through a program that is not Python
+```
+
+**Beside `pytest-impacted`** (0.47.3 on PyPI, read on 25 December 2026, not tried), which does much of the first half: it finds the tests for a change
+by patterns for files that are no Python too, and is a pytest plugin as well as a command. It compares with HEAD only, tells nothing of commands,
+and needs Python 3.11 and six packages; this needs nothing but `python3`.
+
+| Code | Meaning |
+|------|---------|
+| 0 | It has answered, also when there is no test to name |
+| 2 | Bad arguments: a commit git does not know, a FILE or PATH git does not list, options that do not go together |
+| 3 | In no git repository, no `git`, or a file that cannot be read |
+
 ### `move-history`: move old history out of a diary or plan
 
 ```
@@ -2826,7 +2899,7 @@ argument from outside, and inside `start` in `green.py`, which takes only the pr
 tests named, and what `commit-green` asks of git, two of which write: `add --intent-to-add` and `commit --only`, each with the files
 named; and inside `run_git` in `cleancopy.py`, which takes only the six argument lists `job turn --clean`
 gives git, two of which write: `worktree add` of a copy in the temporary folder, and `worktree remove` of a folder so named
-(`move-history` asks git through `run_git` in `check.py`, reading verbs only, and `heat` starts no
+(`move-history` and `near-tests` ask git through `run_git` in `check.py`, reading verbs only, and `heat` starts no
 program of its own);
 every verb leaves the same set
 of message files (bytes and names) or adds exactly the two it says; session-check leaves the
@@ -3283,6 +3356,8 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   full `commit`. Without the flag nothing changes.
 - 25 December 2026: a sixteenth command, `commit-green`, commits tests alone while they wait for the code, and code only when `ruff` is
   clean and the tests named have just passed; see "`commit-green`". Nothing that exists changes.
+- 25 December 2026: a seventeenth command, `near-tests`, prints the test files that a change concerns, for `pytest $(near-tests --for-pytest)` before
+  the whole suite, and with `--commands` the commands that can load it; see "`near-tests`". Nothing that exists changes.
 
 
 ## Contributing
