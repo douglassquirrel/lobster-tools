@@ -1872,7 +1872,7 @@ Sent SIGTERM to job 0006 (process group 84193): sleep 30; its runner records how
 ### `job turn`: one command at a time over every project
 
 ```
-job turn [--queue NAME] [--dir DIR] [--as PROJECT] [--at-most TIME] [--under TIME] [--dry-run] -- COMMAND [ARG ...]
+job turn [--queue NAME] [--dir DIR] [--as PROJECT] [--at-most TIME] [--under TIME] [--clean COMMIT] [--dry-run] -- COMMAND [ARG ...]
 job list --turns [--queue NAME] [--dir DIR]
 ```
 
@@ -1904,6 +1904,20 @@ goes to standard error, each line beginning `job turn: `; when it does not wait 
 - **TIME** is a number and `s`, `m` or `h`: `90s`, `10m`, `1h`.
 - **Ctrl-C or SIGTERM** while waiting gives up the place and the command never runs; while the command runs,
   the stop is passed on to it.
+- **`--clean COMMIT`** runs the command on a clean copy of one commit, so that you can go on working in the project's folder
+  meanwhile and the result is that of a commit, not of a moment. What COMMIT stands for (`HEAD`, a branch, a hash) is
+  settled before the wait; the copy, a detached git worktree in the temporary folder, is made when the turn comes, and the
+  line it prints and the run's record give the full commit. The command runs in the folder of the copy that matches the one you
+  are in, and ends as ever with its exit code. No hook of the repository runs.
+  - **What git does not keep is not in the copy:** a `.venv`, a file in `.gitignore`. At the start of an argument
+    `{project}` is the folder you are in, so write `{project}/.venv/bin/pytest`; a command that is not in the commit is
+    refused before any waiting, with that hint. A suite that reads files kept out of git will miss them, and a project
+    installed in its own `.venv` in editable form is still imported from its own folder.
+  - **The copy is taken away however the command ends,** after a stop too, with whatever the command left in it. Only the copy this run
+    made is ever removed: the folder itself, its link to the repository and the mark in git's own list must all be those this
+    run made. When one is not, nothing is removed and it says so.
+  - **A run killed outright** (SIGKILL, a power cut) leaves its copy. The next `--clean` run in that repository names it, with the
+    line that removes it, and neither uses nor removes it.
 - **`--dry-run`** says whether it would wait, and for whom, and runs and writes nothing.
 - **`--as PROJECT`** is the name shown and recorded: by default `SELF` in the nearest `lobster.conf` from the
   working folder up, else the working folder's name.
@@ -1945,7 +1959,7 @@ $ tail -1 ~/.lobster-tools/turns/default/runs.jsonl
 |------|---------|
 | the command's | It ran; 128+N if signal N ended it |
 | 2 | Bad arguments or a wrong setting; nothing ran |
-| 125 | The folder of turns cannot be used; the command did not run |
+| 125 | The folder of turns cannot be used, or git could not make the `--clean` copy; the command did not run |
 | 126, 127 | The command cannot be run; is not there |
 | 130, 143 | Stopped while waiting; the command did not run |
 
@@ -2704,7 +2718,8 @@ stand-in `tests/stubs/python3` (a `/bin/sh` script, never written by a test) ont
 fakes `-m venv`, the import check and `-m pip install` and records every call; fetch-deb's link
 `tests/stubs/apt-get` and `tests/stubs/dpkg-deb` the same way; job's tests run the stand-in job
 `tests/stubs/jobstub` (a `/bin/sh` script, by its full path) and start `job run` as a program in a
-few; secrets' tests run the stand-in `tests/stubs/secretstub` the same way, against a scratch root
+few, and those of `job turn --clean` ask the stand-in git `tests/stubs/worktreestub` about a toy repository; secrets' tests
+run the stand-in `tests/stubs/secretstub` the same way, against a scratch root
 with every name and value invented; each's tests link the stand-in `tests/stubs/eachstub` (a
 `/bin/sh` script that records its arguments and standard input, fails, is killed or holds on
 demand) onto `PATH` as `archive-ask`, and start `each` as a program in a few; script-guard's
@@ -2727,7 +2742,9 @@ never through a shell (and no signal sent but from `alive` and `stop_job` there)
 `run_command` in `secrets.py`, which starts the command a person gives `secrets run` or `job turn`, never
 through a shell, and inside `run_item` in `each.py`, which starts the command a person gives `each`, never
 through a shell, and inside `run_pmset` in `battery.py`, which runs `pmset -g batt` and takes no
-argument from outside (`move-history` asks git through `run_git`, reading verbs only, and `heat` starts no
+argument from outside, and inside `run_git` in `cleancopy.py`, which takes only the six argument lists `job turn --clean`
+gives git, two of which write: `worktree add` of a copy in the temporary folder, and `worktree remove` of a folder so named
+(`move-history` asks git through `run_git` in `check.py`, reading verbs only, and `heat` starts no
 program of its own);
 every verb leaves the same set
 of message files (bytes and names) or adds exactly the two it says; session-check leaves the
@@ -2861,7 +2878,7 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   behind counts as running until that one ends too. One queue serves one project; what projects share
   is `job turn`. Not for a desktop app session's shell, whose calls are cut off.
 - `job turn` orders only those that use it: a suite started without it is not seen. If `job turn` is killed
-  outright (SIGKILL) it cannot stop its command, which may go on beside the next. The folder of turns must be
+  outright (SIGKILL) it cannot stop its command, which may go on beside the next, nor take away a `--clean` copy. The folder of turns must be
   on a disk of this Mac (locks on a network drive are not relied on), and the record only grows.
 - `secrets` keeps values in a file, not the macOS keychain, so the same set serves the Linux virtual
   machine. Masking catches a value only as it is stored, and only values of 8 characters or more. It
@@ -3179,6 +3196,9 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   Anything shorter is printed as before.
 - 25 December 2026: `lobster-mail start` also names the last handover when it is closed already and no session has been on duty
   since, in case the start that closed it was shown to nobody: read the file it names if you have not.
+- 25 December 2026: `job turn --clean COMMIT -- COMMAND` runs COMMAND on a clean copy of COMMIT, taken away afterwards, so that work can
+  go on in the project's folder: `job turn --clean HEAD -- {project}/.venv/bin/pytest`. The run's line in the record has the
+  full `commit`. Without the flag nothing changes.
 
 
 ## Contributing

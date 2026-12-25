@@ -553,8 +553,8 @@ def run_relayed(argv, env, values):
             signal.signal(signum, handler)
 
 
-def run_command(argv, env, values, relay):
-    """The one place secrets starts a program: ARGV as given, never through a shell, with ENV.
+def run_command(argv, env, values, relay, cwd=None):
+    """The one place secrets starts a program: ARGV as given, never through a shell, with ENV, in CWD if given.
     With VALUES (bytes), its two output streams come through pumps that mask them; with None, it
     has the terminal as it is. RELAY is told the child once it exists. Returns its exit code, or
     128+N if signal N ended it."""
@@ -562,7 +562,7 @@ def run_command(argv, env, values, relay):
     sys.stderr.flush()
     piped = values is not None
     try:
-        child = subprocess.Popen(argv, env=env,
+        child = subprocess.Popen(argv, env=env, cwd=cwd,
                                  stdout=subprocess.PIPE if piped else None,
                                  stderr=subprocess.PIPE if piped else None)
     except FileNotFoundError:

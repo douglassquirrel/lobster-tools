@@ -585,6 +585,10 @@ def parse(argv):
                      help="you expect COMMAND to take less than this: if that is no more than "
                           "TURN_UNDER (5m unless set), it runs at once, without a turn; once it has run "
                           "longer than TURN_UNDER, others wait for it")
+    sub.add_argument("--clean", metavar="COMMIT",
+                     help="run COMMAND in a copy of COMMIT (a git worktree in the temporary folder, taken away after the run), so "
+                          "that work can go on here meanwhile. What git does not keep is not in it: write {project} at the "
+                          "start of an argument for this folder, as in {project}/.venv/bin/pytest")
     sub.add_argument("--dry-run", action="store_true",
                      help="say whether it would wait, and for whom; run and write nothing")
     sub.add_argument("rest", nargs="*", help=argparse.SUPPRESS)

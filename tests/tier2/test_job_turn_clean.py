@@ -1,17 +1,24 @@
 """job turn --clean COMMIT (Request 72): the command runs in a copy of one commit, made when its turn comes and taken away
 whatever happens; only the copy this run made is ever removed. git is the stand-in tests/stubs/worktreestub."""
+import fcntl
+import importlib.machinery
+import importlib.util
 import json
 import os
 import pathlib
 import re
 import shlex
+import shutil
 import signal
+import stat
 import subprocess
 import sys
 
 import pytest
 from job_helpers import COMMAND, STUB
 from test_job_turn import Pond
+
+from lobstertools import cleancopy
 
 ONE, TWO = "1" * 40, "2" * 40
 GIT = str(pathlib.Path(__file__).resolve().parents[1] / "stubs" / "worktreestub")
@@ -72,15 +79,33 @@ class Project:
         return self.trees() == {} and os.listdir(self.temp) == []
 
 
+_loader = importlib.machinery.SourceFileLoader("worktreestub", GIT)
+stub = importlib.util.module_from_spec(importlib.util.spec_from_loader("worktreestub", _loader))
+_loader.exec_module(stub)
+
+
+class InProcess:
+    """What cleancopy.py uses of `subprocess`, the stand-in git answered in the test's own process (git_in_process.py says
+    why); the tests that start `job turn` as a program start the stand-in too."""
+    DEVNULL = subprocess.DEVNULL
+
+    @staticmethod
+    def run(argv, env, **_):
+        if shutil.which(argv[0], path=env["PATH"]) is None:
+            raise FileNotFoundError(argv[0])
+        code, out, error = stub.answer(argv[1:], env)
+        return subprocess.CompletedProcess(argv, code, out.encode("utf-8"), error.encode("utf-8"))
+
+
 @pytest.fixture
 def project(scene, monkeypatch):
+    monkeypatch.setattr(cleancopy, "subprocess", InProcess)
     return Project(Pond(scene, monkeypatch), monkeypatch)
 
 
 SAY = 'cat text > "$JOBSTUB_DIR/said"; '
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_command_sees_the_commit_and_not_the_projects_folder(project):
     code, out, err = project.sh("old", SAY + "pwd -P >> \"$JOBSTUB_DIR/said\"")
     assert (code, out) == (0, "")
@@ -93,7 +118,6 @@ def test_the_command_sees_the_commit_and_not_the_projects_folder(project):
     assert (project.top / "text").read_text() == "edited meanwhile"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_name_is_settled_before_the_wait_and_the_record_has_the_whole_commit(project):
     end = project.pond.other("brook")
     project.pond.at = {5: lambda: (project.names(HEAD=ONE), end())}
@@ -109,7 +133,27 @@ def test_without_clean_the_record_is_as_it_was(project):
     assert project.calls() == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_copy_that_could_not_be_known_when_it_was_made_is_not_removed(project, monkeypatch):
+    monkeypatch.setattr(cleancopy, "seen", lambda path: None)
+    code, _, err = project.sh("HEAD", "exit 3")
+    assert code == 3 and "is not removed: it is no longer the copy this run made" in err
+    assert len(project.trees()) == 1
+
+
+def test_a_fault_right_after_the_copy_is_made_still_takes_it_away(project, monkeypatch):
+    flock = fcntl.flock
+
+    def refused(held, how):
+        if stat.S_ISDIR(os.fstat(held).st_mode):        # the copy's; the turn's own locks are on files
+            raise OSError(77, "No locks available")
+        flock(held, how)
+
+    monkeypatch.setattr(cleancopy.fcntl, "flock", refused)
+    code, _, err = project.sh("HEAD", SAY)
+    assert (code, err) == (125, "job turn: no copy of commit %s: No locks available; the command is not run\n" % TWO)
+    assert project.nothing_left()
+
+
 @pytest.mark.parametrize(("script", "expected"), [("exit 3", 3), ("kill -9 $$", 137), ("rm -rf \"$(pwd -P)\"; exit 4", 4),
                                                   ("echo x > new; mkdir -p deep/er; exit 5", 5)])
 def test_the_copy_goes_however_the_command_ends_and_its_exit_code_is_kept(project, script, expected):
@@ -119,14 +163,12 @@ def test_the_copy_goes_however_the_command_ends_and_its_exit_code_is_kept(projec
     assert project.nothing_left()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_command_that_is_not_there_leaves_no_copy(project):
     code, _, err = project.turn("HEAD", "no-such-program")
     assert code == 127 and "no-such-program: command not found" in err
     assert project.nothing_left()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_run_from_a_folder_of_the_project_it_runs_in_that_folder_of_the_copy(project, monkeypatch):
     monkeypatch.chdir(project.top / "sub")
     assert project.sh("old", SAY + 'echo ":$PWD" >> "$JOBSTUB_DIR/said"')[0] == 0
@@ -134,7 +176,6 @@ def test_run_from_a_folder_of_the_project_it_runs_in_that_folder_of_the_copy(pro
     assert text == "sub one" and folder.endswith("/sub") and folder.startswith(os.path.realpath(str(project.temp)))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_project_in_an_argument_is_the_projects_own_folder(project):
     assert project.turn("HEAD", "{project}/tool")[0] == 0
     assert project.said().startswith("the tool of the project in %s/" % os.path.realpath(str(project.temp)))
@@ -145,12 +186,10 @@ def test_project_in_an_argument_is_the_projects_own_folder(project):
     assert project.pond.record()[0]["command"] == "'{project}/tool'"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_command_of_the_commit_runs_from_the_copy(project):
     assert project.turn("HEAD", "./show")[0] == 0
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize(("commit", "command", "why"), [
     ("nowhere", ["true"], "git knows no commit 'nowhere' here"),
     ("", ["true"], "git knows no commit '' here"),
@@ -164,7 +203,6 @@ def test_what_cannot_work_is_refused_before_any_waiting(project, commit, command
     assert [p for p in project.pond.states() if p[0] == "pond"] == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_folder_that_is_not_in_the_commit_or_in_no_repository_is_refused(project, monkeypatch):
     (project.top / "new").mkdir()
     monkeypatch.chdir(project.top / "new")
@@ -173,13 +211,11 @@ def test_a_folder_that_is_not_in_the_commit_or_in_no_repository_is_refused(proje
     assert project.turn("HEAD", "true")[::2] == (2, "job turn: --clean: %s is in no git repository\n" % project.scene.tmp)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_no_git_is_said(project, monkeypatch):
     monkeypatch.setenv("PATH", str(project.temp))
     assert project.turn("HEAD", "/usr/bin/true")[::2] == (2, "job turn: --clean: git is not installed\n")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_copy_git_cannot_make_ends_with_125_and_the_command_is_not_run(project, monkeypatch):
     monkeypatch.setenv("TOYGIT_FAIL", "add")
     code, _, err = project.sh("HEAD", SAY)
@@ -190,7 +226,6 @@ def test_a_copy_git_cannot_make_ends_with_125_and_the_command_is_not_run(project
     assert project.pond.states() == [("pond", "ended")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_copy_git_cannot_remove_is_named_and_the_commands_exit_code_kept(project, monkeypatch):
     monkeypatch.setenv("TOYGIT_FAIL", "remove")
     code, _, err = project.sh("HEAD", "exit 3")
@@ -201,7 +236,6 @@ def test_a_copy_git_cannot_remove_is_named_and_the_commands_exit_code_kept(proje
         "remove --force --force %s" % (path, shlex.quote(str(project.top)), path))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_what_is_no_longer_its_copy_is_never_removed(project):
     """The command puts another folder, with something of its own, where the copy was."""
     code, _, err = project.sh("HEAD", 'here=$(pwd -P); mv "$here" "$here-moved"; mkdir "$here"; echo mine > "$here/keep"')
@@ -212,7 +246,6 @@ def test_what_is_no_longer_its_copy_is_never_removed(project):
     assert not [call for call, _ in project.calls() if "remove" in call]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_copy_whose_mark_in_git_is_not_this_runs_is_never_removed(project):
     trees = shlex.quote(str(project.top / ".toygit" / "trees.json"))
     code, _, err = project.sh("HEAD", "sed 's/process [0-9]*/process 1/' %s > t && cp t %s" % (trees, trees))
@@ -220,7 +253,6 @@ def test_a_copy_whose_mark_in_git_is_not_this_runs_is_never_removed(project):
     assert len(project.trees()) == 1 and not [call for call, _ in project.calls() if "remove" in call]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_stop_while_it_waits_makes_no_copy(project):
     project.pond.other("brook")
     project.pond.at = {3: lambda: os.kill(os.getpid(), signal.SIGTERM)}
@@ -236,7 +268,6 @@ def as_program(project, *command):
     return started
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_stop_while_the_command_runs_is_passed_on_and_the_copy_goes(project):
     project.scene.hold("A")
     started = as_program(project, STUB, "A", "0")
@@ -248,16 +279,15 @@ def test_a_stop_while_the_command_runs_is_passed_on_and_the_copy_goes(project):
     assert project.nothing_left()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_copy_left_by_a_run_that_was_killed_is_named_and_neither_used_nor_removed(project):
     project.scene.hold("A")
     started = as_program(project, STUB, "A", "0")
     project.scene.wait_until(lambda: project.scene.log())
     (left,) = project.trees()
     code, _, err = project.sh("HEAD", "exit 0", before=("--under", "1m"))
-    assert code == 0 and "left" not in err                      # its run lives, so nothing is said of it
+    assert code == 0 and "was left by" not in err       # its run lives, so nothing is said of it
     started.kill()
-    started.communicate(timeout=10)
+    started.wait(timeout=10)            # its command goes on, and still has its output
     code, _, err = project.sh("HEAD", 'pwd -P > "$JOBSTUB_DIR/said"')
     assert code == 0
     assert err.splitlines()[0] == (
@@ -267,7 +297,6 @@ def test_a_copy_left_by_a_run_that_was_killed_is_named_and_neither_used_nor_remo
     assert list(project.trees()) == [left] and os.path.isdir(left)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_somebody_elses_worktree_is_not_spoken_of(project):
     (project.top / ".toygit" / "trees.json").write_text(json.dumps({"/elsewhere/work": [ONE, "on a stick"]}))
     code, _, err = project.sh("HEAD", "exit 0")
@@ -275,7 +304,6 @@ def test_somebody_elses_worktree_is_not_spoken_of(project):
     assert list(project.trees()) == ["/elsewhere/work"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_dry_run_says_the_commit_and_makes_nothing(project):
     code, out, err = project.turn("HEAD", "make", before=("--dry-run",))
     assert (code, err) == (0, "")
@@ -283,16 +311,13 @@ def test_dry_run_says_the_commit_and_makes_nothing(project):
     assert project.nothing_left() and not project.pond.turns.exists()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_git_folder_in_the_environment_does_not_mislead_it(project, monkeypatch):
     monkeypatch.setenv("GIT_DIR", "/nowhere")
     assert project.sh("HEAD", SAY)[0] == 0
     assert {tuple(names) for _, names in project.calls()} == {()}
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_git_is_given_nothing_but_its_few_argument_lists():
-    from lobstertools import cleancopy
     reason, path = "job turn --clean 0123456789abcdef: process 12", "/t/p-111111111111-0123456789abcdef"
     good = [["rev-parse", "--show-toplevel"], ["rev-parse", "--verify", "--quiet", "--end-of-options", "x^{commit}"],
             ["cat-file", "-e", ONE + ":./a b"], ["worktree", "list", "--porcelain"],

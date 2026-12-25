@@ -8,7 +8,9 @@ mail messages and does not bear on it ("Settled" 63, 64). secrets runs the comma
 `secrets run` or `job turn`, from run_command in secrets.py and nowhere else ("Settled" 73, 114). each runs the
 command a person gives it once per item, from run_item in each.py and nowhere else ("Settled" 85).
 battery runs `pmset -g batt`, which only reads, from run_pmset in battery.py and nowhere else, and
-run_pmset takes no argument list from outside ("Settled" 91).
+run_pmset takes no argument list from outside ("Settled" 91). `job turn --clean` runs git, the one git here that writes, from
+run_git in cleancopy.py and nowhere else: it makes a worktree in the temporary folder and removes that one ("Settled" 122);
+what it gives git is pinned in tests/tier2/test_job_turn_clean.py.
 Pinned by reading the
 source, before any test runs it."""
 import pathlib
@@ -38,7 +40,7 @@ def test_the_source_names_no_delete():
 def test_nothing_but_check_py_and_prepare_py_names_a_way_to_run_a_program():
     found = ["%s:%d: %s" % (p.name, n, t.strip()) for p in SOURCES
              if p.name not in ("check.py", "prepare.py", "fetchdeb.py", "job.py", "secrets.py",
-                              "each.py", "battery.py")
+                              "each.py", "battery.py", "cleancopy.py")
              for n, t in lines(p) if RUNS.search(t)]
     assert found == []
 
@@ -65,6 +67,11 @@ def test_each_py_starts_a_program_only_inside_run_item():
 
 def test_check_py_runs_a_program_only_inside_run_git():
     assert runs_outside("check.py", "run_git") == []
+
+
+def test_cleancopy_py_runs_a_program_only_inside_run_git():
+    assert runs_outside("cleancopy.py", "run_git") == []
+    assert (PACKAGE / "lobstertools" / "cleancopy.py").read_text("utf-8").count("subprocess.run(") == 1
 
 
 def test_job_py_starts_a_program_only_inside_run_job():

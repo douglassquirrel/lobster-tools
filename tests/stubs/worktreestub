@@ -3,70 +3,81 @@
 A toy repository is a folder with .toygit/: names.json (what a name stands for: {"HEAD": "<40 figures>"}), commits/<40 figures>/ (the
 files of a commit) and trees.json (its worktrees: path to [commit, reason]). Knows only what the tool asks, and answers as git
 2.55 and Apple's 2.50 did when tried (25 December 2026); anything else ends with 99. Each call is a line of $TOYGIT_LOG.
-$TOYGIT_FAIL: a verb, add or remove, that fails."""
+$TOYGIT_FAIL: a verb, add or remove, that fails. Most tests call `answer` in their own process, which is quicker."""
 import json
 import os
 import pathlib
 import shutil
 import sys
 
-args = sys.argv[1:]
-if os.environ.get("TOYGIT_LOG"):
-    with open(os.environ["TOYGIT_LOG"], "a", encoding="utf-8") as log:
-        log.write(json.dumps([args, sorted(n for n in os.environ if n.startswith("GIT_DIR"))]) + "\n")
-if args[:2] != ["-c", "core.hooksPath=/dev/null"] or args[2] != "-C":
-    sys.exit(99)
-here, args = pathlib.Path(args[3]).resolve(), args[4:]
+
+class Fatal(Exception):
+    """An answer that is no success: the exit code, and what is said on standard error."""
+
+    def __init__(self, text="", code=128):
+        super().__init__(code, "fatal: %s\n" % text if text else "")
 
 
-def fail(text, code=128):
-    sys.stderr.write("fatal: %s\n" % text)
-    sys.exit(code)
+def answer(args, env):
+    """(exit code, standard output, standard error) of git ARGS."""
+    if env.get("TOYGIT_LOG"):
+        with open(env["TOYGIT_LOG"], "a", encoding="utf-8") as log:
+            log.write(json.dumps([args, sorted(n for n in env if n.startswith("GIT_DIR"))]) + "\n")
+    if args[:2] != ["-c", "core.hooksPath=/dev/null"] or args[2] != "-C":
+        return 99, "", ""
+    try:
+        return 0, done(pathlib.Path(args[3]).resolve(), args[4:], env), ""
+    except Fatal as why:
+        return why.args[0], "", why.args[1]
 
 
-top = next((p for p in [here, *here.parents] if (p / ".toygit").is_dir()), None)
-if top is None:
-    fail("not a git repository (or any of the parent directories): .git")
-toy = top / ".toygit"
-trees = json.loads((toy / "trees.json").read_text("utf-8"))
-
-
-def keep():
+def done(here, args, env):
+    """What git ARGS prints in the folder HERE, once done; a Fatal when it cannot be."""
+    top = next((p for p in [here, *here.parents] if (p / ".toygit").is_dir()), None)
+    if top is None:
+        raise Fatal("not a git repository (or any of the parent directories): .git")
+    toy = top / ".toygit"
+    trees = json.loads((toy / "trees.json").read_text("utf-8"))
+    if args == ["rev-parse", "--show-toplevel"]:
+        return "%s\n" % top
+    if args[:4] == ["rev-parse", "--verify", "--quiet", "--end-of-options"] and args[4].endswith("^{commit}"):
+        names, name = json.loads((toy / "names.json").read_text("utf-8")), args[4][:-len("^{commit}")]
+        commit = names.get(name, name)
+        if not commit or not (toy / "commits" / commit).is_dir():
+            raise Fatal(code=1)
+        return commit + "\n"
+    if args[:2] == ["cat-file", "-e"]:
+        commit, path = args[2].split(":", 1)
+        if not (toy / "commits" / commit / here.relative_to(top) / path).exists():
+            raise Fatal("path does not exist")
+        return ""
+    if args == ["worktree", "list", "--porcelain"]:
+        return "worktree %s\nHEAD %s\nbranch refs/heads/main\n\n" % (top, "0" * 40) + "".join(
+            "worktree %s\nHEAD %s\ndetached\nlocked %s\n\n" % (path, commit, reason)
+            for path, (commit, reason) in trees.items())
+    if args[:6] == ["worktree", "add", "--quiet", "--detach", "--lock", "--reason"]:
+        reason, path, commit = args[6:]
+        if env.get("TOYGIT_FAIL") == "add":
+            raise Fatal("could not create work tree dir '%s': No space left on device" % path)
+        shutil.copytree(str(toy / "commits" / commit), path)
+        pathlib.Path(path, ".git").write_text("gitdir: %s/worktrees/%s\n" % (toy, os.path.basename(path)), "utf-8")
+        trees[path] = [commit, reason]
+    elif args[:4] == ["worktree", "remove", "--force", "--force"]:
+        if env.get("TOYGIT_FAIL") == "remove":
+            raise Fatal("failed to delete '%s': Directory not empty" % args[4])
+        if args[4] not in trees:
+            raise Fatal("'%s' is not a working tree" % args[4])
+        if os.path.isdir(args[4]):
+            shutil.rmtree(args[4])
+        del trees[args[4]]
+    else:
+        raise Fatal(code=99)
     (toy / "trees.json").write_text(json.dumps(trees), "utf-8")
+    return ""
 
 
-if args == ["rev-parse", "--show-toplevel"]:
-    print(top)
-elif args[:4] == ["rev-parse", "--verify", "--quiet", "--end-of-options"] and args[4].endswith("^{commit}"):
-    names, name = json.loads((toy / "names.json").read_text("utf-8")), args[4][:-len("^{commit}")]
-    commit = names.get(name, name)
-    if not commit or not (toy / "commits" / commit).is_dir():
-        sys.exit(1)
-    print(commit)
-elif args[:2] == ["cat-file", "-e"]:
-    commit, path = args[2].split(":", 1)
-    if not (toy / "commits" / commit / here.relative_to(top) / path).exists():
-        fail("path does not exist")
-elif args == ["worktree", "list", "--porcelain"]:
-    print("worktree %s\nHEAD %s\nbranch refs/heads/main\n" % (top, "0" * 40))
-    for path, (commit, reason) in trees.items():
-        print("worktree %s\nHEAD %s\ndetached\nlocked %s\n" % (path, commit, reason))
-elif args[:6] == ["worktree", "add", "--quiet", "--detach", "--lock", "--reason"]:
-    reason, path, commit = args[6:]
-    if os.environ.get("TOYGIT_FAIL") == "add":
-        fail("could not create work tree dir '%s': No space left on device" % path)
-    shutil.copytree(str(toy / "commits" / commit), path)
-    pathlib.Path(path, ".git").write_text("gitdir: %s/worktrees/%s\n" % (toy, os.path.basename(path)), "utf-8")
-    trees[path] = [commit, reason]
-    keep()
-elif args[:4] == ["worktree", "remove", "--force", "--force"]:
-    if os.environ.get("TOYGIT_FAIL") == "remove":
-        fail("failed to delete '%s': Directory not empty" % args[4])
-    if args[4] not in trees:
-        fail("'%s' is not a working tree" % args[4])
-    if os.path.isdir(args[4]):
-        shutil.rmtree(args[4])
-    del trees[args[4]]
-    keep()
-else:
-    sys.exit(99)
+if __name__ == "__main__":
+    code, out, error = answer(sys.argv[1:], os.environ)
+    sys.stdout.write(out)
+    sys.stderr.write(error)
+    sys.exit(code)

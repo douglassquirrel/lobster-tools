@@ -16,6 +16,7 @@ import time
 from datetime import datetime
 
 from lobstertools import config, durations, job
+from lobstertools.cleancopy import CannotCopy, CleanCopy
 from lobstertools.each import Stop
 from lobstertools.secrets import PASSED_ON, Refusal, run_command
 
@@ -278,12 +279,22 @@ def take_turn(args, command):
     under = settings.length("TURN_UNDER", UNDER_UNLESS_SET)
     how = UNDER if args.under and args.under <= under else TURN
     inside = os.environ.get(INSIDE) == turns.path
+    clean, argv = None, command
+    if args.clean is not None:
+        try:
+            clean = CleanCopy(args.clean, os.getcwd())
+            argv, left = clean.command(command), clean.left()
+        except CannotCopy as why:
+            raise job.Failure(job.EXIT_USAGE, "--clean: %s" % why) from None
     if args.dry_run:
-        return foresee(turns, command, under, at_once=inside or how == UNDER)
+        return foresee(turns, command, under, at_once=inside or how == UNDER, clean=clean)
+    if clean:
+        for text in left:
+            say(text)
     if inside:
         say("inside a turn already: running at once")
         with stops_passed_on() as stop:
-            return run(command, turns, stop)
+            return run(argv, turns, stop, clean)
     if args.under and how == TURN:
         say("--under %s is more than TURN_UNDER (%s), so it takes its turn"
             % (short_length(args.under), short_length(under)))
@@ -299,7 +310,7 @@ def take_turn(args, command):
                 say("stopped while waiting: the place is given up, the command not run")
                 return 128 + stop.signum
             state = ENDED
-            return recorded(turns, place, waited, lambda: run(command, turns, stop))
+            return recorded(turns, place, waited, lambda: run(argv, turns, stop, clean), clean)
         finally:
             turns.leave(place, state)
 
@@ -359,32 +370,50 @@ def wait_for_turn(turns, place, at_most, short, stop):
         sleep(EVERY)
 
 
-def recorded(turns, place, waited, run_it):
+def recorded(turns, place, waited, run_it, clean):
     """What RUN_IT returns, the command's exit code, with a line for the run added to the record."""
     load_start, began = load(), now()
     code = run_it()
     try:
         turns.record({"ended": job.stamp(), "project": place.entry["project"], "command": place.entry["command"],
                       "how": place.entry["how"], "waited": round(waited), "took": round(now() - began), "exit": code,
-                      "load_start": round(load_start, 2), "load_end": round(load(), 2)})
+                      "load_start": round(load_start, 2), "load_end": round(load(), 2),
+                      **({"commit": clean.commit} if clean else {})})
     except OSError as error:
         say("this run is not recorded: %s: %s" % (turns.runs, error.strerror or error))
     return code
 
 
-def run(command, turns, stop):
+def run(command, turns, stop, clean):
+    """Run COMMAND here or, with CLEAN, in a copy of its commit made for this run alone; its exit code."""
+    if clean is None:
+        return start_command(command, turns, stop)
     try:
-        return run_command(command, dict(os.environ, **{INSIDE: turns.path}), None, stop.relay)
+        with clean.made(say) as folder:
+            if stop.signum is not None:         # it came while the copy was made
+                return 128 + stop.signum
+            say("commit %s, in %s" % (clean.commit, folder))
+            return start_command(command, turns, stop, folder)
+    except CannotCopy as why:
+        say("no copy of commit %s: %s; the command is not run" % (clean.commit, why))
+        return EXIT_FOLDER
+
+
+def start_command(command, turns, stop, folder=None):
+    env = dict(os.environ, **{INSIDE: turns.path}, **({"PWD": folder} if folder else {}))
+    try:
+        return run_command(command, env, None, stop.relay, cwd=folder)
     except Refusal as refused:
         say(str(refused))
         return refused.code
 
 
-def foresee(turns, command, short, at_once):
+def foresee(turns, command, short, at_once, clean):
+    where = ", in a copy of commit %s" % clean.commit if clean else ""
     with usable(turns):
         before = in_the_way(turns.look(), float("inf"), short)
     if before and not at_once:
-        print("Would run in its turn: %s\n%s" % (job.shown(command), why_waiting(before)))
+        print("Would run in its turn%s: %s\n%s" % (where, job.shown(command), why_waiting(before)))
     else:
-        print("Would run at once: %s" % job.shown(command))
+        print("Would run at once%s: %s" % (where, job.shown(command)))
     return job.EXIT_OK
