@@ -202,7 +202,8 @@ class Den:
         self.write("code.py", "def f():\n    return 1\n")
         self.write("tests/test_x.py", "import pytest\n\n\ndef test_old():\n    pass\n")
         self.toy.head = self.toy.disk()
-        from lobstertools import green
+        from lobstertools import green, whole
+        monkeypatch.setattr(whole, "FULL", None)        # the drive's own flush: some 10 ms a time
         self.main = green.main
         monkeypatch.setattr(green, "subprocess", self.toy)
         monkeypatch.chdir(self.top)

@@ -1,5 +1,6 @@
 """commit-green: what a fresh reading of 37f7c76 found (gardener, 25 December 2026; the numbers are the reading's)."""
 import fcntl
+import io
 import os
 import signal
 
@@ -71,14 +72,20 @@ def test_the_line_that_brought_pytest_stays_while_something_uses_it(den):
 
 # 2. A test file is never left cut short
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_full_disk_leaves_the_test_file_whole(den, monkeypatch):
     committed(den, TWO)
     real = open
 
+    class Full(io.FileIO):
+        """A file that is made, and then has no room."""
+
+        def write(self, data):
+            raise OSError(28, "No space left on device")
+
     def full(path, how="r", *more, **options):
-        if how == "wb" and "test_x.py" in str(path) and ".git" not in str(path):
-            real(path, how).close()                 # it is made, and emptied, before anything is written
-            raise OSError(28, "No space left on device", str(path))
+        if how in ("wb", "xb") and "test_x.py" in str(path) and ".git" not in str(path):
+            return Full(path, how)
         return real(path, how, *more, **options)
 
     monkeypatch.setattr("builtins.open", full)
@@ -86,6 +93,7 @@ def test_a_full_disk_leaves_the_test_file_whole(den, monkeypatch):
     monkeypatch.undo()
     assert code == 1 and den.read(TESTS) == TWO
     assert err.startswith("commit-green: tests/test_x.py cannot be written: No space left on device; nothing is committed\n")
+    assert os.listdir(den.top / "tests") == ["test_x.py"]
 
 
 @pytest.mark.xfail(strict=True, reason="waiting for the code")

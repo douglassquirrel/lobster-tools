@@ -2,6 +2,7 @@
 looked at (what was left for later by the readings of 25 December 2026)."""
 import os
 import signal
+import sys
 
 import pytest
 from green_helpers import MARK, Den
@@ -232,3 +233,82 @@ def test_a_file_named_that_has_not_changed_is_not_said_to_be_committed(den):
     den.toy.head["same.py"] = b"x = 1\n"
     code, out, _ = den.run("-m", "f", "code.py", "same.py", "--", TESTS)
     assert code == 0 and "  code.py\n" in out and "same.py" not in out
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_stop_as_the_handlers_are_put_in_place_is_said_in_words(den, monkeypatch):
+    from lobstertools import green
+    real, before = signal.signal, signal.getsignal(signal.SIGTERM)
+
+    def ringing(signum, handler):
+        got = real(signum, handler)
+        if signum == signal.SIGTERM and handler != before:
+            os.kill(os.getpid(), signal.SIGTERM)
+        return got
+
+    monkeypatch.setattr(green.signal, "signal", ringing)
+    code, _, err = code_form(den)
+    monkeypatch.undo()
+    assert (code, err) == (143, "commit-green: stopped; nothing is committed\n") and signal.getsignal(signal.SIGTERM) == before
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_lock_whose_closing_fails_is_nothing_to_speak_of(den, monkeypatch):
+    from lobstertools import green
+    close, failed = os.close, []
+
+    def failing(held):
+        close(held)
+        if den.toy.commits and not failed:
+            failed.append(held)
+            raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(green.whole, "to_disk", lambda path: None)      # which closes files of its own
+    monkeypatch.setattr(green.os, "close", failing)
+    code, out, err = code_form(den)
+    assert (code, err) == (0, "") and out.startswith(DONE) and failed
+
+
+# Stopped anywhere
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("stop_", [signal.SIGTERM, OSError(28, "No space left on device")], ids=["a stop", "a full disk"])
+def test_stopped_anywhere_the_marks_are_back_or_the_commit_is_made_and_what_is_not_so_is_said(den, no_terminal, stop_, monkeypatch):
+    import shutil
+
+    from lobstertools import stopeach
+    head, said, run = dict(den.toy.head), [], den.toy.run
+
+    def unseen(argv, **options):
+        """The stand-in's own calls to the system are nobody's to stop at."""
+        profiler = sys.getprofile()
+        sys.setprofile(None)
+        try:
+            return run(argv, **options)
+        finally:
+            sys.setprofile(profiler)
+
+    monkeypatch.setattr(den.toy, "run", unseen)
+    if not os.environ.get("EVERY_PLACE"):       # the places in held_back itself are tried in test_whole.py; with them it takes 10 s more
+        monkeypatch.setattr(stopeach, "RECKON", stopeach.RECKON | {"signal", "pthread_sigmask"})
+
+    def scene():
+        shutil.rmtree(kept(den), ignore_errors=True)
+        den.write(TESTS, WAITS)
+        den.toy.head, den.toy.commits = dict(head), []
+        said.clear()
+
+    def look(ended):
+        there = den.read(TESTS)
+        if isinstance(ended, stopeach.Stopped):         # before its handlers were in place, or after all was said
+            assert there == (FREED if den.toy.commits else WAITS)
+            return
+        ((code, _, err),) = said
+        if den.toy.commits:
+            assert there == FREED and (code == 0 or "commit" in err), (code, err)
+        else:
+            assert code != 0 and (there == WAITS or "as it was, it is in" in err), (code, err)
+        assert os.listdir(den.top / "tests") == ["test_x.py"] or "left behind" in err
+
+    places = stopeach.after_each(lambda: said.append(code_form(den)), look, stop_, scene=scene, most=3000)
+    assert "posix.replace" in places and "fcntl.flock" in places
