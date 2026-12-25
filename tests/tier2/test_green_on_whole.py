@@ -175,11 +175,12 @@ def test_a_file_that_is_not_named_now_is_spoken_of_and_nothing_refused(den):
     assert code == 0 and err == LOOK + "as it was, it is in %s\n" % kept(den, "first-1", "tests", "test_x.py")
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_first_text_that_is_gone_is_no_dead_end(den):
     """What an interrupted run leaves, or somebody who tidied up: the file is named, and its first text is not there."""
     killed(den, FREED)
     kept(den, "first").rename(kept(den, "elsewhere"))
-    assert code_form(den)[::2] == (1, LOOK + "its first text is not kept any more\n" + AGAIN)
+    assert code_form(den)[::2] == (1, LOOK + "its first text is not in %s: look in %s-*\n" % (kept(den, "first"), kept(den, "first")) + AGAIN)
     assert code_form(den)[::2] == (0, "")
 
 

@@ -341,3 +341,21 @@ def test_what_look_raises_after_the_first_run_is_said_to_be_of_that_run(scene):
     from lobstertools import stopeach
     with pytest.raises(AssertionError, match="the first run, which nothing stopped: FileNotFoundError"):
         stopeach.after_each(lambda: os.remove(scene.text), lambda ended: os.stat(scene.text), FULL, scene=scene)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_keyboard_interrupt_the_function_raises_in_answer_to_the_stop_does_not_end_the_test(scene):
+    from lobstertools import stopeach
+    ends = []
+
+    def answering():
+        try:
+            os.replace(scene.new, scene.text)
+        except KeyboardInterrupt:
+            raise KeyboardInterrupt from None
+
+    try:
+        places = stopeach.after_each(answering, ends.append, signal.SIGINT, scene=scene)
+    except KeyboardInterrupt:       # pytest would take it for a real one, and end
+        places = "it came out"
+    assert places == ["posix.replace"] and [type(ended) for ended in ends] == [type(None), KeyboardInterrupt]

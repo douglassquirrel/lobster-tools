@@ -90,6 +90,7 @@ class InProcess:
     why); the tests that start `job turn` as a program start the stand-in too."""
     DEVNULL, PIPE, TimeoutExpired = subprocess.DEVNULL, subprocess.PIPE, subprocess.TimeoutExpired
     hangs, ticking, stubborn = {}, staticmethod(lambda ticks: None), False       # {a word of the call: how many times it has not ended yet}
+    held_open = False       # whether git has done its work, and something it had started keeps its output open
 
     @staticmethod
     def Popen(argv, **options):
@@ -113,11 +114,19 @@ class Hanging:
         self.left = max([ticks for word, ticks in InProcess.hangs.items() if word in argv], default=0)
         self.stdout = self.stderr = io.BytesIO()
 
+        self.done = None
+
+    def poll(self):
+        if InProcess.held_open and self.left and self.done is None:
+            self.done = InProcess.run(self.argv, **self.options)
+            self.returncode = self.done.returncode
+        return self.returncode
+
     def communicate(self, timeout):
         if self.ticks < self.left:
             self.ticks += 1
             InProcess.ticking(self.ticks)
-            raise subprocess.TimeoutExpired(self.argv, timeout)
+            raise subprocess.TimeoutExpired(self.argv, timeout, *((self.done.stdout, self.done.stderr) if self.done else ()))
         done = InProcess.run(self.argv, **self.options)
         self.returncode = done.returncode
         return done.stdout, done.stderr
@@ -474,7 +483,7 @@ MAY_RUN = "what it had started, a filter say, may still run"
 @pytest.fixture
 def git(monkeypatch):
     """How the stand-in git hangs: set `git.hangs`, `git.stubborn`, `git.ticking`."""
-    for name, value in (("hangs", {}), ("stubborn", False), ("ticking", staticmethod(lambda ticks: None))):
+    for name, value in (("hangs", {}), ("stubborn", False), ("ticking", staticmethod(lambda ticks: None)), ("held_open", False)):
         monkeypatch.setattr(InProcess, name, value)
     return InProcess
 
@@ -538,3 +547,14 @@ def test_stops_that_came_before_do_not_cut_the_removal_short(project, git):
 def test_a_question_git_never_answers_is_refused_before_any_waiting(project, git):
     git.hangs = {"rev-parse": EVER}
     assert project.sh("HEAD", SAY)[::2] == (2, "job turn: --clean: git rev-parse had not ended after 1m and was stopped; %s\n" % MAY_RUN)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("word", ["add", "remove", "rev-parse", "list"])
+def test_a_git_that_has_ended_is_not_waited_for_while_something_keeps_its_output_open(project, git, word):
+    """What it said is what it had said by then; the copy is whole, used and taken away."""
+    looks = []
+    git.hangs, git.held_open, git.ticking = {word: EVER}, True, staticmethod(looks.append)
+    code, _, err = project.sh("HEAD", "exit 3")
+    assert (code, SENT, len(err.splitlines())) == (3, [], 1) and project.nothing_left()
+    assert set(looks) == {1}
