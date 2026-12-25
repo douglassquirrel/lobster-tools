@@ -26,6 +26,7 @@ class Toy:
         self.ends, self.reached, self.while_committing = [], None, lambda: None      # exit codes to give; how many tests are reached
         self.hook, self.after, self.ends_badly = lambda: None, lambda: None, ""     # before git reads the files; once it has committed
         self.stubborn, self.sent = False, []        # whether a program goes on after a signal; what was sent, and to whom
+        self.dies_of = 2                            # how a pytest that a stop has reached ends
 
     def Popen(self, argv, **options):
         return Child(self, argv, options)
@@ -156,7 +157,7 @@ class Child:
             return done.stdout, done.stderr
         if self.toy.stubborn and self.returncode is None:
             raise subprocess.TimeoutExpired(self.argv, timeout)
-        self.returncode = 2 if self.returncode is None else self.returncode
+        self.returncode = self.toy.dies_of if self.returncode is None else self.returncode
         return b"", b""
 
     def send_signal(self, signum):
