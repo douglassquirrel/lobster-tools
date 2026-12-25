@@ -22,7 +22,7 @@ def run(tmp_path, monkeypatch):
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
-    for name in ("LOBSTER_MAIL_ROOT", "LOBSTER_MAIL_AS"):
+    for name in ("LOBSTER_MAIL_ROOT", "LOBSTER_MAIL_AS", "CLAUDE_CODE_HOST_SCHEDULED_RUN"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("LOBSTER_MAIL_NOW", NOW)
 
