@@ -81,6 +81,21 @@ def write_json(path, value):
     write_new(path, json.dumps(value, ensure_ascii=False, indent=1) + "\n")
 
 
+def locked(path):
+    """Whether a program holds the lock on the file at PATH; a file that is not there is not held."""
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except OSError:
+        return True
+    finally:
+        os.close(fd)
+    return False
+
+
 class Queue:
     def __init__(self, top, name):
         if not QUEUE_NAME.match(name):
@@ -134,18 +149,7 @@ class Queue:
             os.close(fd)
 
     def runner_active(self):
-        path = os.path.join(self.path, "runner.lock")
-        try:
-            fd = os.open(path, os.O_RDONLY)
-        except OSError:
-            return False
-        try:
-            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except OSError:
-            return True
-        finally:
-            os.close(fd)
-        return False
+        return locked(os.path.join(self.path, "runner.lock"))
 
     def runner_line(self):
         line = "%s run" % shlex.quote(COMMAND)
@@ -252,11 +256,16 @@ def how_it_ended(ended):
 
 
 def duration(start, end):
-    """How long from one stamp to the other: 42s, 3m05s, 2h07m; ? when either is missing."""
+    """How long from one stamp to the other, as `length` says it; ? when either is missing."""
     try:
-        seconds = int((datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds())
+        return length((datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds())
     except (TypeError, ValueError):
         return "?"
+
+
+def length(seconds):
+    """42s, 3m05s, 2h07m."""
+    seconds = int(seconds)
     if seconds < 60:
         return "%ds" % seconds
     if seconds < 3600:
