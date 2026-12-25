@@ -3,6 +3,7 @@ whatever happens; only the copy this run made is ever removed. git is the stand-
 import fcntl
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -87,7 +88,12 @@ _loader.exec_module(stub)
 class InProcess:
     """What cleancopy.py uses of `subprocess`, the stand-in git answered in the test's own process (git_in_process.py says
     why); the tests that start `job turn` as a program start the stand-in too."""
-    DEVNULL = subprocess.DEVNULL
+    DEVNULL, PIPE, TimeoutExpired = subprocess.DEVNULL, subprocess.PIPE, subprocess.TimeoutExpired
+    hangs, ticking, stubborn = {}, staticmethod(lambda ticks: None), False       # {a word of the call: how many times it has not ended yet}
+
+    @staticmethod
+    def Popen(argv, **options):
+        return Hanging(argv, options)
 
     @staticmethod
     def run(argv, env, **_):
@@ -97,8 +103,46 @@ class InProcess:
         return subprocess.CompletedProcess(argv, code, out.encode("utf-8"), error.encode("utf-8"))
 
 
+class Hanging:
+    """A git started; one that hangs is asked again and again, and does its work at its end."""
+
+    def __init__(self, argv, options):
+        if shutil.which(argv[0], path=options["env"]["PATH"]) is None:
+            raise FileNotFoundError(argv[0])
+        self.argv, self.options, self.returncode, self.ticks = argv, options, None, 0
+        self.left = max([ticks for word, ticks in InProcess.hangs.items() if word in argv], default=0)
+        self.stdout = self.stderr = io.BytesIO()
+
+    def communicate(self, timeout):
+        if self.ticks < self.left:
+            self.ticks += 1
+            InProcess.ticking(self.ticks)
+            raise subprocess.TimeoutExpired(self.argv, timeout)
+        done = InProcess.run(self.argv, **self.options)
+        self.returncode = done.returncode
+        return done.stdout, done.stderr
+
+    def terminate(self):
+        SENT.append("TERM")
+        self.returncode = None if InProcess.stubborn else -15
+
+    def kill(self):
+        SENT.append("KILL")
+        InProcess.run(self.argv, **self.options)        # what it had begun stays
+        self.returncode = -9
+
+    def wait(self, timeout=None):
+        if self.returncode is None:
+            raise subprocess.TimeoutExpired(self.argv, timeout)
+        return self.returncode
+
+
+SENT = []
+
+
 @pytest.fixture
 def project(scene, monkeypatch):
+    SENT.clear()
     monkeypatch.setattr(cleancopy, "subprocess", InProcess)
     return Project(Pond(scene, monkeypatch), monkeypatch)
 
@@ -419,3 +463,85 @@ def test_the_copy_goes_though_the_folder_it_was_started_in_is_gone(project, monk
 def test_a_name_that_leaves_a_commit_out_is_refused(project):
     code, out, err = project.pond.turn("--clean=^HEAD", "--", "true")
     assert (code, out, err) == (2, "", "job turn: --clean: git knows no commit '^HEAD' here\n")
+
+
+# A git that hangs (gardener's I1 of its reading of 1321ab2): a filter that fetches from the network, a password asked for
+
+EVER = 10 ** 6
+MAY_RUN = "what it had started, a filter say, may still run"
+
+
+@pytest.fixture
+def git(monkeypatch):
+    """How the stand-in git hangs: set `git.hangs`, `git.stubborn`, `git.ticking`."""
+    for name, value in (("hangs", {}), ("stubborn", False), ("ticking", staticmethod(lambda ticks: None))):
+        monkeypatch.setattr(InProcess, name, value)
+    return InProcess
+
+
+def stops_at(*ticks):
+    return staticmethod(lambda tick: os.kill(os.getpid(), signal.SIGTERM) if tick in ticks else None)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_copy_that_takes_long_is_spoken_of_and_waited_for(project, git):
+    git.hangs = {"add": 100}
+    code, _, err = project.sh("HEAD", "exit 3")
+    assert code == 3 and SENT == [] and project.nothing_left()
+    assert err.splitlines()[0] == "job turn: git is still making the copy of commit %s; it is stopped after 5m, or at a second stop" % TWO
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_copy_that_is_never_made_gives_up_the_turn(project, git):
+    git.hangs = {"add": EVER}
+    code, _, err = project.sh("HEAD", SAY)
+    assert code == 125 and SENT == ["TERM"] and project.nothing_left() and not (project.scene.stub / "said").exists()
+    assert err.splitlines()[-1] == ("job turn: no copy of commit %s: git worktree add had not ended after 5m and was stopped; %s; the command is not "
+                                    "run" % (TWO, MAY_RUN))
+    assert project.pond.states() == [("pond", "ended")]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_one_stop_while_the_copy_is_made_waits_for_git(project, git):
+    git.hangs, git.ticking = {"add": 9}, stops_at(2)
+    code, _, _ = project.sh("HEAD", SAY)
+    assert code == 143 and SENT == [] and project.nothing_left() and not (project.scene.stub / "said").exists()
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_second_stop_while_the_copy_is_made_ends_git(project, git):
+    git.hangs, git.ticking = {"add": EVER}, stops_at(2, 4)
+    code, _, err = project.sh("HEAD", SAY)
+    assert code == 143 and SENT == ["TERM"] and project.nothing_left() and not (project.scene.stub / "said").exists()
+    assert err == "job turn: no copy of commit %s: git worktree add was stopped; %s; the command is not run\n" % (TWO, MAY_RUN)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_git_that_does_not_end_is_killed_and_what_it_had_begun_is_named(project, git):
+    git.hangs, git.stubborn = {"add": EVER}, True
+    code, _, err = project.sh("HEAD", SAY)
+    (left,) = project.trees()
+    assert code == 125 and SENT == ["TERM", "KILL"]
+    assert "; what git had begun is left: %s; see that nothing runs in it, then: git -C %s worktree remove --force --force %s; the command " % (
+        left, shlex.quote(str(project.top)), left) in err
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_copy_that_is_never_removed_is_named_and_the_commands_exit_code_kept(project, git):
+    git.hangs = {"remove": EVER}
+    code, _, err = project.sh("HEAD", "exit 3")
+    assert len(project.trees()) == 1
+    assert code == 3 and err.splitlines()[-1].startswith(
+        "job turn: the copy is still there: git worktree remove had not ended after 5m and was stopped; %s; look, then: git -C " % MAY_RUN)
+
+
+def test_stops_that_came_before_do_not_cut_the_removal_short(project, git):
+    git.hangs = {"remove": 5}
+    code, _, _ = project.sh("HEAD", "trap '' TERM; kill -TERM %d; kill -TERM %d; sleep 0.1; exit 3" % (os.getpid(), os.getpid()))
+    assert code == 3 and SENT == [] and project.nothing_left()
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_question_git_never_answers_is_refused_before_any_waiting(project, git):
+    git.hangs = {"rev-parse": EVER}
+    assert project.sh("HEAD", SAY)[::2] == (2, "job turn: --clean: git rev-parse had not ended after 1m and was stopped; %s\n" % MAY_RUN)
