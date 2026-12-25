@@ -13,7 +13,7 @@ import time
 import unicodedata
 from datetime import datetime, timedelta, timezone
 
-from lobstertools import config, durations, keepwarm, message, once
+from lobstertools import config, durations, job, keepwarm, message, once
 
 VERBS = ["init", "send", "reply", "check", "list", "read", "ack", "done", "thread", "watch", "duty",
          "start", "wait", "checkin", "handover", "pace", "status"]
@@ -524,22 +524,69 @@ def watch_loop(look, now, sleep, timeout, every):
 
 class Gathering:
     """A look that, once there is mail, goes on for SECONDS before it says so, that one return may bring all that comes
-    in that time. AT_ONCE(found) says what is not to wait. `found` is what the last look saw, for a wait that times out
-    while gathering."""
+    in that time. AT_ONCE(found) says what is not to wait. SIGN is told when a gathering starts, and when it ends with
+    the wait going on. `found` is what the last look saw, for a wait that times out while gathering."""
 
-    def __init__(self, look, now, seconds, at_once):
-        self.look, self.now, self.seconds, self.at_once = look, now, seconds, at_once
+    def __init__(self, look, now, seconds, at_once, sign):
+        self.look, self.now, self.seconds, self.at_once, self.sign = look, now, seconds, at_once, sign
         self.found = self.since = None
 
     def __call__(self):
         self.found = self.look()
         if not self.found:
+            if self.since is not None:
+                self.sign.put(False)
             self.since = None
             return None
-        if self.since is None:
+        starts = self.since is None
+        if starts:
             self.since = self.now()
-        due = self.now() - self.since >= self.seconds or self.at_once(self.found)
-        return self.found if due else None
+        if self.now() - self.since >= self.seconds or self.at_once(self.found):
+            return self.found
+        if starts:
+            self.sign.put(True)
+        return None
+
+
+class GatheringSign:
+    """duty/gathering: says until when a watch gathers, and is locked by that watch while it does. The lock goes with the
+    program however it ends, so a dead watch never seems to gather. The sign is for others to see: a file that
+    cannot be written or locked leaves the gathering as it is."""
+
+    def __init__(self, box, seconds, ends):
+        self.path, self.seconds, self.ends, self.fd = gathering_file(box), seconds, ends, None
+
+    def put(self, gathers):
+        """Say that a gathering starts now, or that it is over. One write, always as long as the one before."""
+        left = min(self.seconds, self.ends - time.monotonic())
+        text = message.format_date(clock() + timedelta(seconds=left)) if gathers else ""
+        try:
+            if self.fd is None:
+                self.fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o644)
+                fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            os.pwrite(self.fd, ("%-20s\n" % text).encode("ascii"), 0)
+        except OSError:
+            self.close()
+
+    def close(self):
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+
+
+def gathering_file(box):
+    return os.path.join(box.folder("duty"), "gathering")
+
+
+def gathering_until(box):
+    """Until when a watch that still runs gathers mail for BOX, or None."""
+    if not job.locked(gathering_file(box)):
+        return None
+    try:
+        with open(gathering_file(box), encoding="utf-8") as handle:
+            return handle.read().strip() or None
+    except (OSError, ValueError):
+        return None
 
 
 def report_new(box):
@@ -734,8 +781,10 @@ def duty_state(box, now, stale_minutes):
         reported = read_status(box)
     except (ValueError, TypeError):
         reported = None  # shown as none here; status itself says the file is not a status
-    return {"mailbox": box.name, "holder": holder, "since": since, "last_beat": last_beat,
-            "stale": minutes >= stale_minutes, "minutes": minutes, "reported": reported}
+    state = {"mailbox": box.name, "holder": holder, "since": since, "last_beat": last_beat,
+             "stale": minutes >= stale_minutes, "minutes": minutes, "reported": reported}
+    until = gathering_until(box)
+    return dict(state, gathering_until=until) if until else state   # only then, so other readers see no change
 
 
 def write_duty(box, session, since, beat):
@@ -1114,8 +1163,12 @@ def cmd_wait(args):
     def at_once(found):
         return changed or read_pace(box) != pace or any(entry["urgent"] for entry in found)
 
-    gathering = Gathering(look, time.monotonic, args.gather or 0, at_once)
-    found = watch_loop(gathering, time.monotonic, time.sleep, args.timeout, args.every) or gathering.found
+    sign = GatheringSign(box, args.gather or 0, time.monotonic() + (args.timeout or float("inf")))
+    gathering = Gathering(look, time.monotonic, args.gather or 0, at_once, sign)
+    try:
+        found = watch_loop(gathering, time.monotonic, time.sleep, args.timeout, args.every) or gathering.found
+    finally:
+        sign.close()
     if changed:
         raise Failure(EXIT_PACE, "the pace for %s changed from %s to %s while watching; run "
                       "lobster-mail pace --as %s and follow what it says"
@@ -1267,12 +1320,13 @@ def diary_lines(path):
 
 
 def reporting(state):
-    """What the text forms of duty status add when the session on duty reports a status."""
+    """What the text forms of duty status add when the watch gathers mail, or the session on duty reports a status."""
+    gathers = "; gathering mail until %s" % state["gathering_until"] if "gathering_until" in state else ""
     reported = state["reported"]
     if reported is None:
-        return ""
+        return gathers
     until = " (until %s)" % reported["until"] if reported["until"] else ""
-    return '; reporting "%s" since %s%s' % (reported["status"], reported["set"], until)
+    return '%s; reporting "%s" since %s%s' % (gathers, reported["status"], reported["set"], until)
 
 
 def report_duty_status(box, state):

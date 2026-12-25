@@ -634,7 +634,10 @@ lobster-mail --help; lobster-mail <verb> --help
   `pace` and follows it; mail found at the same look comes first. **`--gather TIME`** (`90s`, `10m`, `1h`)
   makes one return of several messages: once there is mail, it goes on watching for TIME, then lists all that
   came. An urgent message, a change of pace or the `--timeout` ends the gathering at once, with what is there
-  (exit 0). With `--from`, only mail that counts starts or ends it. At pace relaxed `wait` first says
+  (exit 0). With `--from`, only mail that counts starts or ends it. While it gathers, `duty status` says until when
+  (`; gathering mail until TIME`, and `gathering_until` in the JSON, `--all` too; the key is there only then), so that
+  whoever looks for mail left unread can tell it from mail being gathered. That sign is a lock on `duty/gathering` and
+  goes with the watch, however it ends. At pace relaxed `wait` first says
   that the routine there is `checkin` at the end of each turn, then watches anyway. A Claude Code
   session runs it as a background command, so its return wakes the session.
   ```
@@ -3084,8 +3087,9 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   `--timeout`), exit 2: spell flags out. Nothing else in `job` changes.
 - 25 December 2026: `lobster-mail wait --gather 10m` goes on for ten minutes after the first message and returns once,
   with all that came; `send`, `reply` and `handover` take `--urgent`, which ends a gathering at once and shows as
-  `URGENT: ` in every listing. The listings' JSON has a new key, `urgent`. `start` says when to use each. Without the
-  new flags nothing else changes, and older and newer versions read each other's mail.
+  `URGENT: ` in every listing. The listings' JSON has a new key, `urgent`. `start` says when to use each. While a watch
+  gathers, `duty status` says until when (`gathering_until` in its JSON). Without the new flags nothing else changes,
+  and older and newer versions read each other's mail.
 - 25 December 2026: a fifteenth command, `diary add`, puts an entry in a project's `DIARY.md` with the date and time read
   from the clock; see "`diary add`". Nothing that exists changes.
 

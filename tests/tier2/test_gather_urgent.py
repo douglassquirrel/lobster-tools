@@ -11,8 +11,6 @@ from job_helpers import COMMAND
 
 from lobstertools import message
 
-WAITING = pytest.mark.xfail(strict=True, reason="waiting for the code")
-
 
 @pytest.fixture
 def pond(run, root, two, fake_time):
@@ -199,21 +197,18 @@ def duty(run, root, fake_time):
     return at
 
 
-@WAITING
 def test_while_it_gathers_the_duty_says_until_when_and_neither_before_nor_after(pond, duty):
     pond.at(5, "First"), duty(4), duty(6), duty(14)
     assert pond.wait("--gather", "10m")[0] == 0
     assert duty.seen == {4: None, 6: "2026-10-10T09:15:00Z", 14: "2026-10-10T09:15:00Z"} and duty.ask() is None
 
 
-@WAITING
 def test_the_time_said_is_the_timeouts_when_that_comes_first(pond, duty):
     pond.at(5, "First"), duty(6)
     pond.wait("--gather", "10m", "--timeout", "600")
     assert duty.seen == {6: "2026-10-10T09:10:00Z"}
 
 
-@WAITING
 def test_the_sign_goes_when_the_mail_is_claimed_elsewhere_and_comes_back_with_the_next(pond, run, root, duty, fake_time):
     pond.at(5, "First"), duty(6), duty(8), duty(10)
     fake_time["at"][7] = lambda: run("ack", "--root", str(root), "--as", "b")
@@ -222,7 +217,6 @@ def test_the_sign_goes_when_the_mail_is_claimed_elsewhere_and_comes_back_with_th
     assert duty.seen == {6: "2026-10-10T09:15:00Z", 8: None, 10: "2026-10-10T09:19:00Z"}
 
 
-@WAITING
 def test_the_status_of_one_and_of_all_shows_it_in_words(pond, run, root, fake_time):
     said = []
     pond.at(5, "First")
@@ -246,7 +240,6 @@ def test_a_sign_that_cannot_be_written_does_not_stop_the_gathering(pond, root, f
     assert (code, err) == (0, "") and subjects(out) == ["First", "Second"]
 
 
-@WAITING
 def test_the_sign_of_a_watch_that_was_killed_is_gone(run, root, two):       # on the real clock
     def sign():
         state = json.loads(run("duty", "status", "--json", "--root", str(root), "--as", "b")[1])
