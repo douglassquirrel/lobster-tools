@@ -1,4 +1,7 @@
 """An intentional detached checkout can commit when its tests are green."""
+import contextlib
+import io
+
 import pytest
 from green_helpers import MARK, Den
 
@@ -141,3 +144,36 @@ def test_a_commit_that_differs_from_the_tested_files_still_ends_with_the_full_id
 def test_detach_is_not_an_abbreviation(den):
     assert "unrecognized arguments: --detach" in refused(den, "--detach", *ARGS, code=2)
     assert den.toy.calls == []
+
+
+# The last line is printed after everything else: a reader that has gone by then is no traceback
+
+class GoneAtTheLast(io.StringIO):
+    """A standard output that takes all but the line about no branch, as a pipe cut just before it."""
+
+    def write(self, text):
+        if text.startswith(("On no branch:", "It would be on no branch.")):
+            raise OSError(32, "Broken pipe")
+        return super().write(text)
+
+
+class Gone(io.StringIO):
+    def write(self, text):
+        raise OSError(5, "Input/output error")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize(("flags", "commits"), [((), 1), (("--dry-run",), 0)])
+def test_a_reader_gone_before_the_last_line_leaves_the_exit_code_as_it_was(den, flags, commits):
+    with contextlib.redirect_stdout(GoneAtTheLast()), contextlib.redirect_stderr(io.StringIO()):
+        code = den.main(["--detached", *flags, *ARGS])
+    assert (code, len(den.toy.commits)) == (0, commits)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_terminal_gone_as_the_commit_is_said_ends_with_the_commit_made(den):
+    said = io.StringIO()
+    with contextlib.redirect_stdout(Gone()), contextlib.redirect_stderr(said):
+        code = den.main(["--detached", *ARGS])
+    assert (code, len(den.toy.commits)) == (1, 1)
+    assert said.getvalue() == "commit-green: the project: Input/output error, after the commit was made\n"
