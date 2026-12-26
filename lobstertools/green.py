@@ -643,11 +643,8 @@ def unchanged(project, paths):
 def finish(project, files, args, message, lines):
     """Commit the files, still as they were tested, and say what was done and what was left out."""
     files.check()
-    if not project.detached:
-        project.stayed()
+    project.stayed()
     changed = unchanged(project, files.paths)
-    if project.detached:
-        project.stayed()
     subject = message.split("\n")[0]
     if args.dry_run:
         print("Would commit %s" % subject)
