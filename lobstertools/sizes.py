@@ -43,7 +43,7 @@ def bad_limits(conf):
 
 
 def memory_folder_name(path):
-    """The name Claude Code gives a folder's own folder under ~/.claude/projects: its full path with
+    """The name Claude Code gives a folder's own folder under the Claude folder's projects/: its full path with
     every character but a letter or a digit made a dash, as the real folders show."""
     return re.sub("[^A-Za-z0-9]", "-", path)
 

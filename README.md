@@ -1134,8 +1134,9 @@ because its mark came in with code.
 - `CLAUDE.md`, with every file it names on a line of its own as `@PATH`, but `LOBSTER-RULES.md`, over
   `CLAUDE_MD_WARN`; `LOBSTER-RULES.md` on its own, against the same limit (it is bernstein's file, so
   its line says to tell bernstein); the Claude Code memory folder of the project
-  (`~/.claude/projects/NAME/memory/`, NAME being the folder's path with every character but a letter
-  or a digit made `-`), every file in it added up, over `MEMORY_WARN`;
+  (`~/.claude/projects/NAME/memory/`, or under `CLAUDE_CONFIG_DIR` where that is set, NAME being the
+  folder's path with every character but a letter or a digit made `-`), every file in it added up, over
+  `MEMORY_WARN`; a `CLAUDE_CONFIG_DIR` that names no folder is told, and the memory is not measured;
 - the project's own `PLAN.md`, where there is one, and `DIARY.md`, over `PLAN_MD_WARN` and
   `DIARY_MD_WARN`: a session that reads such a file pays for it again at every reply. The line says to
   move its finished sections or oldest entries to a file in `old/` with [`move-history`](#move-history-move-old-history-out-of-a-diary-or-plan);
@@ -1303,7 +1304,9 @@ For a Claude Code session that has no tool for reading its own record in the app
 transcript by `CLAUDE_CODE_SESSION_ID`, in whichever folder of `~/.claude/projects/` holds it (never
 the newest one there), takes the newest reply of the main conversation, and compares its model and
 effort with `MODEL` and `EFFORT` in the project's `lobster.conf` (`--project`, default the working
-folder; `--conf` names another file). Models from lowest: haiku, sonnet, opus, fable, by the one word
+folder; `--conf` names another file). Where `CLAUDE_CONFIG_DIR` is set and not empty (a second
+account's folder), it looks in that folder's `projects/` instead, never in `~/.claude`; a folder that is
+not there is "cannot tell". Models from lowest: haiku, sonnet, opus, fable, by the one word
 in the id. Efforts from lowest: low, medium, high, xhigh, max. The same or better, in both, passes.
 It writes nothing, and prints nothing of the transcript but the model and the effort, and those only
 if they are plain words. `--session`, `--root` and `--as` are not needed and are ignored.
@@ -1341,8 +1344,8 @@ For a Claude Code session that has no tool for reading its own figure in the app
 `claude --bg`), and for a program that wants any session's figure, such as the conductor's `conduct
 status`. It finds the transcript by `CLAUDE_CODE_SESSION_ID`, or by `--transcript ID` (the id of
 another session's transcript, background or not, the file `ID.jsonl` in whichever folder of
-`~/.claude/projects/` holds it, never the newest one there), takes the newest reply of the main
-conversation (a helper agent's is not one), adds its `input_tokens`, `cache_creation_input_tokens` and
+`~/.claude/projects/` holds it, never the newest one there; `CLAUDE_CONFIG_DIR` as for `model`), takes
+the newest reply of the main conversation (a helper agent's is not one), adds its `input_tokens`, `cache_creation_input_tokens` and
 `cache_read_input_tokens`, and says how much of the window that is: a whole percentage, a half rounded
 up. After the app compacts a session the figure falls, as it should. A line of the transcript that is
 not JSON is passed over (the app may be half-way through writing the last one). The window is
@@ -3549,6 +3552,9 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   duty at a project waited for, in one more line, and what to do. Exit codes are unchanged; `status --json` gains `duty_notes`
   only when there is something to say.
 - 26 December 2026: another file for another project's tests, `typedline.py`: types a printed line as it stands, and runs nothing you have not chosen. No command changes.
+- 26 December 2026: `session-check` (`model`, `context` and the memory size) and `keep-warm` go by `CLAUDE_CONFIG_DIR` when it is
+  set and not empty, as Claude Code does for a second account, and never fall back to `~/.claude` from it. Nothing changes while it
+  is not set.
 
 
 ## Contributing
