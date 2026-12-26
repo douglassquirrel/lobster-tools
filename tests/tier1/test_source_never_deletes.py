@@ -54,7 +54,7 @@ def test_whole_py_removes_only_what_it_made_or_set_aside_itself():
 def test_nothing_but_check_py_and_prepare_py_names_a_way_to_run_a_program():
     found = ["%s:%d: %s" % (p.name, n, t.strip()) for p in SOURCES
              if p.name not in ("check.py", "prepare.py", "fetchdeb.py", "job.py", "secrets.py",
-                              "each.py", "battery.py", "cleancopy.py", "green.py", "running.py", "terminal.py", "macstate.py")
+                              "each.py", "battery.py", "cleancopy.py", "green.py", "running.py", "terminal.py", "macstate.py", "typedline.py")
              for n, t in lines(p) if RUNS.search(t)]
     assert found == []
 
@@ -83,8 +83,15 @@ def test_terminal_py_runs_a_program_and_signals_it_only_in_terminal():
 
 
 def test_no_code_of_the_commands_uses_what_is_for_other_projects_programs():
-    users = [path.name for path in SOURCES if path.name != "running.py" and re.search(r"(?m)^\s*(from|import)\b.*\b(running|terminal)\b", path.read_text("utf-8"))]
+    users = [path.name for path in SOURCES if path.name != "running.py" and re.search(r"(?m)^\s*(from|import)\b.*\b(running|terminal|typedline)\b", path.read_text("utf-8"))]
     assert users == []
+
+
+def test_typedline_py_runs_a_program_only_inside_its_one_function():
+    """For other projects' tests: it types a printed line by /bin/sh ("Settled" 126)."""
+    assert runs_outside("typedline.py", "_shell") == []
+    assert re.findall(r"subprocess\.(?!DEVNULL|TimeoutExpired)\w+\(?", (PACKAGE / "lobstertools" / "typedline.py").read_text("utf-8")) == [
+        "subprocess.run("]
 
 
 def runs_outside(name, function):

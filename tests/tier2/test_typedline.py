@@ -8,8 +8,6 @@ import pathlib
 
 import pytest
 
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
-
 STUBS = pathlib.Path(__file__).resolve().parents[1] / "stubs"
 
 
@@ -38,8 +36,8 @@ def claw(tmp_path, monkeypatch):
         def type(self, line, check=None, **more):
             return typed().type_line(line, str(folder), check, **more)
 
-        def left(self):
-            return sorted(p.name for p in folder.iterdir())
+        def left(self):     # macOS's python3 makes a Library in the HOME it is given: not the line's
+            return sorted(p.name for p in folder.iterdir() if p.name != "Library")
 
     Claw.folder = folder
     return Claw()
@@ -177,3 +175,27 @@ def test_a_tilde_is_the_home_the_caller_names(claw, tmp_path):
 def test_a_line_that_does_not_end_is_given_up_on(claw):
     with pytest.raises(typed().Failed, match="did not end"):
         claw.type("/bin/sleep 5", typed().Harmless(), timeout=0.2)
+
+
+def test_a_parser_that_raises_is_not_understood(claw):
+    def refuse(words):
+        raise ValueError("no such thing")
+
+    with pytest.raises(typed().Failed, match="not understood: (.|\n)*no such thing"):
+        claw.type(claw.line + "stop --name x", typed().Parser(refuse))
+
+
+def test_sudo_given_no_program_is_not_understood(claw):
+    with pytest.raises(typed().Failed, match="given no program"):
+        claw.type("sudo -n", typed().Parser(parse))
+
+
+def test_a_script_whose_interpreter_is_gone_is_not_found(claw, tmp_path):
+    lost = tmp_path / "lost"
+    os.symlink(str(STUBS / "typedlost"), str(lost))
+    with pytest.raises(typed().Failed, match="not found"):
+        claw.type("%s" % lost, typed().Harmless())
+
+
+def test_a_parser_that_leaves_with_0_is_understood(claw):
+    claw.type(claw.line + "stop --help", typed().Parser(parse))
