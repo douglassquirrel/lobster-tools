@@ -2880,7 +2880,7 @@ Keep-warm: idle 4 hours. Mail bernstein "Idle: still needed?" and do not start m
 The Tier 3 check of these, on invented transcripts and the real clock (a request 49 minutes 30 seconds
 old returned after 61 seconds), is `kept-scripts/tier3-keep-warm-2026-12-21.sh` in the project's folder.
 
-### Files for another project's code: `whole.py`, `running.py`, `stopeach.py`, `terminal.py`
+### Files for another project's code: `whole.py`, `running.py`, `stopeach.py`, `terminal.py`, `typedline.py`
 
 Not commands: files of `lobstertools/` that another Python project may copy into its own code (Python 3.9 or newer, the standard library), each alone, but `running.py`
 together with `whole.py`.
@@ -2938,6 +2938,27 @@ done = running.run(["server-copy", "film", "server:jobs/17"], time=70, after=run
 **`terminal.py`** is for tests: a command at a real terminal, stopped as a person stops it, so that the system decides who hears of it. `with Terminal(argv) as window:`, then `ctrl_c()` (the command and all in its
 group), `close()` (the window closed), `term()` (the command alone), `wait(seconds)` for the exit code (-N when signal N ended it), `text()` for what was shown. At the end of the `with`, also when the test has failed,
 the command and its group are killed if they still run; what it had started outside its group is named. A test that signals the command alone does not see what a Ctrl-C does to what it has started.
+
+**`typedline.py`** is for tests: it types a line that your command tells a person to type, as it stands, to see that **the shell finds the program and the program
+understands the words**. A test that only looks whether the text is printed does not see a bare name that is not on the PATH, or a flag left out.
+
+```python
+done = type_line(line, str(tmp_path), DryRun())      # typed by /bin/sh, with --dry-run added at its end
+type_line(line, str(tmp_path), Parser(my_parse))     # found by the shell; the words go to your parser, and nothing runs
+type_line(line, str(tmp_path), Harmless())           # typed as it stands: you vouch for the program at that path
+```
+
+- **Nothing runs unless you choose** how it is made safe: without the third argument the line is refused. With `DryRun` and `Harmless` it is really typed, so choose them
+  only for a program that then does nothing, or a stand-in of yours at the path the line names.
+- The line is typed in the folder you give, with none of your test's variables, a PATH of the system's folders alone, and that folder as `HOME` (`home=` to say
+  another, for a line with `~/`). Programs may leave things there: macOS's `python3` leaves a `Library`.
+- **Never run:** `sudo`, `ssh`, shells, `env`, `xargs`, `open` and the like, and any name in `never=`. A `Parser` looks at their words (after `sudo`, the program's own;
+  for `ssh`, the host and the command as one string).
+- **Refused whole** (`Refused`): two commands, a pipe, a redirection, `$`, a backquote, a second line, a comment, a place to fill in (`NAME`, `<file>`; `literal=("TERM",)`
+  for a word in capitals that is meant as it stands), and a word of the shell itself (`if`, `cd`, `exit`).
+- **`Failed`** (an `AssertionError`) names the line and says **not found** (also a file that may not be run, with that reason) or **not understood**. Any other exit
+  code counts as understood: your command may rightly refuse. Not understood is argparse's way, exit 2 with `usage:` on standard error; for another, give
+  `misread=lambda code, out, err: ...`. A line that does not end is given up after `timeout=` seconds (30).
 
 **`stopeach.py`** is for tests: it runs a function again and again, and stops it at each of its calls to the system in turn, which it finds by running:
 
@@ -3523,6 +3544,7 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
 - 26 December 2026: `lobster-mail status --waiting-for`, and a `wait` that times out on such a status, now say when nobody is on
   duty at a project waited for, in one more line, and what to do. Exit codes are unchanged; `status --json` gains `duty_notes`
   only when there is something to say.
+- 26 December 2026: another file for another project's tests, `typedline.py`: types a printed line as it stands, and runs nothing you have not chosen. No command changes.
 
 
 ## Contributing

@@ -111,7 +111,9 @@ def find(word, folder, env, timeout, line):
     """Failed unless the shell finds `word` as a program."""
     done = _shell(["/bin/sh", "-c", 'command -v -- "$1"', "sh", word], folder, env, timeout, line)
     if done.returncode == 0:
-        return
+        if "/" in done.stdout:
+            return
+        raise Refused("%s is a word of the shell itself, not a program: %s" % (word, line))
     there = os.path.isfile(os.path.join(folder, word)) and "/" in word
     raise Failed("not found: %s\n%s %s" % (line, word,
                                           "is there and may not be run" if there else

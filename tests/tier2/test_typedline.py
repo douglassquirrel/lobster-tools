@@ -201,7 +201,6 @@ def test_a_parser_that_leaves_with_0_is_understood(claw):
     claw.type(claw.line + "stop --help", typed().Parser(parse))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("line", ["if true", "exit 0", "! /bin/ls", "cd /tmp", "for x in a"])
 @pytest.mark.parametrize("check", ["dry", "harmless"])
 def test_a_word_of_the_shell_itself_is_no_program(claw, line, check):
