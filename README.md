@@ -2943,22 +2943,26 @@ the command and its group are killed if they still run; what it had started outs
 understands the words**. A test that only looks whether the text is printed does not see a bare name that is not on the PATH, or a flag left out.
 
 ```python
-done = type_line(line, str(tmp_path), DryRun())      # typed by /bin/sh, with --dry-run added at its end
-type_line(line, str(tmp_path), Parser(my_parse))     # found by the shell; the words go to your parser, and nothing runs
-type_line(line, str(tmp_path), Harmless())           # typed as it stands: you vouch for the program at that path
+type_line(line, str(tmp_path), Parser(my_parse))             # found by the shell; the words go to your parser, and nothing runs
+done = type_line(line, str(tmp_path), DryRun(of=(CLAW,)))    # typed by /bin/sh, with --dry-run added at its end
+type_line(line, str(tmp_path), Harmless(of=(CLAW,)))         # typed as it stands: you vouch for the program
 ```
 
-- **Nothing runs unless you choose** how it is made safe: without the third argument the line is refused. With `DryRun` and `Harmless` it is really typed, so choose them
-  only for a program that then does nothing, or a stand-in of yours at the path the line names.
+- **Nothing runs unless you choose** how it is made safe: without the third argument the line is refused. With `DryRun` and `Harmless` it is really typed, so they run only
+  a program that lies at, or under, a path you name in `of=` (your command's own, or your stand-in's), and nothing without it.
+- **A dry run is only as good as the program's flag.** A line with `--` in it is refused under `DryRun`, since the flag would be a plain word after it. So would it be to
+  a program that hands on every word after its own without a `--`: choose `Parser` for that one.
 - The line is typed in the folder you give, with none of your test's variables, a PATH of the system's folders alone, and that folder as `HOME` (`home=` to say
   another, for a line with `~/`). Programs may leave things there: macOS's `python3` leaves a `Library`.
-- **Never run:** `sudo`, `ssh`, shells, `env`, `xargs`, `open` and the like, and any name in `never=`. A `Parser` looks at their words (after `sudo`, the program's own;
-  for `ssh`, the host and the command as one string).
+- **Never run:** `sudo`, `ssh`, shells, `env`, `xargs`, `open` and the like, and any name in `never=`, in the program's place or after `--` (`sudo` and `ssh`
+  anywhere: your own verb may be `open`). A `Parser` looks at their words (after `sudo`, the program's own; for `ssh`, the host and the command as one string).
 - **Refused whole** (`Refused`): two commands, a pipe, a redirection, `$`, a backquote, a second line, a comment, a place to fill in (`NAME`, `<file>`; `literal=("TERM",)`
-  for a word in capitals that is meant as it stands), and a word of the shell itself (`if`, `cd`, `exit`).
-- **`Failed`** (an `AssertionError`) names the line and says **not found** (also a file that may not be run, with that reason) or **not understood**. Any other exit
-  code counts as understood: your command may rightly refuse. Not understood is argparse's way, exit 2 with `usage:` on standard error; for another, give
-  `misread=lambda code, out, err: ...`. A line that does not end is given up after `timeout=` seconds (30).
+  for a word in capitals that is meant as it stands), and a word of the shell itself (`if`, `cd`, `exit`). A place to fill in is seen only when it is a whole word of
+  three capitals or more: `--name=NAME`, `out/NAME.mp4` and `NN` are not caught.
+- **`Failed`** (an `AssertionError`) names the line and says **not found** (also a file that may not be run, with that reason), **not understood** (argparse's way, exit 2
+  with `usage:` on standard error) or **crashed** (a traceback, such as a module found only with your test's PATH). **Exit 2 without `usage:` is `Refused`**, since it
+  cannot be told: give `misread=lambda code, out, err: ...` to say what your command means. Any other exit code counts as understood: your command may rightly refuse.
+  A line that does not end is given up after `timeout=` seconds (30).
 
 **`stopeach.py`** is for tests: it runs a function again and again, and stops it at each of its calls to the system in turn, which it finds by running:
 

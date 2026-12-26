@@ -2,18 +2,21 @@
 understands the words. For another project's tests only (gardener's Request 89): copy this file, which
 needs nothing else, and keep these lines at its top.
 
-    done = type_line(line, str(tmp_path), DryRun())      # typed by /bin/sh with --dry-run added
-    type_line(line, str(tmp_path), Parser(my_parse))     # found by the shell, the words to your parser
-    type_line(line, str(tmp_path), Harmless())           # typed as it stands: you vouch for it
+    type_line(line, str(tmp_path), Parser(my_parse))              # found by the shell, the words to your parser
+    done = type_line(line, str(tmp_path), DryRun(of=(CLAW,)))     # typed by /bin/sh with --dry-run added
+    type_line(line, str(tmp_path), Harmless(of=(CLAW,)))          # typed as it stands: you vouch for it
 
-Nothing runs unless you choose how it is made safe. The line is typed in the folder you give (a new,
-empty one), with no variable of the test's, a PATH of the system's folders alone and that folder as
-HOME (or `home=`); programs may leave things there, as macOS's python3 leaves a Library. `sudo`, `ssh`, shells and other things that run something else, and any name given
-in `never=`, are never run: a Parser looks at their words. A line that cannot be typed safely (two
-commands, a pipe, a redirection, `$`, a second line, a place to fill in such as NAME or <file>) is
-refused whole. Failed (an AssertionError) says "not found" or "not understood"; any other exit code
-is taken as understood. Not understood is argparse's way: exit 2 with "usage:" on standard error;
-give `misread=` for a command that says it otherwise.
+Nothing runs unless you choose how it is made safe, and DryRun and Harmless run only a program that
+lies at, or under, a path you name in `of=`. A DryRun line with `--` in it is refused: the flag would
+be a plain word after it, as it is to a program that hands all its words on (choose a Parser). The
+line is typed in the folder you give (a new, empty one), with no variable of the test's, a PATH of the
+system's folders alone and that folder as HOME (or `home=`); programs may leave things there, as
+macOS's python3 leaves a Library. `sudo`, `ssh`, shells and other things that run something else, and
+any name given in `never=`, are never run: a Parser looks at their words. A line that cannot be typed
+safely (two commands, a pipe, a redirection, `$`, a second line, a word such as NAME or <file> to fill
+in) is refused whole. Failed (an AssertionError) says "not found", "not understood" (argparse's exit 2
+with "usage:") or "crashed" (a traceback). Exit 2 without "usage:" is Refused, since it cannot be told:
+give `misread=` for what your command means. Any other exit code is taken as understood.
 """
 from __future__ import annotations
 
@@ -35,7 +38,8 @@ Typed = namedtuple("Typed", "code out err")   # code is None where nothing was r
 
 
 class Refused(Exception):
-    """The line was not run: it cannot be typed safely, or nothing was chosen for it."""
+    """The line was not run: it cannot be typed safely, or nothing was chosen or vouched for. Or, after a
+    run, it cannot be told whether the words were understood."""
 
 
 class Failed(AssertionError):
@@ -61,19 +65,42 @@ class Parser:
             raise Failed("not understood: %s\n%r" % (line, error)) from None
 
 
-class DryRun:
-    """Type the line with `flag` added at its end: you vouch that the program then does nothing."""
+class Harmless:
+    """Type the line as it stands: you vouch that a program at, or under, a path in `of` does no harm."""
 
-    def __init__(self, flag="--dry-run"):
+    def __init__(self, of=()):
+        self.of = tuple(of)
+
+
+class DryRun(Harmless):
+    """Type the line with `flag` added at its end: you vouch that such a program then does nothing."""
+
+    def __init__(self, of=(), flag="--dry-run"):
+        super().__init__(of)
         self.flag = flag
 
 
-class Harmless:
-    """Type the line as it stands: you vouch that the program at that path does no harm."""
+def vouched_for(path, of, folder):
+    """Whether the program's path, as typed from `folder`, is one in `of` or lies under one."""
+    full = os.path.normpath(os.path.join(folder, path))
+    return any(full == root or full.startswith(root.rstrip("/") + "/")
+               for root in map(os.path.normpath, of))
 
 
-def usage_error(code, out, err):
-    return code == 2 and "usage:" in err.lower()
+def judge(done, misread, line):
+    """Failed or Refused unless the run shows that the program was found and understood the words."""
+    if done.returncode in (126, 127):
+        raise Failed("not found: %s\n%s" % (line, done.stderr))
+    if done.returncode and "Traceback (most recent call last)" in done.stderr:
+        raise Failed("crashed: %s\n%s" % (line, done.stderr))
+    if misread is not None:
+        if misread(done.returncode, done.stdout, done.stderr):
+            raise Failed("not understood: %s\n%s" % (line, done.stderr))
+    elif done.returncode == 2:
+        if "usage:" in done.stderr.lower():
+            raise Failed("not understood: %s\n%s" % (line, done.stderr))
+        raise Refused("exit 2 with no usage line, so it cannot be told whether it was understood: "
+                      "say with misread= what your command means by it: %s\n%s" % (line, done.stderr))
 
 
 def split(line, literal=()):
@@ -108,11 +135,11 @@ def _shell(args, folder, env, timeout, line):
 
 
 def find(word, folder, env, timeout, line):
-    """Failed unless the shell finds `word` as a program."""
+    """The path of the program the shell finds for `word`; Failed where it finds none."""
     done = _shell(["/bin/sh", "-c", 'command -v -- "$1"', "sh", word], folder, env, timeout, line)
     if done.returncode == 0:
         if "/" in done.stdout:
-            return
+            return done.stdout.rstrip("\n")
         raise Refused("%s is a word of the shell itself, not a program: %s" % (word, line))
     there = os.path.isfile(os.path.join(folder, word)) and "/" in word
     raise Failed("not found: %s\n%s %s" % (line, word,
@@ -129,7 +156,7 @@ def past_sudo(words, line):
     return words
 
 
-def type_line(line, folder, check=None, *, home=None, never=(), literal=(), misread=usage_error,
+def type_line(line, folder, check=None, *, home=None, never=(), literal=(), misread=None,
               timeout=30):
     """Type `line` in `folder`, made safe as `check` says. Returns Typed; raises Refused or Failed."""
     words = split(line, literal)
@@ -139,14 +166,9 @@ def type_line(line, folder, check=None, *, home=None, never=(), literal=(), misr
     program = words[0]
     if program.startswith("~/"):
         program = os.path.join(env["HOME"], program[2:])
-    barred = set(NEVER) | set(never)
-    outer = os.path.basename(program) in barred
     if not isinstance(check, Parser):
-        inside = [word for word in words if os.path.basename(word) in barred]
-        if outer or inside:
-            raise Refused("%s is never run: choose a Parser for this line: %s"
-                          % ((inside or [program])[0], line))
-    find(program, folder, env, timeout, line)
+        check_may_run(words, program, check, never, line)
+    found = find(program, folder, env, timeout, line)
     if isinstance(check, Parser):
         rest = words[1:]
         if os.path.basename(program) == "sudo":
@@ -155,10 +177,24 @@ def type_line(line, folder, check=None, *, home=None, never=(), literal=(), misr
             rest = rest[1:]
         check.ask(line, rest)
         return Typed(None, "", "")
-    command = line if isinstance(check, Harmless) else line + " " + shlex.quote(check.flag)
+    if not vouched_for(found, check.of, folder):
+        raise Refused("%s was not vouched for, so it was not run: give of=(your command's path), or "
+                      "choose a Parser: %s" % (found, line))
+    command = line + " " + shlex.quote(check.flag) if isinstance(check, DryRun) else line
     done = _shell(["/bin/sh", "-c", command], folder, env, timeout, line)
-    if done.returncode in (126, 127):
-        raise Failed("not found: %s\n%s" % (line, done.stderr))
-    if misread(done.returncode, done.stdout, done.stderr):
-        raise Failed("not understood: %s\n%s" % (line, done.stderr))
+    judge(done, misread, line)
     return Typed(done.returncode, done.stdout, done.stderr)
+
+
+def check_may_run(words, program, check, never, line):
+    """Refused where the line names something that is never run, or a DryRun's flag could be only a word.
+    The whole list counts for the program and for what follows `--`; `sudo` and `ssh` count anywhere."""
+    barred = set(NEVER) | set(never)
+    after = words[words.index("--") + 1:] if "--" in words else []
+    named = [word for word in [program] + after if os.path.basename(word) in barred]
+    named += [word for word in words[1:] if os.path.basename(word) in ("sudo", "ssh")]
+    if named:
+        raise Refused("%s is never run: choose a Parser for this line: %s" % (named[0], line))
+    if isinstance(check, DryRun) and "--" in words:
+        raise Refused("after -- a flag is only a word, so a dry run cannot be had: choose a Parser "
+                      "for this line: %s" % line)
