@@ -20,6 +20,9 @@ TOP = "Processes: 700 total\n\nPID    MEM\n101    19G\n102    2061M\n"
 SWAP = "total = 5120.00M  used = 4403.20M  free = 716.80M  (encrypted)\n"
 LINE = ("load 5.32 (15 min average) on 8 cores; swap 4.3 GB used of 5.0 GB; "
         "largest program: fseventsd, 19.0 GB\n")
+MEND = pytest.mark.xfail(strict=True, reason="waiting for the code")
+PROGRAMS = (("top", "TOP_PATH"), ("ps", "PS_PATH"), ("sysctl", "SYSCTL_PATH"))
+TELL = "TELL SQUIRREL: the Mac's load: "
 
 
 class Mac:
@@ -38,6 +41,10 @@ class Mac:
         monkeypatch.setattr(self.module, "platform", "darwin")
         monkeypatch.setattr(self.module, "getloadavg", lambda: (1.0, 2.0, 5.324))
         monkeypatch.setattr(self.module, "cpu_count", lambda: 8)
+        for name, constant in PROGRAMS:
+            monkeypatch.setattr(self.module, constant, str(self.bin / name), raising=False)
+        self.paths = {101: "/System/Library/Invented/fseventsd"}
+        monkeypatch.setattr(self.module, "path_of", lambda pid: self.paths.get(pid), raising=False)
         self.says("top", TOP)
         self.says("sysctl", SWAP)
         self.says("ps-ucomm", "fseventsd\n")
@@ -65,46 +72,181 @@ def mac(tmp_path, monkeypatch):
     return Mac(tmp_path, monkeypatch)
 
 
+@MEND
 def test_one_reading_is_one_line_and_the_programs_are_asked_with_fixed_arguments(mac):
     assert mac.run() == (0, LINE, "")
-    assert mac.calls() == [
-        "top -l 1 -o mem -n 5 -stats pid,mem",
-        "ps -o ucomm= -p 101",
-        "ps -o comm= -p 101",
-        "sysctl -n vm.swapusage",
-    ]
+    assert mac.calls() == ["top -l 1 -o mem -n 5 -stats pid,mem", "sysctl -n vm.swapusage"]
     assert list(mac.work.iterdir()) == []
 
 
+@MEND
 @pytest.mark.parametrize(
-    "ucomm,comm,shown",
+    "path,shown",
     [
-        ("Claude Helper (R\n", "/A B/Claude Helper (Renderer)\n", "Claude Helper (Renderer)"),
-        ("sleep           \n", "/Users/someone/fake title --token=abc123\n", "sleep"),
-        ("com.apple.Virtua\n", "/x/com.apple.Virtualization.Machine --key=abc123\n",
-         "com.apple.Virtualization.Machine"),
-        ("node\n", "node /Users/someone/server.js --token=abc123\n", "node"),
-        ("zsh\n", "-zsh\n", "zsh"),
+        ("/A B/My App.app/Contents/MacOS/My App Helper (Renderer)", "My App Helper (Renderer)"),
+        ("/opt/invented/my-long-server-xyz", "my-long-server-xyz"),
+        ("/opt/invented/Größe", "Größe"),
+        ("/opt/invented/" + "n" * 200, "n" * 80),
     ],
 )
-def test_the_name_is_the_programs_own_and_nothing_written_over_it(mac, ucomm, comm, shown):
-    mac.says("ps-ucomm", ucomm)
-    mac.says("ps-comm", comm)
+def test_the_name_is_the_program_files_own_and_nothing_the_program_wrote(mac, path, shown):
+    mac.paths = {101: path}
+    mac.says("ps-ucomm", "my-long-server-x\n")
+    mac.says("ps-comm", "my-long-server-xyz: invented user pat@example.com db=secretname\n")
     code, out, err = mac.run("--log", "load.tsv", "--program-mark", "1")
     assert code == 0 and "largest program: %s, 19.0 GB\n" % shown in out
-    everything = out + err + (mac.work / "load.tsv").read_text()
-    assert "someone" not in everything and "abc123" not in everything
+    everything = out + err + (mac.work / "load.tsv").read_text(encoding="utf-8")
+    assert "example.com" not in everything and "secretname" not in everything
+    assert [call for call in mac.calls() if call.startswith("ps ")] == []
 
 
-@pytest.mark.parametrize("key", ["ps-ucomm", "ps-comm"])
-def test_a_program_that_ps_cannot_name(mac, key):
-    (mac.stub / key).unlink()
+@MEND
+def test_where_the_system_gives_no_path_the_short_name_alone_is_used(mac):
+    mac.paths = {}
+    mac.says("ps-ucomm", "my-long-server-x\n")
+    mac.says("ps-comm", "my-long-server-xyz: invented user pat@example.com\n")
+    code, out, _ = mac.run()
+    assert code == 0 and "largest program: my-long-server-x, 19.0 GB" in out
+    assert "ps -o comm= -p 101" not in mac.calls()
+
+
+@MEND
+def test_the_systems_own_process_0_has_its_name_without_being_asked(mac):
+    mac.says("top", "PID    MEM\n0    19G\n")
+    mac.paths = {}
+    code, out, _ = mac.run()
+    assert code == 0 and "largest program: kernel_task, 19.0 GB" in out
+    assert [call for call in mac.calls() if call.startswith("ps ")] == []
+
+
+def test_a_program_that_cannot_be_named(mac):
+    mac.paths = {}
+    (mac.stub / "ps-ucomm").unlink()
     code, out, err = mac.run()
-    if key == "ps-comm":
-        assert code == 0 and "largest program: fseventsd, 19.0 GB" in out
-    else:
-        assert code == 1 and "largest program: name unknown, 19.0 GB" in out
-        assert "mac-state: the largest program's name could not be read" in err
+    assert code == 1 and "largest program: name unknown, 19.0 GB" in out
+    assert "mac-state: the largest program's name could not be read" in err
+
+
+class Libproc:
+    def __init__(self, path):
+        self.path = path
+
+    def proc_pidpath(self, pid, buffer, size):
+        assert size == 4096
+        buffer.value = self.path
+        return len(self.path)
+
+
+@MEND
+@pytest.mark.parametrize("given,read", [("/x/Größe".encode(), "/x/Größe"), (b"", None)])
+def test_the_path_is_asked_of_the_systems_library(monkeypatch, given, read):
+    module = importlib.import_module("lobstertools.macstate")
+    monkeypatch.setattr(module, "library", lambda: Libproc(given))
+    assert module.path_of(101) == read
+
+
+@MEND
+def test_without_the_library_there_is_no_path(monkeypatch):
+    module = importlib.import_module("lobstertools.macstate")
+
+    def missing():
+        raise OSError("no such library")
+
+    monkeypatch.setattr(module, "library", missing)
+    assert module.path_of(101) is None
+
+
+@MEND
+def test_the_three_programs_are_named_by_their_full_paths():
+    module = importlib.import_module("lobstertools.macstate")
+    assert (module.TOP_PATH, module.PS_PATH, module.SYSCTL_PATH) == (
+        "/usr/bin/top", "/bin/ps", "/usr/sbin/sysctl")
+
+
+@MEND
+def test_only_ps_is_asked_in_a_setting_that_keeps_other_alphabets(mac, monkeypatch):
+    real, settings = subprocess.run, {}
+
+    def record(args, **kwargs):
+        settings[os.path.basename(args[0])] = (kwargs["env"]["LC_ALL"], kwargs["encoding"])
+        return real(args, **kwargs)
+
+    monkeypatch.setattr(mac.module.subprocess, "run", record)
+    mac.paths = {}
+    assert mac.run()[0] == 0
+    assert settings == {"top": ("C", "utf-8"), "sysctl": ("C", "utf-8"),
+                        "ps": ("en_US.UTF-8", "utf-8")}
+
+
+@MEND
+def test_a_row_goes_on_a_line_of_its_own_after_one_that_was_cut(mac):
+    (mac.work / "load.tsv").write_text("half a row")
+    assert mac.run("--log", "load.tsv")[0] == 0
+    assert (mac.work / "load.tsv").read_text().startswith("half a row\n2026-12-26T02:10:00Z\t")
+
+
+@MEND
+def test_a_row_only_partly_written_is_said_with_how_much(mac, monkeypatch):
+    real = os.write
+    monkeypatch.setattr(mac.module.os, "write", lambda fd, data: real(fd, data[:10]))
+    code, out, err = mac.run("--log", "load.tsv")
+    assert (code, out) == (3, LINE)
+    assert "10 of the row's " in err and "are at its end" in err
+    assert (mac.work / "load.tsv").read_text() == "2026-12-26"
+
+
+@MEND
+def test_a_stop_from_the_keyboard_is_a_sentence(mac, monkeypatch):
+    def stop():
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(mac.module, "getloadavg", stop)
+    try:
+        ran = mac.run()
+    except KeyboardInterrupt:
+        pytest.fail("the stop was not caught")   # or pytest takes it for its own
+    assert ran == (130, "", "mac-state: stopped.\n")
+
+
+@MEND
+def test_a_name_the_output_cannot_write_is_still_said(mac):
+    mac.paths = {101: "/opt/invented/Größe"}
+    raw = io.BytesIO()
+    out = io.TextIOWrapper(raw, encoding="ascii")
+    with contextlib.redirect_stdout(out):
+        code = mac.module.main(["--program-mark", "1"])
+    out.flush()
+    assert code == 0 and b"largest program: Gr??e, 19.0 GB\n" in raw.getvalue()
+
+
+@MEND
+def test_the_lines_are_sent_on_before_the_log_is_opened(mac, monkeypatch):
+    class Out(io.StringIO):
+        flushed = ""
+
+        def flush(self):
+            self.flushed = self.getvalue()
+
+    out, seen = Out(), []
+    monkeypatch.setattr(mac.module, "add_to_log", lambda *_: seen.append(out.flushed) or True)
+    with contextlib.redirect_stdout(out):
+        mac.module.main(["--log", "load.tsv", "--program-mark", "1"])
+    assert "TELL SQUIRREL:" in seen[0]
+
+
+@MEND
+def test_a_mark_that_cannot_be_checked_is_told(mac):
+    mac.says("top", "nonsense\n")
+    code, out, _ = mac.run("--program-mark", "10")
+    assert code == 1
+    assert TELL + ("a mark could not be checked: the program mark of 10 GB "
+                   "(the largest program is unknown).") in out
+
+
+def test_the_swap_is_under_no_mark_so_its_loss_tells_nobody(mac):
+    mac.says("sysctl", "nonsense\n")
+    code, out, _ = mac.run("--load-mark", "10", "--program-mark", "20")
+    assert code == 1 and "TELL SQUIRREL" not in out
 
 
 @pytest.mark.parametrize(
@@ -139,6 +281,7 @@ def test_a_program_that_hangs_is_given_up_on(mac, monkeypatch):
     assert code == 1 and "swap unknown" in out and "gave no answer in 60 s" in err
 
 
+@MEND
 def test_a_load_and_cores_that_cannot_be_read_are_unknown(mac, monkeypatch):
     def none():
         raise OSError("no load")
@@ -147,15 +290,16 @@ def test_a_load_and_cores_that_cannot_be_read_are_unknown(mac, monkeypatch):
     monkeypatch.setattr(mac.module, "cpu_count", lambda: None)
     code, out, err = mac.run("--load-mark", "1")
     assert code == 1 and "load unknown (15 min average) on an unknown number of cores" in out
-    assert "TELL SQUIRREL" not in out and "the load average could not be read" in err
+    assert TELL + "a mark could not be checked: the load mark of 1 (the 15-minute average is unknown)." in out
+    assert "the load average could not be read" in err
 
 
+@MEND
 def test_a_passed_mark_gives_a_second_line_and_still_exits_0(mac):
     code, out, err = mac.run("--load-mark", "4", "--program-mark", "10")
     assert (code, err) == (0, "")
     assert out == LINE + (
-        "TELL SQUIRREL: the Mac's load is past a mark: "
-        "the 15-minute average 5.32 is 1.32 over the load mark of 4; "
+        TELL + "a mark is passed: the 15-minute average 5.32 is 1.32 over the load mark of 4; "
         "fseventsd, at 19.0 GB, is 9.00 GB over the program mark of 10 GB.\n"
     )
 
@@ -199,6 +343,7 @@ def test_a_log_that_cannot_be_written_is_said_after_the_reading(mac):
     assert "Traceback" not in err and list(mac.work.iterdir()) == []
 
 
+@MEND
 def test_json_carries_the_figures_and_the_second_line(mac):
     code, out, err = mac.run("--json", "--program-mark", "10")
     assert (code, err) == (0, "")
@@ -206,8 +351,8 @@ def test_json_carries_the_figures_and_the_second_line(mac):
     assert json.loads(out) == {
         "load_15_min": 5.32, "cores": 8, "swap_used_gb": 4.3, "swap_total_gb": 5.0,
         "largest_program": "fseventsd", "largest_program_gb": 19.0,
-        "tell": "TELL SQUIRREL: the Mac's load is past a mark: "
-                "fseventsd, at 19.0 GB, is 9.00 GB over the program mark of 10 GB.",
+        "tell": TELL + "a mark is passed: fseventsd, at 19.0 GB, is 9.00 GB over the program "
+                "mark of 10 GB.",
     }
 
 
@@ -217,13 +362,17 @@ def test_it_says_it_reads_only_a_mac(mac, monkeypatch):
     assert (code, out) == (1, "") and "run it on the Mac" in err and mac.calls() == []
 
 
+@MEND
 @pytest.mark.parametrize(
     "args",
-    [["rm", "-rf", "/"], ["top"], ["sysctl", "-w", "a=1"], ["ps", "-o", "command=", "-p", "1"],
-     ["ps", "-o", "comm=", "-p", "1; ls"]],
+    [["rm", "-rf", "/"], ["TOP"], ["SYSCTL", "-w", "a=1"], ["PS", "-o", "command=", "-p", "1"],
+     ["PS", "-o", "comm=", "-p", "1"], ["PS", "-o", "ucomm=", "-p", "1; ls"],
+     ["ps", "-o", "ucomm=", "-p", "1"]],
 )
 def test_only_the_three_readings_can_be_run(mac, args):
-    with pytest.raises(AssertionError):
+    args = [{"TOP": mac.module.TOP_PATH, "PS": mac.module.PS_PATH,
+             "SYSCTL": mac.module.SYSCTL_PATH}.get(args[0], args[0])] + args[1:]
+    with pytest.raises(ValueError):
         mac.module.run_program(args)
     assert mac.calls() == []
 

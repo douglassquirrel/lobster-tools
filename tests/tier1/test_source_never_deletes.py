@@ -259,3 +259,9 @@ def test_near_tests_asks_git_only_through_check_pys_run_git():
     source = (PACKAGE / "lobstertools" / "neartests.py").read_text("utf-8")
     assert "run_git(" in source and not RUNS.search(source) and not DELETE.search(source)
     assert "import_module(" not in source and "exec(" not in source
+
+
+def test_macstate_py_runs_a_program_only_inside_run_program():
+    assert runs_outside("macstate.py", "run_program") == []
+    assert re.findall(r"subprocess\.(?!DEVNULL|STDOUT|PIPE|TimeoutExpired)\w+\(?", (PACKAGE / "lobstertools" / "macstate.py").read_text("utf-8")) == [
+        "subprocess.run("]
