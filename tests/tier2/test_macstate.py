@@ -232,7 +232,6 @@ def test_the_lines_are_sent_on_before_the_log_is_opened(mac, monkeypatch):
     assert "TELL SQUIRREL:" in seen[0]
 
 
-@MEND
 def test_a_mark_that_cannot_be_checked_is_told(mac):
     mac.says("top", "nonsense\n")
     code, out, _ = mac.run("--program-mark", "10")
@@ -279,7 +278,6 @@ def test_a_program_that_hangs_is_given_up_on(mac, monkeypatch):
     assert code == 1 and "swap unknown" in out and "gave no answer in 60 s" in err
 
 
-@MEND
 def test_a_load_and_cores_that_cannot_be_read_are_unknown(mac, monkeypatch):
     def none():
         raise OSError("no load")
@@ -292,7 +290,6 @@ def test_a_load_and_cores_that_cannot_be_read_are_unknown(mac, monkeypatch):
     assert "the load average could not be read" in err
 
 
-@MEND
 def test_a_passed_mark_gives_a_second_line_and_still_exits_0(mac):
     code, out, err = mac.run("--load-mark", "4", "--program-mark", "10")
     assert (code, err) == (0, "")
@@ -341,7 +338,6 @@ def test_a_log_that_cannot_be_written_is_said_after_the_reading(mac):
     assert "Traceback" not in err and list(mac.work.iterdir()) == []
 
 
-@MEND
 def test_json_carries_the_figures_and_the_second_line(mac):
     code, out, err = mac.run("--json", "--program-mark", "10")
     assert (code, err) == (0, "")

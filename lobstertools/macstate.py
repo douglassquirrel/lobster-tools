@@ -155,12 +155,30 @@ def program_clause(reading: Reading, mark: float | None) -> str | None:
             f"over the program mark of {mark:g} GB")
 
 
+def unchecked_clauses(reading: Reading, load_mark: float | None,
+                      program_mark: float | None) -> list[str]:
+    """A clause for each mark given whose figure could not be read, so it could not be checked."""
+    clauses = []
+    if load_mark is not None and reading.load is None:
+        clauses.append(f"the load mark of {load_mark:g} (the 15-minute average is unknown)")
+    if program_mark is not None and reading.program_bytes is None:
+        clauses.append(f"the program mark of {program_mark:g} GB "
+                       "(the largest program is unknown)")
+    return clauses
+
+
 def tell(reading: Reading, load_mark: float | None, program_mark: float | None) -> str | None:
     clauses = [load_clause(reading, load_mark), program_clause(reading, program_mark)]
     passed = [clause for clause in clauses if clause is not None]
-    if not passed:
+    unchecked = unchecked_clauses(reading, load_mark, program_mark)
+    parts = []
+    if passed:
+        parts.append("a mark is passed: " + "; ".join(passed))
+    if unchecked:
+        parts.append("a mark could not be checked: " + "; ".join(unchecked))
+    if not parts:
         return None
-    return "TELL SQUIRREL: the Mac's load is past a mark: " + "; ".join(passed) + "."
+    return "TELL SQUIRREL: the Mac's load: " + "; ".join(parts) + "."
 
 
 def log_row(when: str, reading: Reading) -> str:
