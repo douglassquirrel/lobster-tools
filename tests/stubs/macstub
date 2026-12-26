@@ -1,0 +1,14 @@
+#!/bin/sh
+# Stand-in for macOS's top, sysctl and ps, in mac-state's tests (tests/tier2/test_macstate.py).
+# Linked onto a test's PATH under each of those names; never written by a test. Adds its name and
+# arguments as one line to $MACSTUB_DIR/calls. Prints the file $MACSTUB_DIR/KEY, where KEY is top,
+# sysctl, or ps-ucomm / ps-comm by the column ps was asked for; with no such file it exits 1, and
+# with KEY.exit it exits with that number. Every output is invented by the test that wrote it.
+d=$MACSTUB_DIR
+name=${0##*/}
+printf '%s %s\n' "$name" "$*" >> "$d/calls"
+if [ "$name" = ps ]; then name=ps-${2%=}; fi
+[ -f "$d/$name" ] || exit 1
+cat "$d/$name"
+if [ -f "$d/$name.exit" ]; then exit "$(cat "$d/$name.exit")"; fi
+exit 0
