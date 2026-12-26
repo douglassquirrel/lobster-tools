@@ -274,3 +274,22 @@ def test_after_two_dashes_the_whole_list_is_never_run(claw):
 def test_what_the_callers_misread_calls_misread_is_not_understood(claw):
     with pytest.raises(typed().Failed, match="not understood"):
         claw.type(claw.line + "close", vouched(claw, "dry"), misread=lambda code, out, err: code == 3)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("given", ["string", "path"])
+def test_one_path_given_without_its_comma_is_one_path(claw, tmp_path, given):
+    of = claw.path if given == "string" else pathlib.Path(claw.path)
+    claw.type(claw.line + "stop --name x", typed().DryRun(of=of))
+    os.symlink(str(STUBS / "typedrm"), str(tmp_path / "rm"))
+    with pytest.raises(typed().Refused, match="vouched"):
+        claw.type("%s x" % (tmp_path / "rm"), typed().DryRun(of=of))
+    assert claw.left() == ["started"]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("root", ["/", "//", "a claw", ".", "", "~/claw"])
+def test_the_whole_disk_or_no_whole_path_cannot_be_vouched_for(claw, root):
+    with pytest.raises(typed().Refused, match="whole path"):
+        claw.type(claw.line + "stop --name x", typed().Harmless(of=(root,)))
+    assert claw.left() == []
