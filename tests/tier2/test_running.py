@@ -589,7 +589,7 @@ def test_the_readmes_example_removes_nothing_while_something_may_be_writing_and_
     import types
 
     from lobstertools import running
-    text = pathlib.Path(ROOT, "README.md").read_text("utf-8").split("**`running.py`** runs a program")[1]
+    text = pathlib.Path(ROOT, "FILES-FOR-OTHER-PROJECTS.md").read_text("utf-8").split("**`running.py`** runs a program")[1]
     example = text.split("```python\n")[1].split("\ndone = ")[0]
     done = []
     names = {"sys": sys, "running": types.SimpleNamespace(LEFT=running.LEFT, say=lambda ended: done.append("say"), clear_up=lambda *given, **options: done.append("clear up"))}
