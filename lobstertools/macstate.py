@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import stat
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -300,14 +301,32 @@ def parse(argv):
     return args
 
 
+def ends_mid_line(fd: int) -> bool:
+    """True when the file has something in it and does not end with a line break."""
+    found = os.fstat(fd)
+    if not stat.S_ISREG(found.st_mode) or not found.st_size:
+        return False
+    os.lseek(fd, -1, os.SEEK_END)
+    return os.read(fd, 1) != b"\n"
+
+
 def add_to_log(path: str, reading: Reading) -> bool:
+    """One row, in one write (as `append` in diary.py), on a line of its own."""
     when = clock().astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
-        with open(path, "a", encoding="utf-8") as log:
-            log.write(log_row(when, reading))
+        fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o666)
+        try:
+            row = (b"\n" if ends_mid_line(fd) else b"") + log_row(when, reading).encode("utf-8")
+            written = os.write(fd, row)
+        finally:
+            os.close(fd)
     except OSError as error:
         say("the reading was not added to %s: %s. Give a file in a folder that exists and can be "
-            "written." % (path, error.strerror))
+            "read and written." % (path, error.strerror))
+        return False
+    if written != len(row):
+        say("only part of the reading was added to %s: %d of the row's %d bytes are at its end. "
+            "Is the disk full?" % (path, written, len(row)))
         return False
     return True
 

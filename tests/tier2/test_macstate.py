@@ -178,14 +178,12 @@ def test_only_ps_is_asked_in_a_setting_that_keeps_other_alphabets(mac, monkeypat
                         "ps": ("en_US.UTF-8", "utf-8")}
 
 
-@MEND
 def test_a_row_goes_on_a_line_of_its_own_after_one_that_was_cut(mac):
     (mac.work / "load.tsv").write_text("half a row")
     assert mac.run("--log", "load.tsv")[0] == 0
     assert (mac.work / "load.tsv").read_text().startswith("half a row\n2026-12-26T02:10:00Z\t")
 
 
-@MEND
 def test_a_row_only_partly_written_is_said_with_how_much(mac, monkeypatch):
     real = os.write
     monkeypatch.setattr(mac.module.os, "write", lambda fd, data: real(fd, data[:10]))
