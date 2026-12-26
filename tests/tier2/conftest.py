@@ -12,6 +12,12 @@ from lobstertools import mail
 NOW = "2026-10-10T10:00:00+01:00"
 
 
+@pytest.fixture(autouse=True)
+def the_usual_claude_folder(monkeypatch):
+    """The suite may itself be run by a second account's session: no test reads that account's folder."""
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+
+
 @pytest.fixture
 def root(tmp_path):
     return tmp_path / "mail"

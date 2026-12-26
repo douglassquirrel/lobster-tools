@@ -321,3 +321,49 @@ def test_the_file_itself_runs(desk):
                           timeout=30)
     assert (done.returncode, done.stdout, done.stderr) == (
         1, shows("claude-sonnet-5-5", "high", "lower"), "")
+
+
+# CLAUDE_CONFIG_DIR: a second account's own folder (bernstein's Request 154)
+
+def second_account(desk, monkeypatch):
+    """The desk's transcripts from now on go to another account's folder, which the variable names."""
+    folder = desk.tmp / "second-account"
+    (folder / "projects").mkdir(parents=True)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(folder))
+    desk.projects = folder / "projects"
+    return folder
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_transcript_is_read_from_the_folder_the_variable_names_and_not_the_usual_one(desk, monkeypatch):
+    desk.transcript(reply("claude-haiku-5-5", "low"))
+    second_account(desk, monkeypatch)
+    desk.transcript(reply())
+    assert desk.run() == (0, "The transcript shows claude-opus-5-5 at high; lobster.conf asks for opus at high: passes.\n", "")
+
+
+@pytest.mark.parametrize("value", [None, ""])
+def test_with_the_variable_unset_or_empty_every_line_is_as_before(desk, monkeypatch, value):
+    if value is not None:
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", value)
+    cannot(desk, "no transcript of this session was found in %s" % (desk.home / ".claude" / "projects"))
+    desk.transcript(reply())
+    assert desk.run() == (0, "The transcript shows claude-opus-5-5 at high; lobster.conf asks for opus at high: passes.\n", "")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_transcript_only_in_the_usual_folder_is_not_found_when_the_variable_names_another(desk, monkeypatch):
+    desk.transcript(reply())
+    folder = second_account(desk, monkeypatch)
+    cannot(desk, "no transcript of this session was found in %s" % (folder / "projects"))
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("kind", ["missing", "a file"])
+def test_a_variable_that_names_no_folder_is_said_and_the_usual_one_is_not_read(desk, monkeypatch, kind):
+    desk.transcript(reply())
+    named = desk.tmp / "nowhere"
+    if kind == "a file":
+        named.write_bytes(b"x")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(named))
+    cannot(desk, "CLAUDE_CONFIG_DIR is set to %s, which is not a folder that is there" % named)

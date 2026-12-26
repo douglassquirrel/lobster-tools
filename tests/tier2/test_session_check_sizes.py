@@ -284,3 +284,32 @@ def test_a_blob_whose_commit_git_does_not_name_is_said_without_one(env):
     _, out, _ = env.run("start")
     assert tell(out) == [("git, garden-tools-code/garden-tools: GitHub will refuse a push of this "
                           "history: server-log/day.log is 120.0 MB (1 version in the history)")]
+
+
+# CLAUDE_CONFIG_DIR: a second account's own folder (bernstein's Request 154)
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_memory_measured_is_that_of_the_folder_the_variable_names(env, monkeypatch, tmp_path):
+    from lobstertools import sizes
+    usual = memory_folder(env)
+    usual.mkdir(parents=True)
+    (usual / "MEMORY.md").write_bytes(b"m" * 5000)
+    second = tmp_path / "second-account" / "projects" / sizes.memory_folder_name(str(env.project)) / "memory"
+    second.mkdir(parents=True)
+    (second / "MEMORY.md").write_bytes(b"m" * 700)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "second-account"))
+    _code, out, _ = env.run("start")
+    assert "the Claude Code memory: 700 bytes in 1 file" in facts(out)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_variable_that_names_no_folder_is_told_and_no_memory_is_measured(env, monkeypatch, tmp_path):
+    usual = memory_folder(env)
+    usual.mkdir(parents=True)
+    (usual / "MEMORY.md").write_bytes(b"m" * 5000)
+    named = tmp_path / "nowhere"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(named))
+    _code, out, _ = env.run("start")
+    assert ("CLAUDE_CONFIG_DIR is set to %s, which is not a folder that is there, so the Claude Code memory "
+            "was not measured" % named) in tell(out)
+    assert not [x for x in facts(out) if "memory:" in x]
