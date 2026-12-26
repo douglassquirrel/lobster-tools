@@ -2688,8 +2688,11 @@ For a Python project in git, in any folder of it. Before the whole suite has its
 is read from the code, not remembered:
 
 ```
-job turn --under 5m -- .venv/bin/pytest $(near-tests --for-pytest)
+near-tests --for-pytest >/dev/null && job turn --under 5m -- .venv/bin/pytest $(near-tests --for-pytest)
 ```
+
+The first call is a guard. Where `near-tests` itself fails (git refuses, an option is mistyped) it prints nothing, and `pytest`,
+given no file, would run the whole suite, without waiting for a turn.
 
 It prints the test files that lead to a changed file, one a line, as named from the folder you are in. What changed is what is not committed; with
 `--since COMMIT`, what was committed since as well; or the FILEs you name, and git is not asked what changed. It runs nothing of the project's, and
@@ -3463,6 +3466,8 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
 - 26 December 2026: `commit-green --detached` commits on a commit checked out and no branch, in the main checkout or a linked
   worktree, unless a rebase, merge, cherry-pick, revert or bisect is under way there; its last line gives the commit's full id.
   Nothing changes without the flag.
+- 26 December 2026: `near-tests`: when it fails it prints nothing, so `pytest $(near-tests --for-pytest)` alone runs the whole suite. Until
+  that is mended, type `near-tests --for-pytest >/dev/null && job turn --under 5m -- .venv/bin/pytest $(near-tests --for-pytest)`.
 
 
 ## Contributing
