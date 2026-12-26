@@ -2689,11 +2689,12 @@ For a Python project in git, in any folder of it. Before the whole suite has its
 is read from the code, not remembered:
 
 ```
-job turn --under 5m -- .venv/bin/pytest $(near-tests --for-pytest)
+near-tests --for-pytest >/dev/null && job turn --under 5m -- .venv/bin/pytest $(near-tests --for-pytest)
 ```
 
-With `--for-pytest`, a refusal, error or interrupt gives pytest a missing path, so it stops. The exit status of
-`near-tests` still reports the failure when the command is run on its own.
+With `--for-pytest`, a refusal, error or interrupt of `near-tests` gives pytest a missing path, so it stops. The first call is for a
+`near-tests` that does not start at all (not on the PATH, a mistyped path): then nothing is printed, and `pytest`, given no file,
+would run the whole suite, without waiting for a turn.
 
 It prints the test files that lead to a changed file, one a line, as named from the folder you are in. What changed is what is not committed; with
 `--since COMMIT`, what was committed since as well; or the FILEs you name, and git is not asked what changed. It runs nothing of the project's, and
@@ -3475,7 +3476,9 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
 - 26 December 2026: `commit-green --detached` commits on a commit checked out and no branch, in the main checkout or a linked
   worktree, unless a rebase, merge, cherry-pick, revert or bisect is under way there; its last line gives the commit's full id.
   Nothing changes without the flag.
-- 26 December 2026: `near-tests --for-pytest` gives pytest a missing path on failure. Server reports now follow names as well as imports, and test selection follows more conftest dependencies, `python -m` entry points, namespace packages and `*_test.py` files.
+- 26 December 2026: `near-tests --for-pytest` gives pytest a missing path on failure. Keep typing the first call before it: it is for a
+  `near-tests` that does not start. Server reports now follow names as well as imports, and test selection follows more conftest
+  dependencies, `python -m` entry points, namespace packages and `*_test.py` files.
 
 
 ## Contributing
