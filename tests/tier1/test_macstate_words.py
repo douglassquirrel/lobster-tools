@@ -12,8 +12,8 @@ def ms():
 
 
 def reading(**changes):
-    figures = dict(load=5.324, cores=8, swap_used=int(4.3 * G), swap_total=5 * G,
-                   program="Some Program", program_bytes=2 * G)
+    figures = {"load": 5.324, "cores": 8, "swap_used": int(4.3 * G), "swap_total": 5 * G,
+                   "program": "Some Program", "program_bytes": 2 * G}
     figures.update(changes)
     return ms().Reading(**figures)
 
@@ -28,12 +28,12 @@ def test_the_line_gives_the_three_figures():
 @pytest.mark.parametrize(
     "changes,piece",
     [
-        (dict(load=None), "load unknown (15 min average) on 8 cores; "),
-        (dict(cores=None), "load 5.32 (15 min average) on an unknown number of cores; "),
-        (dict(swap_used=None, swap_total=None), "; swap unknown; "),
-        (dict(program=None, program_bytes=None), "; largest program: unknown"),
-        (dict(program=None), "; largest program: name unknown, 2.0 GB"),
-        (dict(swap_used=0, swap_total=0), "; swap 0.0 GB used of 0.0 GB; "),
+        ({"load": None}, "load unknown (15 min average) on 8 cores; "),
+        ({"cores": None}, "load 5.32 (15 min average) on an unknown number of cores; "),
+        ({"swap_used": None, "swap_total": None}, "; swap unknown; "),
+        ({"program": None, "program_bytes": None}, "; largest program: unknown"),
+        ({"program": None}, "; largest program: name unknown, 2.0 GB"),
+        ({"swap_used": 0, "swap_total": 0}, "; swap 0.0 GB used of 0.0 GB; "),
     ],
 )
 def test_a_figure_that_cannot_be_read_is_said_and_the_others_are_given(changes, piece):
