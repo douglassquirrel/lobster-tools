@@ -1,6 +1,10 @@
 """An intentional detached checkout can commit when its tests are green."""
 import contextlib
 import io
+import os
+import pathlib
+import subprocess
+import sys
 
 import pytest
 from green_helpers import MARK, Den
@@ -80,12 +84,18 @@ def test_detached_flag_on_a_branch_is_refused(den):
     only_git_ran(den)
 
 
-@pytest.mark.parametrize(("name", "directory", "absolute"), [
-    ("rebase-merge", True, True), ("rebase-apply", True, False), ("MERGE_HEAD", False, True),
-    ("CHERRY_PICK_HEAD", False, False), ("REVERT_HEAD", False, True), ("sequencer", True, False),
-    ("BISECT_LOG", False, False),
+def under_way(what):
+    return "commit-green: %s is under way here; nothing is committed\n" % what
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize(("name", "directory", "absolute", "what"), [
+    ("rebase-merge", True, True, "a rebase"), ("rebase-apply", True, False, "a rebase or git am"),
+    ("MERGE_HEAD", False, True, "a merge"), ("CHERRY_PICK_HEAD", False, False, "a cherry-pick"),
+    ("REVERT_HEAD", False, True, "a revert"), ("sequencer", True, False, "a cherry-pick or revert of several commits"),
+    ("BISECT_LOG", False, False, "a bisect"),
 ])
-def test_an_operation_in_this_worktree_is_refused(den, monkeypatch, name, directory, absolute):
+def test_an_operation_in_this_worktree_is_refused(den, monkeypatch, name, directory, absolute, what):
     folder = den.top / ".git" / "worktrees" / "linked"
     folder.mkdir(parents=True)
     path = folder / name
@@ -95,14 +105,15 @@ def test_an_operation_in_this_worktree_is_refused(den, monkeypatch, name, direct
         path.touch()
     den.toy.git_paths[name] = str(path if absolute else path.relative_to(den.top))
     monkeypatch.chdir(den.top / "tests")
-    assert refused(den, "--detached", "-m", "f", "../code.py", "--", "test_x.py", code=4) == REFUSED
+    assert refused(den, "--detached", "-m", "f", "../code.py", "--", "test_x.py", code=4) == under_way(what)
     assert ["git", "rev-parse", "--git-path", name] in den.toy.calls
     only_git_ran(den)
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_operation_started_during_pytest_is_refused(den):
     den.toy.while_testing = (den.top / ".git" / "rebase-merge").mkdir
-    assert refused(den, "--detached", *ARGS, code=4) == REFUSED + BACK
+    assert refused(den, "--detached", *ARGS, code=4) == under_way("a rebase") + BACK
 
 
 @pytest.mark.parametrize("change", ["branch", "commit"])
@@ -162,16 +173,48 @@ class Gone(io.StringIO):
         raise OSError(5, "Input/output error")
 
 
-@pytest.mark.parametrize(("flags", "commits"), [((), 1), (("--dry-run",), 0)])
-def test_a_reader_gone_before_the_last_line_leaves_the_exit_code_as_it_was(den, flags, commits):
-    with contextlib.redirect_stdout(GoneAtTheLast()), contextlib.redirect_stderr(io.StringIO()):
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize(("flags", "commits", "said"), [
+    ((), 1, "commit-green: " + KEEP), (("--dry-run",), 0, BACK + "commit-green: It would be on no branch.\n")])
+def test_a_reader_gone_before_the_last_line_is_told_on_stderr_and_the_exit_code_stands(den, flags, commits, said):
+    err = io.StringIO()
+    with contextlib.redirect_stdout(GoneAtTheLast()), contextlib.redirect_stderr(err):
         code = den.main(["--detached", *flags, *ARGS])
-    assert (code, len(den.toy.commits)) == (0, commits)
+    assert (code, len(den.toy.commits), err.getvalue()) == (0, commits, said)
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_terminal_gone_as_the_commit_is_said_ends_with_the_commit_made(den):
     said = io.StringIO()
     with contextlib.redirect_stdout(Gone()), contextlib.redirect_stderr(said):
         code = den.main(["--detached", *ARGS])
     assert (code, len(den.toy.commits)) == (1, 1)
-    assert said.getvalue() == "commit-green: the project: Input/output error, after the commit was made\n"
+    assert said.getvalue() == "commit-green: the project: Input/output error, after the commit was made\ncommit-green: " + KEEP
+
+
+# A real process: what Python writes out as it ends, and ends with 120 over, is not seen by a test of main()
+
+CHILD = """import sys, types
+from lobstertools import green
+print("Committed abc0001 on no branch: f")
+green.told(types.SimpleNamespace(committed_id="%s", would_commit=False))
+sys.exit(1)
+""" % FULL
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("gone", ["a pipe whose reader has ended", "closed"])
+def test_in_a_real_process_the_id_is_said_on_stderr_and_the_exit_code_stands(gone):
+    env = dict(os.environ, PYTHONPATH=str(pathlib.Path(__file__).resolve().parents[2]), PYTHONDONTWRITEBYTECODE="1")
+    argv, out = [sys.executable, "-c", CHILD], subprocess.DEVNULL
+    if gone == "closed":
+        argv = ["/bin/sh", "-c", 'exec "$0" -c "$1" >&-', sys.executable, CHILD]
+    else:
+        reads, out = os.pipe()
+        os.close(reads)
+    try:
+        done = subprocess.run(argv, env=env, stdout=out, stderr=subprocess.PIPE, text=True, check=False)
+    finally:
+        if out != subprocess.DEVNULL:
+            os.close(out)
+    assert (done.returncode, done.stderr) == (1, "commit-green: " + KEEP)
