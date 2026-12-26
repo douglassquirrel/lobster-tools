@@ -12,6 +12,12 @@ def take(run, root):
     assert code == 0, err
 
 
+def a_is_there(run, root):
+    """Put a on duty, so that waiting for it has nothing more to say (test_duty_note.py)."""
+    code, _, err = run("duty", "take", "--as", "a", "--session", "s", "--root", str(root))
+    assert code == 0, err
+
+
 def status(run, root, *argv):
     return run("status", "--as", "b", "--root", str(root), *argv)
 
@@ -39,6 +45,7 @@ def four(run, root, two):
 
 def test_one_project_is_named_in_the_text_and_in_the_list(run, root, two):
     take(run, root)
+    a_is_there(run, root)
     code, out, err = waiting(run, root, "--waiting-for", "a", "which spoon")
     assert (code, err) == (0, "")
     assert out == 'Status for b set by desk at %s: "waiting for a: which spoon"\n' % SET
@@ -50,6 +57,7 @@ def test_one_project_is_named_in_the_text_and_in_the_list(run, root, two):
 
 def test_the_user_and_a_project_together_in_the_order_given(run, root, two):
     take(run, root)
+    a_is_there(run, root)
     code, out, _ = waiting(run, root, "--waiting-for", "user", "--waiting-for", "a",
                            "which spoon", "--json")
     assert code == 0

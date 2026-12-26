@@ -22,7 +22,7 @@ def desk(run, root, two):
 
 @pytest.fixture
 def at(monkeypatch):
-    return lambda stamp: monkeypatch.setenv("LOBSTER_MAIL_NOW", stamp)
+    return lambda stamp: monkeypatch.setenv("LOBSTER_MAIL_NOW", stamp.replace("Z", "+00:00"))
 
 
 def waiting(run, root, *names, extra=()):
