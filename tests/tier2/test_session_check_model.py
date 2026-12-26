@@ -334,7 +334,6 @@ def second_account(desk, monkeypatch):
     return folder
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_transcript_is_read_from_the_folder_the_variable_names_and_not_the_usual_one(desk, monkeypatch):
     desk.transcript(reply("claude-haiku-5-5", "low"))
     second_account(desk, monkeypatch)
@@ -351,14 +350,12 @@ def test_with_the_variable_unset_or_empty_every_line_is_as_before(desk, monkeypa
     assert desk.run() == (0, "The transcript shows claude-opus-5-5 at high; lobster.conf asks for opus at high: passes.\n", "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_transcript_only_in_the_usual_folder_is_not_found_when_the_variable_names_another(desk, monkeypatch):
     desk.transcript(reply())
     folder = second_account(desk, monkeypatch)
     cannot(desk, "no transcript of this session was found in %s" % (folder / "projects"))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("kind", ["missing", "a file"])
 def test_a_variable_that_names_no_folder_is_said_and_the_usual_one_is_not_read(desk, monkeypatch, kind):
     desk.transcript(reply())

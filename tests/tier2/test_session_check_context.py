@@ -325,7 +325,6 @@ def test_a_transcript_that_is_there_but_not_readable_cannot_be_told(desk):
 
 # CLAUDE_CONFIG_DIR: a second account's own folder (bernstein's Request 154)
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_context_reads_the_folder_the_variable_names_for_its_own_and_a_named_transcript(desk, monkeypatch):
     desk.transcript(reply(100000))
     folder = desk.tmp / "second-account"
@@ -336,7 +335,6 @@ def test_context_reads_the_folder_the_variable_names_for_its_own_and_a_named_tra
     assert desk.run("--transcript", ID) == (0, says(300000, 30), "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_context_says_that_the_variable_names_no_folder(desk, monkeypatch):
     desk.transcript(reply(100000))
     named = desk.tmp / "nowhere"

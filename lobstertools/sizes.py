@@ -6,6 +6,8 @@ import collections
 import os
 import re
 
+from lobstertools import config
+
 DEFAULTS = (("GIT_FILE_WARN", 20000000), ("GIT_BLOB_WARN", 50000000),
             ("GIT_HISTORY_WARN", 500000000), ("CLAUDE_MD_WARN", 40000), ("MEMORY_WARN", 20000),
             ("PLAN_MD_WARN", 100000), ("DIARY_MD_WARN", 100000), ("README_MD_WARN", 250000),
@@ -139,11 +141,11 @@ def rules_md(project):
     return file_size(os.path.join(project, RULES))
 
 
-def memory(home, project):
+def memory(home, project, env=None):
     """The Claude Code memory folder of PROJECT, every file in it at any depth added up; None when
     there is no such folder."""
     for path in dict.fromkeys((os.path.abspath(project), os.path.realpath(project))):
-        folder = os.path.join(home, ".claude", "projects", memory_folder_name(path), "memory")
+        folder = os.path.join(config.claude_folder(env or {}, home), "projects", memory_folder_name(path), "memory")
         if os.path.isdir(folder):
             total = files = 0
             for where, _, names in os.walk(folder):

@@ -5,7 +5,7 @@ lines_from_the_end, newest_reply, stamp, figures_of and percent are bernstein-to
 taken over on 15 December 2026 from its `bernstein/context.py` (the conductor's `conduct status`) at
 Squirrel's word, so that this claw owns the checker and `conduct` can call it (lobster-tools'
 Request 04 asks it to); until it does, the two copies must give the same figures. What is written
-here: finding the transcript by its id under ~/.claude/projects, the window setting, the line and
+here: finding the transcript by its id under the Claude folder's projects/, the window setting, the line and
 the refusals. Nothing of the transcript is printed but the figures and the time of the reply.
 """
 import collections
@@ -14,7 +14,7 @@ import json
 import os
 import re
 
-from lobstertools import model
+from lobstertools import config, model
 
 BLOCK = 1 << 20     # a transcript can be many megabytes, and the newest reply is near its end
 
@@ -179,15 +179,18 @@ def window_of(flag, conf):
     return number
 
 
-def find(session, home, own):
-    """The one transcript with SESSION's id under HOME/.claude/projects. Never the newest of a
-    folder: two sessions in one folder would be confused. OWN: it is this session's, found by
-    CLAUDE_CODE_SESSION_ID, else one named with --transcript."""
+def find(session, env, home, own):
+    """The one transcript with SESSION's id under the Claude folder's projects/ (config.claude_folder).
+    Never the newest of a folder: two sessions in one folder would be confused. OWN: it is this
+    session's, found by CLAUDE_CODE_SESSION_ID, else one named with --transcript."""
     if not model.SESSION.match(session):
         raise CannotTell("CLAUDE_CODE_SESSION_ID is not of the form this command knows" if own else
                          "the transcript's id is not of the form this command knows (letters, "
                          "digits and hyphens)")
-    projects = os.path.join(home, ".claude", "projects")
+    try:
+        projects = os.path.join(config.claude_folder(env, home), "projects")
+    except config.ConfigError as problem:
+        raise CannotTell(str(problem)) from None
     try:
         folders = sorted(os.listdir(projects))
     except OSError:
@@ -209,8 +212,8 @@ def locate(transcript, env, home):
         if not session:
             raise CannotTell("CLAUDE_CODE_SESSION_ID is not set, so this session's transcript "
                              "cannot be found (give --transcript ID)")
-        return find(session, home, own=True)
-    return find(transcript, home, own=False)
+        return find(session, env, home, own=True)
+    return find(transcript, env, home, own=False)
 
 
 def read(transcript, env, home, measures=False):

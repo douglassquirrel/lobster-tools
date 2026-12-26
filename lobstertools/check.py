@@ -629,7 +629,11 @@ class Check:
                                  "never trimmed here)" % (sizes.RULES, sizes.thousands(rules),
                                                          sizes.thousands(limit))))
             self.add(fact("%s: %s bytes" % (sizes.RULES, sizes.thousands(rules))))
-        found = sizes.memory(self.home, self.project)
+        try:
+            found = sizes.memory(self.home, self.project, os.environ)
+        except config.ConfigError as error:
+            self.add(problem("%s, so the Claude Code memory was not measured" % error))
+            return
         if found is None:
             return
         self.sizes["memory"] = {"folder": found.folder, "bytes": found.total, "files": found.files}

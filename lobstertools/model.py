@@ -96,7 +96,10 @@ def transcript_path(env, home):
                          "be found")
     if not SESSION.match(session):
         raise CannotTell("CLAUDE_CODE_SESSION_ID is not of the form this command knows")
-    projects = os.path.join(home, ".claude", "projects")
+    try:
+        projects = os.path.join(config.claude_folder(env, home), "projects")
+    except config.ConfigError as problem:
+        raise CannotTell(str(problem)) from None
     try:
         folders = sorted(os.listdir(projects))
     except OSError:

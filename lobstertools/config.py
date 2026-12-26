@@ -41,3 +41,15 @@ def setting(name, home, *given):
     """The first value given (a flag, a variable), else NAME in the settings file, which is read only then:
     one wrong line in it must not stop those who do not need it. None when nothing names it."""
     return next(filter(None, given), None) or read_conf(home).get(name) or None
+
+
+def claude_folder(env, home):
+    """The folder Claude Code keeps an account's transcripts and memory in: CLAUDE_CONFIG_DIR when it is set and not empty, else
+    HOME/.claude. Every reader of a transcript or of the memory asks here (bernstein's Request 154). A variable that names no folder
+    raises ConfigError: falling back would read another account's."""
+    named = env.get("CLAUDE_CONFIG_DIR")
+    if not named:
+        return os.path.join(home, ".claude")
+    if not os.path.isdir(named):
+        raise ConfigError("CLAUDE_CONFIG_DIR is set to %s, which is not a folder that is there" % named)
+    return named
