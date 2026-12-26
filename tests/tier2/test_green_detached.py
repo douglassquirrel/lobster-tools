@@ -88,7 +88,6 @@ def under_way(what):
     return "commit-green: %s is under way here; nothing is committed\n" % what
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize(("name", "directory", "absolute", "what"), [
     ("rebase-merge", True, True, "a rebase"), ("rebase-apply", True, False, "a rebase or git am"),
     ("MERGE_HEAD", False, True, "a merge"), ("CHERRY_PICK_HEAD", False, False, "a cherry-pick"),
@@ -110,7 +109,6 @@ def test_an_operation_in_this_worktree_is_refused(den, monkeypatch, name, direct
     only_git_ran(den)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_operation_started_during_pytest_is_refused(den):
     den.toy.while_testing = (den.top / ".git" / "rebase-merge").mkdir
     assert refused(den, "--detached", *ARGS, code=4) == under_way("a rebase") + BACK
@@ -173,7 +171,6 @@ class Gone(io.StringIO):
         raise OSError(5, "Input/output error")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize(("flags", "commits", "said"), [
     ((), 1, "commit-green: " + KEEP), (("--dry-run",), 0, BACK + "commit-green: It would be on no branch.\n")])
 def test_a_reader_gone_before_the_last_line_is_told_on_stderr_and_the_exit_code_stands(den, flags, commits, said):
@@ -183,7 +180,6 @@ def test_a_reader_gone_before_the_last_line_is_told_on_stderr_and_the_exit_code_
     assert (code, len(den.toy.commits), err.getvalue()) == (0, commits, said)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_terminal_gone_as_the_commit_is_said_ends_with_the_commit_made(den):
     said = io.StringIO()
     with contextlib.redirect_stdout(Gone()), contextlib.redirect_stderr(said):
@@ -202,7 +198,6 @@ sys.exit(1)
 """ % FULL
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("gone", ["a pipe whose reader has ended", "closed"])
 def test_in_a_real_process_the_id_is_said_on_stderr_and_the_exit_code_stands(gone):
     env = dict(os.environ, PYTHONPATH=str(pathlib.Path(__file__).resolve().parents[2]), PYTHONDONTWRITEBYTECODE="1")

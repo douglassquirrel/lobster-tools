@@ -41,7 +41,10 @@ NO_TESTS = "name at least one file of tests (test_*.py) that is there"
 CHANGED = "%s was changed while its tests ran" + NOTHING
 NO_BRANCH = ("this project is on no branch now (a commit checked out, or a rebase under way), so the commit would be on none"
              + NOTHING)
-OPERATIONS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer", "BISECT_LOG")
+# where git keeps each thing it can have under way, and what --detached calls it when it refuses
+OPERATIONS = {"rebase-merge": "a rebase", "rebase-apply": "a rebase or git am", "MERGE_HEAD": "a merge",
+              "CHERRY_PICK_HEAD": "a cherry-pick", "REVERT_HEAD": "a revert",
+              "sequencer": "a cherry-pick or revert of several commits", "BISECT_LOG": "a bisect"}
 # xunit1 gives each test its file and line; no limit on failures, whatever the project's own settings ask
 PYTEST = ["-q", "-p", "no:cacheprovider", "-o", "junit_family=xunit1", "--maxfail=0"]
 COMMIT = ["git", "commit", "--quiet", "--only", "-m"]
@@ -367,10 +370,10 @@ class Project:
 
     def no_operation(self):
         """Refuse if git has an operation under way in this worktree."""
-        for name in OPERATIONS:
+        for name, what in OPERATIONS.items():
             path = self.asked("rev-parse", "--git-path", name).rstrip("\n")
             if os.path.lexists(self.full(path)):
-                raise Failure(EXIT_GIT, NO_BRANCH)
+                raise Failure(EXIT_GIT, "%s is under way here%s" % (what, NOTHING))
 
     def stayed(self):
         """Refuse when the project is not where it was when this run began: the tests ran on other files than the commit would hold."""
@@ -699,6 +702,24 @@ def parse(argv):
     return args
 
 
+def told(project):
+    """The last line of a run with --detached. It is the one place the commit's id is given, so where standard output has gone it
+    is said on standard error."""
+    if project.committed_id:
+        line = "On no branch: %s (to keep it: git update-ref refs/keep/NAME %s)" % (project.committed_id, project.committed_id)
+    elif project.would_commit:
+        line = "It would be on no branch."
+    else:
+        return
+    if sys.stdout is not None:      # None: it was closed before Python began, and print would say nothing of that
+        try:
+            print(line, flush=True)
+            return
+        except (OSError, ValueError):
+            sys.stdout = io.StringIO()      # else what is left in it is written again as Python ends, which then ends with 120
+    say(line)
+
+
 def say(text):
     try:
         sys.stderr.write("%s: %s\n" % (PROG, text))
@@ -729,12 +750,7 @@ def main(argv=None):
         for text in ([why] if why else []) + (project.notes if project else []):
             say(text)
         if project and project.detached:
-            with contextlib.suppress(OSError, ValueError):      # nobody is there to read it: what is done stands, with its code
-                if project.committed_id:
-                    print("On no branch: %s (to keep it: git update-ref refs/keep/NAME %s)" %
-                          (project.committed_id, project.committed_id), flush=True)
-                elif project.would_commit:
-                    print("It would be on no branch.", flush=True)
+            told(project)
         return code or (EXIT_NOT_GREEN if project.left else EXIT_OK)
     finally:
         stops.end()
