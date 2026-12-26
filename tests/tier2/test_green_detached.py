@@ -162,7 +162,6 @@ class Gone(io.StringIO):
         raise OSError(5, "Input/output error")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize(("flags", "commits"), [((), 1), (("--dry-run",), 0)])
 def test_a_reader_gone_before_the_last_line_leaves_the_exit_code_as_it_was(den, flags, commits):
     with contextlib.redirect_stdout(GoneAtTheLast()), contextlib.redirect_stderr(io.StringIO()):
@@ -170,7 +169,6 @@ def test_a_reader_gone_before_the_last_line_leaves_the_exit_code_as_it_was(den, 
     assert (code, len(den.toy.commits)) == (0, commits)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_terminal_gone_as_the_commit_is_said_ends_with_the_commit_made(den):
     said = io.StringIO()
     with contextlib.redirect_stdout(Gone()), contextlib.redirect_stderr(said):

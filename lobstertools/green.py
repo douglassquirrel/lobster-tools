@@ -732,11 +732,12 @@ def main(argv=None):
         for text in ([why] if why else []) + (project.notes if project else []):
             say(text)
         if project and project.detached:
-            if project.committed_id:
-                print("On no branch: %s (to keep it: git update-ref refs/keep/NAME %s)" %
-                      (project.committed_id, project.committed_id))
-            elif project.would_commit:
-                print("It would be on no branch.")
+            with contextlib.suppress(OSError, ValueError):      # nobody is there to read it: what is done stands, with its code
+                if project.committed_id:
+                    print("On no branch: %s (to keep it: git update-ref refs/keep/NAME %s)" %
+                          (project.committed_id, project.committed_id), flush=True)
+                elif project.would_commit:
+                    print("It would be on no branch.", flush=True)
         return code or (EXIT_NOT_GREEN if project.left else EXIT_OK)
     finally:
         stops.end()
