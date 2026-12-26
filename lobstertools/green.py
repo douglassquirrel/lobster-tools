@@ -3,8 +3,8 @@
 With --tests, the tests that fail are marked as waiting for the code, and the test files are committed alone. Without, the marks
 come off, and the code is committed only when ruff and the tests named pass. Either way only the files named are committed,
 as they were when the tests ran, and nothing is pushed; whenever nothing is committed, the files are put back as they were, and
-what is said of them is said after that. Programs are started from `start` alone, which takes no other argument list than those
-in `allowed`."""
+what is said of them is said after that. With --detached, either form can commit on no branch when no git operation is under
+way. Programs are started from `start` alone, which takes no other argument list than those in `allowed`."""
 import argparse
 import collections
 import contextlib
@@ -39,6 +39,9 @@ FORM = "commit-green -m TEXT FILE... -- TESTS..."
 NOTHING = "; nothing is committed"
 NO_TESTS = "name at least one file of tests (test_*.py) that is there"
 CHANGED = "%s was changed while its tests ran" + NOTHING
+NO_BRANCH = ("this project is on no branch now (a commit checked out, or a rebase under way), so the commit would be on none"
+             + NOTHING)
+OPERATIONS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer", "BISECT_LOG")
 # xunit1 gives each test its file and line; no limit on failures, whatever the project's own settings ask
 PYTEST = ["-q", "-p", "no:cacheprovider", "-o", "junit_family=xunit1", "--maxfail=0"]
 COMMIT = ["git", "commit", "--quiet", "--only", "-m"]
@@ -66,6 +69,8 @@ def allowed(argv):
                 ["git", "rev-parse", "--verify", "--quiet", "HEAD"], ["git", "rev-parse", "--git-path", PROG],
                 ["git", "symbolic-ref", "--quiet", "--short", "HEAD"], ["git", "cat-file", "-p", "HEAD"], STATUS, IN_COMMIT):
         return True
+    if argv[:3] == ["git", "rev-parse", "--git-path"]:
+        return len(argv) == 4 and argv[3] in OPERATIONS
     if argv[:3] == ["git", "cat-file", "-p"]:
         return len(argv) == 4 and argv[3].startswith("HEAD:")
     if argv[:4] == ["git", "add", "--intent-to-add", "--"]:
@@ -183,8 +188,9 @@ class Project:
     """The project commit-green was started in. Its own folder in the repository, `kept`, has pytest's output, the files' first
     texts, the names of those that are changed now, and the lock that lets one commit-green work at a time."""
 
-    def __init__(self):
+    def __init__(self, detached=False):
         self.here, self.top, self.made, self.lock = os.getcwd(), None, False, None
+        self.detached, self.committed_id, self.would_commit = detached, None, False
         self.files, self.noted = None, False    # the files of the commit, once they are taken; whether some are noted as changed now
         self.against = ""                       # what is to be said against the commit made
         self.notes, self.left = [], False       # what to say of the files put back, and whether one could not be
@@ -192,13 +198,19 @@ class Project:
         if code:
             raise Failure(EXIT_MISSING, "%s is in no git repository" % self.here)
         self.top = os.path.realpath(out.rstrip("\n"))
+        if detached:
+            self.branch, self.began_at = self.place()
+            if self.branch:
+                raise Failure(EXIT_GIT, "--detached is for a commit checked out on no branch, and this project is on branch %s%s"
+                              % (self.branch, NOTHING))
+            self.no_operation()
         for name in ("pytest", "ruff"):
             if not os.path.exists(self.program(name)):
                 raise Failure(EXIT_MISSING, "there is no .venv/bin/%s in %s" % (name, self.top))
-        self.branch, self.began_at = self.place()
-        if not self.branch:
-            raise Failure(EXIT_GIT, "this project is on no branch now (a commit checked out, or a rebase under way), so the commit "
-                                    "would be on none" + NOTHING)
+        if not detached:
+            self.branch, self.began_at = self.place()
+            if not self.branch:
+                raise Failure(EXIT_GIT, NO_BRANCH)
         self.kept = os.path.join(self.top, self.git("rev-parse", "--git-path", PROG)[1].rstrip("\n"))
         self.output = os.path.join(self.kept, "pytest.txt")
 
@@ -353,8 +365,17 @@ class Project:
         code, out = self.git("symbolic-ref", "--quiet", "--short", "HEAD")
         return "" if code else out.strip(), self.head()
 
+    def no_operation(self):
+        """Refuse if git has an operation under way in this worktree."""
+        for name in OPERATIONS:
+            path = self.asked("rev-parse", "--git-path", name).rstrip("\n")
+            if os.path.lexists(self.full(path)):
+                raise Failure(EXIT_GIT, NO_BRANCH)
+
     def stayed(self):
         """Refuse when the project is not where it was when this run began: the tests ran on other files than the commit would hold."""
+        if self.detached:
+            self.no_operation()
         if self.place() != (self.branch, self.began_at):
             raise Failure(EXIT_NOT_GREEN, "the project's branch, or its last commit, is another than when the tests began" + NOTHING)
 
@@ -377,6 +398,8 @@ class Project:
         self.made = True
         name, wrong = "it", [ending] if code else []
         try:
+            if self.detached:
+                self.committed_id = self.asked("rev-parse", "--verify", "--quiet", "HEAD").strip()
             name = self.asked("rev-parse", "--short", "HEAD").strip()
             differs = self.untested(files)
         except Failure as error:
@@ -620,15 +643,19 @@ def unchanged(project, paths):
 def finish(project, files, args, message, lines):
     """Commit the files, still as they were tested, and say what was done and what was left out."""
     files.check()
-    project.stayed()
+    if not project.detached:
+        project.stayed()
     changed = unchanged(project, files.paths)
+    if project.detached:
+        project.stayed()
     subject = message.split("\n")[0]
     if args.dry_run:
         print("Would commit %s" % subject)
+        project.would_commit = True
     else:
         with whole.held_back():
             name, project.against = project.commit(message, files, changed)
-            print("Committed %s on %s: %s" % (name, project.branch, subject))
+            print("Committed %s on %s: %s" % (name, project.branch or "no branch", subject))
     for line in lines:
         print("  " + line)
     others = sorted(set(changed) - set(files.paths))
@@ -651,8 +678,8 @@ def unique(items):
 
 def parse(argv):
     parser = argparse.ArgumentParser(
-        prog=PROG, allow_abbrev=False, usage="%(prog)s [-h] [--dry-run] -m TEXT FILE... -- TESTS...\n"
-        "       %(prog)s [-h] [--dry-run] --tests -m TEXT FILE...",
+        prog=PROG, allow_abbrev=False, usage="%(prog)s [-h] [--dry-run] [--detached] -m TEXT FILE... -- TESTS...\n"
+        "       %(prog)s [-h] [--dry-run] [--detached] --tests -m TEXT FILE...",
         description="Commit FILEs and TESTS only if ruff is clean and the TESTS pass, their marks of waiting for the code taken "
                     "off first. With --tests: mark the tests that fail as waiting for the code, and commit the test files "
                     "alone. It commits only the files named, and never pushes. It cannot say whether the tests named are "
@@ -661,6 +688,7 @@ def parse(argv):
                         help="commit test files alone, those tests that fail marked as waiting for the code")
     parser.add_argument("-m", dest="message", metavar="TEXT", required=True, help="the commit's message")
     parser.add_argument("--dry-run", action="store_true", help="do all but the commit, and put the files back as they were")
+    parser.add_argument("--detached", action="store_true", help="commit on no branch, when no git operation is under way")
     parser.add_argument("files", nargs="*", metavar="FILE", help="a file to commit")
     split = argv.index("--") if "--" in argv else None
     args = parser.parse_args(argv if split is None else argv[:split])
@@ -689,7 +717,7 @@ def main(argv=None):
             try:
                 stops.begin()
                 args = parse(list(sys.argv[1:] if argv is None else argv))
-                project = Project()
+                project = Project(args.detached)
                 (commit_tests if args.only_tests else commit_code)(project, args)
             finally:
                 stops.raises = False        # a stop that comes just before this is the first, so it is the only one to come out
@@ -703,6 +731,12 @@ def main(argv=None):
             code, why = 128 + stops.came, "stopped" + NOTHING
         for text in ([why] if why else []) + (project.notes if project else []):
             say(text)
+        if project and project.detached:
+            if project.committed_id:
+                print("On no branch: %s (to keep it: git update-ref refs/keep/NAME %s)" %
+                      (project.committed_id, project.committed_id))
+            elif project.would_commit:
+                print("It would be on no branch.")
         return code or (EXIT_NOT_GREEN if project.left else EXIT_OK)
     finally:
         stops.end()

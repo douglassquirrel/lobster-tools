@@ -61,7 +61,6 @@ def test_git_and_the_two_programs_are_given_nothing_but_their_argument_lists():
 
 @pytest.mark.parametrize("name", ["rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD",
                                   "sequencer", "BISECT_LOG"])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_git_can_say_where_each_operation_keeps_its_state(name):
     from lobstertools import green
     assert green.allowed(["git", "rev-parse", "--git-path", name])

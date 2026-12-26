@@ -38,7 +38,6 @@ def only_git_ran(den):
     assert all(call[0] == "git" for call in den.toy.calls)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_green_code_on_no_branch_commits_with_the_marks_off(den):
     den.write("README.md", "more\n")
     code, out, err = den.run("--detached", *ARGS)
@@ -49,7 +48,6 @@ def test_green_code_on_no_branch_commits_with_the_marks_off(den):
                    "  ruff is clean; 1 test passed\nChanged and not in this commit: README.md\n" + KEEP)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_tests_alone_on_no_branch_commit_with_the_marks_on(den):
     den.toy.head[TESTS] = b"import pytest\n"
     den.write(TESTS, OFF)
@@ -63,7 +61,6 @@ def test_tests_alone_on_no_branch_commit_with_the_marks_on(den):
                    "Changed and not in this commit: code.py\n" + KEEP)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_red_tests_on_no_branch_leave_the_files_as_found(den):
     den.toy.failing = {"test_new"}
     err = refused(den, "--detached", *ARGS, code=1)
@@ -72,7 +69,6 @@ def test_red_tests_on_no_branch_leave_the_files_as_found(den):
     assert den.toy.commits == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_detached_flag_on_a_branch_is_refused(den):
     den.toy.branch = "topic"
     assert refused(den, "--detached", *ARGS, code=4) == (
@@ -86,7 +82,6 @@ def test_detached_flag_on_a_branch_is_refused(den):
     ("CHERRY_PICK_HEAD", False, False), ("REVERT_HEAD", False, True), ("sequencer", True, False),
     ("BISECT_LOG", False, False),
 ])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_operation_in_this_worktree_is_refused(den, monkeypatch, name, directory, absolute):
     folder = den.top / ".git" / "worktrees" / "linked"
     folder.mkdir(parents=True)
@@ -102,14 +97,12 @@ def test_an_operation_in_this_worktree_is_refused(den, monkeypatch, name, direct
     only_git_ran(den)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_operation_started_during_pytest_is_refused(den):
     den.toy.while_testing = (den.top / ".git" / "rebase-merge").mkdir
     assert refused(den, "--detached", *ARGS, code=4) == REFUSED + BACK
 
 
 @pytest.mark.parametrize("change", ["branch", "commit"])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_leaving_the_detached_commit_during_pytest_is_refused(den, change):
     def move():
         if change == "branch":
@@ -121,7 +114,6 @@ def test_leaving_the_detached_commit_during_pytest_is_refused(den, change):
     assert refused(den, "--detached", *ARGS, code=1) == MOVED + BACK
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_missing_test_file_is_refused(den):
     assert refused(den, "--detached", *ARGS[:-1], "tests/test_missing.py", code=2) == (
         "commit-green: there is no tests/test_missing.py, and git knows of none\n"
@@ -129,7 +121,6 @@ def test_a_missing_test_file_is_refused(den):
     only_git_ran(den)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_dry_run_puts_back_the_files_and_says_it_would_be_on_no_branch(den):
     before = den.toy.disk()
     code, out, err = den.run("--detached", "--dry-run", *ARGS)
@@ -139,7 +130,6 @@ def test_a_dry_run_puts_back_the_files_and_says_it_would_be_on_no_branch(den):
                    "  ruff is clean; 1 test passed\nIt would be on no branch.\n")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_commit_that_differs_from_the_tested_files_still_ends_with_the_full_id(den):
     den.toy.hook = lambda: den.write("code.py", "def f():\n    return 3\n")
     code, out, err = den.run("--detached", *ARGS)

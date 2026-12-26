@@ -2601,9 +2601,9 @@ A time in the middle of a sentence is still yours to read from the clock (`date 
 ### `commit-green`: commit only what its tests have just passed on
 
 ```
-commit-green --tests -m TEXT FILE...              (the tests, before the code)
-commit-green -m TEXT FILE... -- TESTS...          (the code, once it is green)
-commit-green --dry-run …                          (all but the commit)
+commit-green [--detached] --tests -m TEXT FILE...     (the tests, before the code)
+commit-green [--detached] -m TEXT FILE... -- TESTS... (the code, once it is green)
+commit-green --dry-run …                             (all but the commit)
 ```
 
 For a Python project that works tests first and has `pytest` and `ruff` in its `.venv`. A test run and a commit typed in one line
@@ -2629,8 +2629,12 @@ made by the program that read the result.
   second stop comes, it is killed. A stop that reaches pytest itself, as a closed terminal or `job stop` does, ends it at once, with its fixtures up. Both are said: what a
   test had started may still run.
 - **A stop while git commits** waits until git has ended, and it says that the commit was made. One `commit-green` works in a project at a
-  time; a second is refused. On no branch (a commit checked out, a rebase under way) it refuses, and also when the branch or its last commit has
-  changed while the tests ran.
+  time; a second is refused. It also refuses when the branch or its last commit changed while the tests ran.
+- **`--detached`** lets either form commit with a commit checked out on no branch, in the main checkout or a linked worktree.
+  It refuses on a branch, or if a rebase, merge, cherry-pick, revert, sequencer operation or bisect is under way in that
+  worktree. It checks again after the tests run. A checkout on no branch requires this flag. The last line on standard output
+  gives the full commit ID and a command to keep it under a ref of your choice. A dry run ends its standard output with
+  `It would be on no branch.`
 - **After a kill** (SIGKILL, a power cut) a test file can be left with its marks off, or newly on. The next `commit-green` in the project names each such file and
   where it is as it was, `.git/commit-green/first-1/` (`-2` the next time). Look at its marks. If the file is among those to be committed now, that run refuses, once.
 - **Only the files named are committed,** whatever else is staged; what else has changed is named in a line, so that you see what
@@ -2667,10 +2671,10 @@ Changed and not in this commit: NOTES.md
 | Code | Meaning |
 |------|---------|
 | 0 | Committed as tested; with `--dry-run`, it would be, and the files are back as they were |
-| 1 | Not green, or nothing that waits (`--tests`), or a file changed meanwhile, or another `commit-green` at work: nothing is committed. Or the commit is made and is not as it was tested, or a file could not be put back: it says so |
+| 1 | Not green, or nothing that waits (`--tests`), or a file, the branch or HEAD changed meanwhile, or another `commit-green` at work: nothing is committed. Or the commit is made and is not as it was tested, or a file could not be put back: it says so |
 | 2 | Bad arguments: no `-m`, or an empty one; no `--` and tests; a file that is not there, is outside the project or is not a test where one is asked for; none of the files has changed |
 | 3 | No git repository, or no `.venv/bin/pytest` or `.venv/bin/ruff` in the project |
-| 4 | git did not commit (a hook, say): what it said, and that it is not known, should it have ended badly and not tell; or the project is on no branch |
+| 4 | git did not commit (a hook, say), or it is unclear whether it committed. Also used on no branch without `--detached`, or with `--detached` on a branch or during a git operation listed above |
 | 129, 130, 143 | Stopped by a closed terminal, Ctrl-C or SIGTERM: nothing is committed, unless it says that the commit was made |
 
 ### `near-tests`: the test files, or the commands, that a change concerns
@@ -3456,6 +3460,9 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
 - 26 December 2026: `session-check` (`model`, `context` and the memory size) and `keep-warm` go by `CLAUDE_CONFIG_DIR` when it is
   set and not empty, as Claude Code does for a second account, and never fall back to `~/.claude` from it. Nothing changes while it
   is not set.
+- 26 December 2026: `commit-green --detached` commits on a commit checked out and no branch, in the main checkout or a linked
+  worktree, unless a rebase, merge, cherry-pick, revert or bisect is under way there; its last line gives the commit's full id.
+  Nothing changes without the flag.
 
 
 ## Contributing
