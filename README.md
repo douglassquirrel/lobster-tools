@@ -2632,9 +2632,10 @@ made by the program that read the result.
   time; a second is refused. It also refuses when the branch or its last commit changed while the tests ran.
 - **`--detached`** lets either form commit with a commit checked out on no branch, in the main checkout or a linked worktree.
   It refuses on a branch, or if a rebase, merge, cherry-pick, revert, sequencer operation or bisect is under way in that
-  worktree. It checks again after the tests run. A checkout on no branch requires this flag. The last line on standard output
-  gives the full commit ID and a command to keep it under a ref of your choice. A dry run ends its standard output with
-  `It would be on no branch.`
+  worktree, and names which (`a bisect is under way here`). It checks again after the tests run. A checkout on no branch
+  requires this flag. The last line on standard output gives the full commit ID and a command to keep it under a ref of your
+  choice. A dry run ends its standard output with `It would be on no branch.` Where standard output has gone by then (a cut
+  pipe, a `tee` that a Ctrl-C ended first), that line is said on standard error, and the exit code stands.
 - **After a kill** (SIGKILL, a power cut) a test file can be left with its marks off, or newly on. The next `commit-green` in the project names each such file and
   where it is as it was, `.git/commit-green/first-1/` (`-2` the next time). Look at its marks. If the file is among those to be committed now, that run refuses, once.
 - **Only the files named are committed,** whatever else is staged; what else has changed is named in a line, so that you see what
