@@ -269,3 +269,8 @@ def test_after_two_dashes_the_whole_list_is_never_run(claw):
     with pytest.raises(typed().Refused, match="never run"):
         claw.type(claw.line + "stop --name x -- open y", vouched(claw, "harmless"))
     assert claw.left() == []
+
+
+def test_what_the_callers_misread_calls_misread_is_not_understood(claw):
+    with pytest.raises(typed().Failed, match="not understood"):
+        claw.type(claw.line + "close", vouched(claw, "dry"), misread=lambda code, out, err: code == 3)
