@@ -2,8 +2,6 @@
 
 import pytest
 
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
-
 K, M, G = 1024, 1024**2, 1024**3
 
 TOP = """Processes: 700 total, 3 running, 697 sleeping, 3000 threads
