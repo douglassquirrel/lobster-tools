@@ -61,3 +61,107 @@ def parse_swap(text: str) -> tuple[int, int] | None:
     if total is None or used is None:
         return None
     return used, total
+
+
+def safe_name(name: str) -> str:
+    """The name with each character that is not printable made a question mark."""
+    return "".join(char if char.isprintable() else "?" for char in name)
+
+
+def optional_name(name: str | None) -> str | None:
+    return None if name is None else safe_name(name)
+
+
+def gb(size: int) -> float:
+    """A size in bytes as GB, rounded to one decimal as shown."""
+    return round(size / UNITS["G"], 1)
+
+
+def optional_gb(size: int | None) -> float | None:
+    return None if size is None else gb(size)
+
+
+def word(value: object, fmt: str) -> str:
+    """The figure in its format, or the word unknown when it could not be read."""
+    return "unknown" if value is None else fmt.format(value)
+
+
+def load_text(reading: Reading) -> str:
+    load = word(reading.load, "{:.2f}")
+    cores = "an unknown number of cores" if reading.cores is None else f"{reading.cores} cores"
+    return f"load {load} (15 min average) on {cores}"
+
+
+def swap_text(reading: Reading) -> str:
+    if reading.swap_used is None or reading.swap_total is None:
+        return "swap unknown"
+    used, total = gb(reading.swap_used), gb(reading.swap_total)
+    return f"swap {used:.1f} GB used of {total:.1f} GB"
+
+
+def program_text(reading: Reading) -> str:
+    if reading.program_bytes is None:
+        return "largest program: unknown"
+    name = "name unknown" if reading.program is None else safe_name(reading.program)
+    return f"largest program: {name}, {gb(reading.program_bytes):.1f} GB"
+
+
+def line(reading: Reading) -> str:
+    return "; ".join([load_text(reading), swap_text(reading), program_text(reading)])
+
+
+def load_clause(reading: Reading, mark: float | None) -> str | None:
+    if reading.load is None or mark is None:
+        return None
+    shown = round(reading.load, 2)
+    if shown <= mark:
+        return None
+    return (f"the 15-minute average {shown:.2f} is {shown - mark:.2f} "
+            f"over the load mark of {mark:g}")
+
+
+def program_clause(reading: Reading, mark: float | None) -> str | None:
+    if reading.program_bytes is None or mark is None:
+        return None
+    shown = gb(reading.program_bytes)
+    if shown <= mark:
+        return None
+    if reading.program is None:
+        who = "a program whose name is unknown"
+    else:
+        who = safe_name(reading.program)
+    return (f"{who}, at {shown:.1f} GB, is {shown - mark:.2f} GB "
+            f"over the program mark of {mark:g} GB")
+
+
+def tell(reading: Reading, load_mark: float | None, program_mark: float | None) -> str | None:
+    clauses = [load_clause(reading, load_mark), program_clause(reading, program_mark)]
+    passed = [clause for clause in clauses if clause is not None]
+    if not passed:
+        return None
+    return "TELL SQUIRREL: the Mac's load is past a mark: " + "; ".join(passed) + "."
+
+
+def log_row(when: str, reading: Reading) -> str:
+    columns = [
+        when,
+        word(reading.load, "{:.2f}"),
+        word(reading.cores, "{}"),
+        word(optional_gb(reading.swap_used), "{:.1f}"),
+        word(optional_gb(reading.swap_total), "{:.1f}"),
+        word(optional_name(reading.program), "{}"),
+        word(optional_gb(reading.program_bytes), "{:.1f}"),
+    ]
+    return "\t".join(columns) + "\n"
+
+
+def as_dict(reading: Reading, said: str | None) -> dict[str, object]:
+    return {
+        "load_15_min": None if reading.load is None else round(reading.load, 2),
+        "cores": reading.cores,
+        "swap_used_gb": optional_gb(reading.swap_used),
+        "swap_total_gb": optional_gb(reading.swap_total),
+        "largest_program": optional_name(reading.program),
+        "largest_program_gb": optional_gb(reading.program_bytes),
+        "tell": said,
+    }

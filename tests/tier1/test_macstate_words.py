@@ -2,8 +2,6 @@
 
 import pytest
 
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
-
 G = 1024**3
 
 
