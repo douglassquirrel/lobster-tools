@@ -161,3 +161,25 @@ def test_a_wait_that_times_out_with_the_project_there_is_as_before(run, root, de
     waiting(run, root, "a")
     code, _, err = wait(run, root)
     assert (code, err) == (5, plain[2])
+
+
+def test_a_mailbox_that_is_gone_is_not_known(run, root, desk, fake_time):
+    on_duty(run, root)
+    waiting(run, root, "a")
+    (root / "a").rename(root.parent / "moved")
+    code, _, err = wait(run, root)
+    assert code == 5 and err.endswith(
+        "Whether anybody is on duty for a is not known: its duty could not be read\n")
+
+
+def test_unread_mail_that_cannot_be_read_is_counted_without_a_time(run, root, desk):
+    (root / "a" / "new" / "2026-10-10-0800-b-x.md").mkdir()    # a folder where a message should be
+    assert ("Nobody is on duty for a; 1 message waits unread there\n"
+            in waiting(run, root, "a")[1])
+
+
+def test_a_status_that_cannot_be_read_adds_nothing_to_the_timeout(run, root, desk, fake_time):
+    plain = wait(run, root)
+    (root / "b" / "duty" / "status").write_text("not a status\n")
+    code, _, err = wait(run, root)
+    assert (code, err) == (5, plain[2])
