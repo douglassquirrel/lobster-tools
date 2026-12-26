@@ -915,6 +915,87 @@ def status_text(reported, holder):
     return '"%s", set by %s at %s%s' % (reported["status"], holder, reported["set"], until)
 
 
+WAITED_STALE = 45   # minutes: the age at which duty status calls a beat stale
+
+
+def duty_note(root, name, now):
+    """What is worth saying of the duty at a mailbox waited for, as (state, line), or None where its
+    session is there. Reads only; what cannot be read is "not known", never "nobody"."""
+    unknown = ("unknown", "Whether anybody is on duty for %s is not known: its duty could not be "
+               "read" % name)
+    try:
+        check_name(name, "--waiting-for")
+        them = Mailbox(root, name)
+        if not them.exists():
+            return unknown
+        if them.send_only():    # it has no duty: nobody reads it
+            return None
+        state = duty_state(them, now, WAITED_STALE)
+        if state is None:
+            if os.path.isdir(them.folder("duty")):    # something is there that cannot be read
+                return unknown
+            return "nobody", nobody_line(them)
+        if not state["stale"]:
+            return None
+        beat = "The last beat for %s was %s (%d minutes ago)" % (name, state["last_beat"],
+                                                               state["minutes"])
+        if read_pace(them) == "relaxed":
+            return "stale", beat + ("; at the relaxed pace a session runs no watch, so this says "
+                                    "little")
+        return "stale", beat + ": its session may be gone or busy"
+    except (Failure, OSError, UnicodeError):
+        return unknown
+
+
+def nobody_line(them):
+    """Nobody is on duty: since when, if the duty was ever given up, and what waits unread there."""
+    text = "Nobody is on duty for %s" % them.name
+    with contextlib.suppress(OSError):
+        given_up = duty_given_up(them)
+        if given_up:
+            text += " since %s" % message.format_date(datetime.fromtimestamp(given_up, timezone.utc))
+    with contextlib.suppress(OSError):
+        waiting = entries(them, "new")
+        if waiting:
+            text += "; %d message%s unread there" % (
+                len(waiting), " waits" if len(waiting) == 1 else "s wait")
+            dated = [entry["date"] for entry in readable(waiting) if entry["date"]]
+            if dated:
+                text += ", the oldest of %s" % dated[0]
+    return text
+
+
+def duty_notes(box, names, now):
+    """A note for each mailbox among the names waited for where there is something to say."""
+    notes = []
+    for name in names:
+        found = None if name == "user" else duty_note(box.root, name, now)
+        if found:
+            notes.append({"mailbox": name, "state": found[0], "line": found[1]})
+    return notes
+
+
+def note_lines(box, notes):
+    """The notes' lines, and where nobody is on duty one more that says what to do."""
+    lines = [note["line"] for note in notes]
+    nobody = [note["mailbox"] for note in notes if note["state"] == "nobody"]
+    if nobody:
+        foreman = "bernstein"    # the factory's, where there is one (gardener's Request 86)
+        to = (foreman if foreman not in [box.name] + nobody and Mailbox(box.root, foreman).exists()
+              else "the person you work for")
+        lines.append("Tell %s once, and go on with other work." % to)
+    return lines
+
+
+def own_waiting_for(box):
+    """The names this mailbox's own status says it waits for."""
+    try:
+        reported = read_status(box)
+    except (OSError, ValueError, TypeError):
+        return []
+    return reported["waiting_for"] if reported else []
+
+
 def cmd_status(args):
     """Show the status the session on duty reports about itself, or set or clear it."""
     if args.text is not None and args.clear:
@@ -959,15 +1040,21 @@ def cmd_status(args):
                     "until": check_until(args.until) if args.until else None,
                     "waiting_for": names}
     write_status(box, reported)
+    notes = duty_notes(box, reported["waiting_for"], now) if reported else []
     if args.json:
-        print(json.dumps({"mailbox": box.name, "holder": holder, "reported": reported,
-                          "action": "cleared" if args.clear else "set"}, indent=1))
+        result = {"mailbox": box.name, "holder": holder, "reported": reported,
+                  "action": "cleared" if args.clear else "set"}
+        if notes:   # only then, so other readers see no change
+            result["duty_notes"] = notes
+        print(json.dumps(result, indent=1))
     elif args.clear:
         print("Status for %s cleared by %s at %s" % (box.name, holder, message.format_date(now)))
     else:
         until = ", until %s" % reported["until"] if reported["until"] else ""
         print('Status for %s set by %s at %s: "%s"%s' % (box.name, holder, reported["set"],
                                                          reported["status"], until))
+        for text in note_lines(box, notes):
+            print(text)
     return EXIT_OK
 
 
@@ -1244,8 +1331,10 @@ def cmd_wait(args):
                       "lobster-mail pace --as %s and follow what it says"
                       % (box.name, pace or "normal", changed[0] or "normal", box.name))
     if not found:
-        raise Failure(EXIT_UNEXPECTED, "%s; run wait again to keep watching" % nothing_from(
-            box, args.senders, others[0], " after %g seconds" % args.timeout))
+        text = "%s; run wait again to keep watching" % nothing_from(
+            box, args.senders, others[0], " after %g seconds" % args.timeout)
+        notes = duty_notes(box, own_waiting_for(box), clock())
+        raise Failure(EXIT_UNEXPECTED, "\n".join([text] + note_lines(box, notes)))
     return report_arrivals(args, box, action, found, "wait", level, others[0], reported)
 
 

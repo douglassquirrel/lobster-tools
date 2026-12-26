@@ -7,7 +7,6 @@ import os
 import pytest
 from wait_helpers import fake_time  # noqa: F401  (a fixture)
 
-MEND = pytest.mark.xfail(strict=True, reason="waiting for the code")
 NOW = "2026-10-10T10:00:00+01:00"      # 09:00:00Z
 SET = 'Status for b set by desk at 2026-10-10T09:00:00Z: "waiting for %s: a spoon"\n'
 PERSON = "Tell the person you work for once, and go on with other work.\n"
@@ -46,12 +45,10 @@ def test_a_project_on_duty_adds_nothing(run, root, desk):
     assert waiting(run, root, "a") == (0, SET % "a", "")
 
 
-@MEND
 def test_nobody_ever_on_duty_is_said_without_a_time(run, root, desk):
     assert waiting(run, root, "a") == (0, SET % "a" + "Nobody is on duty for a\n" + PERSON, "")
 
 
-@MEND
 def test_the_time_the_duty_was_given_up_and_the_unread_mail_are_said(run, root, desk, at):
     at("2026-10-10T02:00:00Z")
     on_duty(run, root)
@@ -70,7 +67,6 @@ def test_the_time_the_duty_was_given_up_and_the_unread_mail_are_said(run, root, 
     assert snapshot(root / "a") == before
 
 
-@MEND
 def test_two_unread_messages_are_counted_from_the_oldest(run, root, desk, at):
     for stamp in ("2026-10-10T08:30:00Z", "2026-10-10T08:26:00Z"):
         at(stamp)
@@ -81,7 +77,6 @@ def test_two_unread_messages_are_counted_from_the_oldest(run, root, desk, at):
             in waiting(run, root, "a")[1])
 
 
-@MEND
 def test_an_old_beat_is_not_nobody_and_nothing_there_is_moved(run, root, desk, at):
     at("2026-10-10T07:00:00Z")
     on_duty(run, root)
@@ -93,7 +88,6 @@ def test_an_old_beat_is_not_nobody_and_nothing_there_is_moved(run, root, desk, a
     assert snapshot(root / "a") == before
 
 
-@MEND
 def test_at_the_relaxed_pace_an_old_beat_says_little(run, root, desk, at):
     assert run("pace", "relaxed", "--as", "a", "--root", str(root))[0] == 0
     at("2026-10-10T07:00:00Z")
@@ -104,7 +98,6 @@ def test_at_the_relaxed_pace_an_old_beat_says_little(run, root, desk, at):
         "session runs no watch, so this says little\n")
 
 
-@MEND
 @pytest.mark.parametrize("age", ["new", "old"])
 def test_a_duty_that_cannot_be_read_is_not_known_and_never_nobody(run, root, desk, age):
     duty = root / "a" / "duty"
@@ -117,14 +110,12 @@ def test_a_duty_that_cannot_be_read_is_not_known_and_never_nobody(run, root, des
         "Whether anybody is on duty for a is not known: its duty could not be read\n")
 
 
-@MEND
 def test_the_user_is_nobody_to_look_for(run, root, desk):
     assert waiting(run, root, "user") == (0, SET % "user", "")
     assert waiting(run, root, "user", "a")[1] == (
         SET % "user and a" + "Nobody is on duty for a\n" + PERSON)
 
 
-@MEND
 def test_of_two_projects_only_the_one_with_nobody_is_named(run, root, desk):
     assert run("init", "c", "--root", str(root))[0] == 0
     on_duty(run, root, "c")
@@ -136,7 +127,6 @@ def test_a_send_only_mailbox_has_no_duty_to_speak_of(run, root, desk):
     assert waiting(run, root, "c") == (0, SET % "c", "")
 
 
-@MEND
 def test_where_there_is_a_bernstein_mailbox_the_line_names_it(run, root, desk):
     assert run("init", "bernstein", "--root", str(root))[0] == 0
     assert waiting(run, root, "a")[1].endswith(
@@ -144,7 +134,6 @@ def test_where_there_is_a_bernstein_mailbox_the_line_names_it(run, root, desk):
     assert waiting(run, root, "bernstein")[1].endswith(PERSON)
 
 
-@MEND
 def test_json_gets_a_new_name_only_when_there_is_something_to_say(run, root, desk):
     said = json.loads(waiting(run, root, "a", extra=["--json"])[1])
     assert said["duty_notes"] == [
@@ -158,7 +147,6 @@ def wait(run, root):
     return run("wait", "--as", "b", "--session", "desk", "--timeout", "60", "--root", str(root))
 
 
-@MEND
 def test_a_wait_that_times_out_says_it_beside_run_wait_again(run, root, desk, fake_time):
     plain = wait(run, root)           # its standard output carries times, so only the rest is compared
     assert plain[0] == 5 and plain[2].endswith("run wait again to keep watching\n")

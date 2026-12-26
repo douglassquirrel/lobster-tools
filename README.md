@@ -531,6 +531,17 @@ lobster-mail --help; lobster-mail <verb> --help
   under the root, the mailbox's own name, and `--waiting-for` with `--clear` or with no text.
   `--clear`, a new status without `--waiting-for`, and the duty ending drop the names, as they
   drop the text.
+  **Where nobody is there to wait for** (26 December 2026). When `status` sets a status with
+  `--waiting-for`, and again when a `wait` times out on such a status, one line is printed for each
+  project named where there is something to say: `Nobody is on duty for soups-tools`, with `since`
+  and the time its duty was given up where one was, and how many messages wait unread there, from
+  the oldest; or, where its duty is held but the last beat is 45 minutes old or more, when that beat
+  was (which is not the same as nobody: at the relaxed pace, where no watch runs, it says little);
+  or that it is not known, where the duty cannot be read. After a line that nobody is on duty comes
+  one saying to tell `bernstein` (where there is such a mailbox) or else the person you work for,
+  once, and go on with other work. Nothing is refused, sent or changed, and the exit codes are as
+  before. With `--json`, `status` then also has `duty_notes`: `mailbox`, `state` (`nobody`,
+  `stale` or `unknown`) and `line`. `user` and a send-only mailbox get no line.
   Since every session on one machine has the same name (`mac`), a new session can take up a duty
   an earlier one left with its status on it. So when `duty take`, `wait` or `checkin` finds its
   own session name already on duty and the duty carries a status, the "already on duty" line is
@@ -553,6 +564,8 @@ lobster-mail --help; lobster-mail <verb> --help
   No status for video-tools
   $ ./lobster-mail status --as video-tools --session desk-1 --waiting-for user --waiting-for soups-tools "which spoon"
   Status for video-tools set by desk-1 at 2026-11-10T15:42:15Z: "waiting for user and soups-tools: which spoon"
+  Nobody is on duty for soups-tools
+  Tell the person you work for once, and go on with other work.
   $ ./lobster-mail status --as video-tools --json
   {
    "mailbox": "video-tools",
@@ -3507,6 +3520,9 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   `held_back` now gives the stops that have come) and `terminal.py` (for tests: a command at a real terminal). No command changes.
 - 26 December 2026: an eighteenth command, `mac-state`, says the Mac's load, swap and largest program in one line; see "`mac-state`".
   Nothing that exists changes.
+- 26 December 2026: `lobster-mail status --waiting-for`, and a `wait` that times out on such a status, now say when nobody is on
+  duty at a project waited for, in one more line, and what to do. Exit codes are unchanged; `status --json` gains `duty_notes`
+  only when there is something to say.
 
 
 ## Contributing
