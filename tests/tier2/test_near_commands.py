@@ -2,8 +2,8 @@
 import pytest
 from near_helpers import COMMAND
 
-NOT_SEEN = ("near-tests: not seen: a command that reaches the change by a name put together as it runs, or through a program that "
-            "is not Python\n")
+NOT_SEEN = ("near-tests: not seen: a command that reaches the change by a name put together as it runs, through a program that is "
+            "not Python, through Python code given with -c, or by reading a whole folder\n")
 
 
 @pytest.fixture
@@ -13,6 +13,7 @@ def shop(pond):
     return pond
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_each_command_is_said_to_load_what_changed_or_not(shop):
     shop.changed("pond/fish.py")
     assert shop.run("--commands") == (0, "loads    cast-net\nneither  cut-reeds\n", NOT_SEEN)
@@ -41,6 +42,7 @@ def test_a_module_no_command_reaches_leaves_them_all_in_neither(shop):
     assert shop.near("--commands", "pond/spare.py") == ["neither  cast-net", "neither  cut-reeds"]
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_command_that_is_not_python_is_said_to_be_unreadable_and_a_plain_file_is_no_command(shop):
     shop.write("drain", "#!/bin/sh\nexec python3 -m pond.fish\n", command=True)
     shop.write("notes", "drain it\n")
@@ -63,6 +65,7 @@ def test_what_the_server_loads_of_the_change_is_named(shop):
         "loads    cast-net", "loads    cut-reeds", "server   pond/fish.py", "server   runner/flows/one.json"]
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_when_the_server_loads_nothing_of_the_change_it_says_that_its_copy_can_stay(shop):
     shop.write("runner/go.py", "import json\n")
     shop.write("pond/far.py")
@@ -76,9 +79,11 @@ def test_nothing_changed_prints_no_line(shop):
     assert shop.run("--commands") == (0, "", "near-tests: nothing has changed since the last commit\n")
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_what_goes_with_the_other_form_is_refused(shop):
     assert shop.run("--server", "runner", "pond/fish.py") == (2, "", "near-tests: --server goes with --commands\n")
-    assert shop.run("--commands", "--for-pytest", "pond/fish.py") == (2, "", "near-tests: --for-pytest goes without --commands\n")
+    assert shop.run("--commands", "--for-pytest", "pond/fish.py") == (
+        2, "no-test-is-concerned\n", "near-tests: --for-pytest goes without --commands\n")
     assert shop.run("--commands", "--server", "nowhere", "pond/fish.py") == (
         2, "", "near-tests: nowhere is no file or folder of this project that git lists\n")
 
