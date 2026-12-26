@@ -187,7 +187,6 @@ def test_a_status_that_cannot_be_read_adds_nothing_to_the_timeout(run, root, des
     assert (code, err) == (5, plain[2])
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("kind", [ValueError, TypeError])
 def test_nonsense_in_the_other_mailbox_is_not_known_and_ends_nothing(run, root, desk, monkeypatch,
                                                                      kind):

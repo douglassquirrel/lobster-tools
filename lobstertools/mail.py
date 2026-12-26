@@ -943,7 +943,7 @@ def duty_note(root, name, now):
             return "stale", beat + ("; at the relaxed pace a session runs no watch, so this says "
                                     "little")
         return "stale", beat + ": its session may be gone or busy"
-    except (Failure, OSError, UnicodeError):
+    except (Failure, OSError, ValueError, TypeError):   # nonsense in another's files ends nothing
         return unknown
 
 
