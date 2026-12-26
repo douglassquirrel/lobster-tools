@@ -7,6 +7,8 @@ import os
 import pytest
 from wait_helpers import fake_time  # noqa: F401  (a fixture)
 
+from lobstertools import mail
+
 NOW = "2026-10-10T10:00:00+01:00"      # 09:00:00Z
 SET = 'Status for b set by desk at 2026-10-10T09:00:00Z: "waiting for %s: a spoon"\n'
 PERSON = "Tell the person you work for once, and go on with other work.\n"
@@ -183,3 +185,23 @@ def test_a_status_that_cannot_be_read_adds_nothing_to_the_timeout(run, root, des
     (root / "b" / "duty" / "status").write_text("not a status\n")
     code, _, err = wait(run, root)
     assert (code, err) == (5, plain[2])
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("kind", [ValueError, TypeError])
+def test_nonsense_in_the_other_mailbox_is_not_known_and_ends_nothing(run, root, desk, monkeypatch,
+                                                                     kind):
+    real = mail.duty_state
+
+    def nonsense(box, now, stale_minutes):
+        if box.name == "a":
+            raise kind("nonsense")
+        return real(box, now, stale_minutes)
+
+    monkeypatch.setattr(mail, "duty_state", nonsense)
+    try:
+        code, out, err = waiting(run, root, "a")
+    except (ValueError, TypeError):
+        pytest.fail("it ended the command")
+    assert (code, err) == (0, "") and out.endswith(
+        "Whether anybody is on duty for a is not known: its duty could not be read\n")
