@@ -1366,7 +1366,7 @@ $ session-check context --json --warn 50
 $ session-check context --transcript 7252a35e-d3b8-4fcd-8032-aa533c71c1bc
 Context: 297,588 of 1,000,000 tokens (30%), from the reply of 2026-12-15T23:32:16Z      [exit 0]
 $ session-check context --transcript 00000000-0000-0000-0000-000000000000
-Cannot tell: no transcript named 00000000-0000-0000-0000-000000000000 was found in /Users/claude-test/.claude/projects.      [exit 3]
+Cannot tell: no transcript named 00000000-0000-0000-0000-000000000000 was found in /Users/you/.claude/projects.      [exit 3]
 ```
 
 The first agreed with `conduct status --json` (385,936 tokens, 39%, the same reply) and, to the 137
