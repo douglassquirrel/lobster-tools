@@ -6,8 +6,28 @@ CMPRS column is not used, since for a virtual machine it can exceed the footprin
 
 from __future__ import annotations
 
+import argparse
+import json
+import math
+import os
 import re
+import subprocess
+import sys
 from dataclasses import dataclass
+from datetime import timezone
+
+from .mail import clock
+from .once import Parser
+
+PROG = "mac-state"
+EXIT_OK, EXIT_UNKNOWN, EXIT_LOG = 0, 1, 3
+TIME_LIMIT = 60
+TOP = ["top", "-l", "1", "-o", "mem", "-n", "5", "-stats", "pid,mem"]
+SWAPUSAGE = ["sysctl", "-n", "vm.swapusage"]
+COLUMNS = ("ucomm=", "comm=")
+platform = sys.platform
+getloadavg = getattr(os, "getloadavg", None)
+cpu_count = os.cpu_count
 
 UNITS = {"B": 1, "K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
 SIZE = re.compile(r"(\d+(?:\.\d+)?)([BKMGT])[+-]?")
@@ -165,3 +185,150 @@ def as_dict(reading: Reading, said: str | None) -> dict[str, object]:
         "largest_program_gb": optional_gb(reading.program_bytes),
         "tell": said,
     }
+
+
+class Unread(Exception):
+    """One figure could not be read; the message says why."""
+
+
+def run_program(args: list[str]) -> str:
+    """What one of the three fixed readings prints. Any other argument list is refused."""
+    ps = (len(args) == 5 and args[:2] == ["ps", "-o"] and args[2] in COLUMNS
+          and args[3] == "-p" and args[4].isdigit())
+    assert args in (TOP, SWAPUSAGE) or ps, "mac-state runs no such program: %r" % (args,)
+    try:
+        done = subprocess.run(args, check=False, stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, errors="replace", timeout=TIME_LIMIT,
+                              env=dict(os.environ, LC_ALL="C"))
+    except FileNotFoundError:
+        raise Unread("%s was not found" % args[0]) from None
+    except subprocess.TimeoutExpired:
+        raise Unread("%s gave no answer in %d s" % (args[0], TIME_LIMIT)) from None
+    except OSError as error:
+        raise Unread("%s could not be run: %s" % (args[0], error.strerror)) from None
+    if done.returncode != 0:
+        raise Unread("%s ended with %d" % (args[0], done.returncode))
+    return done.stdout
+
+
+def own_name(short: str, long: str) -> str:
+    """The program's name from `ps`: `short` is the real one, cut at 16 letters (ucomm); `long`
+    (comm) is whole but is whatever the program last wrote over it, so it is used only when it
+    begins as the real one does, and then without its folders and anything like an option."""
+    whole = long.strip().rsplit("/", 1)[-1].split(" -")[0]
+    cut = len(short.encode("utf-8")) >= 15
+    return whole if whole == short or (cut and whole.startswith(short)) else short
+
+
+def program_name(pid: int) -> str:
+    short = run_program(["ps", "-o", COLUMNS[0], "-p", str(pid)]).strip()
+    if not short:
+        raise Unread("ps gave no name")
+    try:
+        long = run_program(["ps", "-o", COLUMNS[1], "-p", str(pid)])
+    except Unread:
+        return short
+    return own_name(short, long)
+
+
+def read_mac() -> tuple[Reading, list[str]]:
+    """One reading, and a sentence for each figure that could not be read."""
+    problems = []
+    reading = Reading(None, cpu_count(), None, None, None, None)
+    try:
+        reading.load = getloadavg()[2]
+    except (OSError, TypeError):
+        problems.append("the load average could not be read")
+    if reading.cores is None:
+        problems.append("the number of cores could not be read")
+    try:
+        largest = parse_top(run_program(TOP))
+        if largest is None:
+            raise Unread("top printed no table this can read")
+        pid, reading.program_bytes = largest
+        try:
+            reading.program = program_name(pid)
+        except Unread as why:
+            problems.append("the largest program's name could not be read: %s" % why)
+    except Unread as why:
+        problems.append("the largest program could not be read: %s" % why)
+    try:
+        swap = parse_swap(run_program(SWAPUSAGE))
+        if swap is None:
+            raise Unread("sysctl printed nothing this can read")
+        reading.swap_used, reading.swap_total = swap
+    except Unread as why:
+        problems.append("the swap could not be read: %s" % why)
+    return reading, problems
+
+
+def say(message: str) -> None:
+    sys.stderr.write("%s: %s\n" % (PROG, message))
+
+
+def parse(argv):
+    parser = Parser(
+        prog=PROG, formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="Read the Mac once and print one line: the load over 15 minutes and the cores, "
+                    "the swap in\nuse and its total, and the largest program by memory, by name "
+                    "only. It stops, restarts and\nsends nothing. Exit 0, also past a mark; 1 when "
+                    "a figure is unknown; 2 for a wrong argument;\n3 when the log could not be "
+                    "written. For a Mac.\nThe two marks have no default: with none given it "
+                    "tells nobody.")
+    parser.add_argument("--load-mark", metavar="N",
+                        help="a second line, TELL SQUIRREL, when the load is over N")
+    parser.add_argument("--program-mark", metavar="GB",
+                        help="the same when the largest program holds more than GB")
+    parser.add_argument("--log", metavar="FILE",
+                        help="add the figures to FILE as one tab-separated line, time in UTC")
+    parser.add_argument("--json", action="store_true",
+                        help="the same facts as fields, on one line")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="read and print, and add nothing to the log")
+    args = parser.parse_args(argv)
+    for name in ("load_mark", "program_mark"):
+        text = getattr(args, name)
+        if text is None:
+            continue
+        try:
+            value = float(text)
+        except ValueError:
+            value = math.nan
+        if not 0 < value < math.inf:
+            parser.error("--%s must be a number above 0, not %r" % (name.replace("_", "-"), text))
+        setattr(args, name, value)
+    return args
+
+
+def add_to_log(path: str, reading: Reading) -> bool:
+    when = clock().astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        with open(path, "a", encoding="utf-8") as log:
+            log.write(log_row(when, reading))
+    except OSError as error:
+        say("the reading was not added to %s: %s. Give a file in a folder that exists and can be "
+            "written." % (path, error.strerror))
+        return False
+    return True
+
+
+def main(argv=None):
+    args = parse(argv)
+    if platform != "darwin":
+        say("this reads a Mac and this is not one: run it on the Mac, not in a virtual machine.")
+        return EXIT_UNKNOWN
+    reading, problems = read_mac()
+    said = tell(reading, args.load_mark, args.program_mark)
+    if args.json:
+        print(json.dumps(as_dict(reading, said)))
+    else:
+        print(line(reading))
+        if said:
+            print(said)
+    for problem in problems:
+        say(problem)
+    if args.log is not None and args.dry_run:
+        say("dry run: nothing was added to %s" % args.log)
+    elif args.log is not None and not add_to_log(args.log, reading):
+        return EXIT_LOG
+    return EXIT_UNKNOWN if problems else EXIT_OK

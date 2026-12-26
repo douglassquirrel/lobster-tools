@@ -14,6 +14,7 @@ what it gives git is pinned in tests/tier2/test_job_turn_clean.py. commit-green 
 to commit the files named, from start in green.py and nowhere else ("Settled" 122; pinned in tests/tier1/test_green_pure.py).
 running.py and terminal.py, for other projects' code, run the program their caller gives them, from _watched and from Terminal, and
 signal that program and its own group alone ("Settled" 124); no code that handles mail uses them.
+mac-state runs `top`, `sysctl` and `ps`, which only read, with fixed arguments, from run_program in macstate.py ("Settled" 125).
 Pinned by reading the
 source, before any test runs it."""
 import ast
@@ -26,7 +27,7 @@ SOURCES = (sorted((PACKAGE / "lobstertools").glob("*.py"))
               PACKAGE / "request", PACKAGE / "job", PACKAGE / "wait-for-file", PACKAGE / "secrets",
               PACKAGE / "each", PACKAGE / "script-guard", PACKAGE / "battery", PACKAGE / "move-history",
               PACKAGE / "keep-warm", PACKAGE / "heat", PACKAGE / "diary", PACKAGE / "commit-green",
-              PACKAGE / "near-tests"])
+              PACKAGE / "near-tests", PACKAGE / "mac-state"])
 DELETE = re.compile(r"os\.remove\b|os\.unlink\b|shutil\.rmtree\b|\.unlink\(|\brmdir\b")
 RUNS = re.compile(r"\bsubprocess\b|\bos\.system\b|\bos\.popen\b|\bos\.exec|\bos\.spawn")
 
@@ -53,7 +54,7 @@ def test_whole_py_removes_only_what_it_made_or_set_aside_itself():
 def test_nothing_but_check_py_and_prepare_py_names_a_way_to_run_a_program():
     found = ["%s:%d: %s" % (p.name, n, t.strip()) for p in SOURCES
              if p.name not in ("check.py", "prepare.py", "fetchdeb.py", "job.py", "secrets.py",
-                              "each.py", "battery.py", "cleancopy.py", "green.py", "running.py", "terminal.py")
+                              "each.py", "battery.py", "cleancopy.py", "green.py", "running.py", "terminal.py", "macstate.py")
              for n, t in lines(p) if RUNS.search(t)]
     assert found == []
 

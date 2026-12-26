@@ -101,6 +101,9 @@ have just passed. It commits only the files named, and never pushes.
 The seventeenth is **`near-tests`**: it names the test files that a change concerns, found by what they import and name and not from
 memory, for a quick run before the whole suite has its turn; and with `--commands`, which commands can load what changed. It only reads.
 
+The eighteenth is **`mac-state`**: it reads the Mac once and says in one line the load over 15 minutes, the swap in use and the
+largest program by memory, for a task that looks at the Mac on a timer. It stops, restarts and sends nothing.
+
 ## Requirements
 
 - macOS with the command-line developer tools, which give `/usr/bin/python3` (Python 3.9 or
@@ -124,6 +127,7 @@ cd lobster-tools
 ./wait-for-file --help
 ./heat --help
 ./diary --help
+./mac-state --help
 ```
 
 The command is run as `./lobster-mail` from the checkout, as every example below does; nothing
@@ -2495,6 +2499,48 @@ heat wait: error: --at-or-above must be a whole number from 0 to 4 (0 nominal, 1
 | 5 | `wait`: the timeout passed and the level asked for was not reached |
 | 130 | Stopped with Ctrl-C |
 
+### `mac-state`: the Mac's load, swap and largest program, in one line
+
+```
+mac-state [--load-mark N] [--program-mark GB] [--log FILE] [--json] [--dry-run]
+mac-state --help
+```
+
+For a Mac. It reads once and ends; it stops, restarts and sends nothing. The line has three figures:
+
+- the load average over 15 minutes, and the number of cores;
+- the swap in use, and its total;
+- the largest program by memory, by its name alone, with its size. The size is `top`'s MEM, macOS's physical footprint, which takes
+  in the compressed part. Processes of the same name are not added together. No argument, path or title of a program is shown: the
+  name is the one macOS holds for the program, longer than 16 letters only when what the program calls itself begins the same way.
+
+GB means 1024³ bytes. A figure that cannot be read is said to be unknown, a sentence on standard error says why, and the other
+figures are still given.
+
+`--load-mark N` and `--program-mark GB` have **no default**. When a figure, as the line shows it, is over its mark (not at it), a
+second line beginning `TELL SQUIRREL:` says which mark and by how much.
+
+`--log FILE` adds one tab-separated line to FILE: the time in UTC, the load, the cores, swap used and total in GB, the program's
+name, its GB; an unknown figure is the word `unknown`. There is no heading row. `--dry-run` reads and prints, and adds nothing.
+`--json` gives one line: `load_15_min`, `cores`, `swap_used_gb`, `swap_total_gb`, `largest_program`, `largest_program_gb` (numbers,
+or null when unknown) and `tell` (the second line, or null).
+
+It runs `top`, `sysctl` and `ps` with fixed arguments, each given 60 seconds.
+
+From a Mac (26 December 2026):
+
+```
+$ mac-state
+load 4.22 (15 min average) on 8 cores; swap 4.4 GB used of 5.0 GB; largest program: com.apple.Virtualization.VirtualMachine, 2.0 GB
+```
+
+| Code | Meaning |
+|---|---|
+| 0 | All the figures were read, whether or not a mark is passed |
+| 1 | A figure is unknown, or this is not a Mac |
+| 2 | Bad arguments: a mark that is not a number above 0; an option shortened or given twice |
+| 3 | The log could not be written; the line was printed first |
+
 ### `diary add`: a diary entry whose time is read from the clock
 
 ```
@@ -3454,6 +3500,8 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
 - 25 December 2026: `job turn --clean` ends a git that hangs, after 5 minutes or at a second stop, and gives up the turn.
 - 25 December 2026: two more files for another project's code: `running.py` (a program run, and at a stop asked once and given its time; it needs `whole.py`, whose
   `held_back` now gives the stops that have come) and `terminal.py` (for tests: a command at a real terminal). No command changes.
+- 26 December 2026: an eighteenth command, `mac-state`, says the Mac's load, swap and largest program in one line; see "`mac-state`".
+  Nothing that exists changes.
 
 
 ## Contributing
