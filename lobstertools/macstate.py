@@ -7,6 +7,7 @@ CMPRS column is not used, since for a virtual machine it can exceed the footprin
 from __future__ import annotations
 
 import argparse
+import ctypes
 import json
 import math
 import os
@@ -21,11 +22,13 @@ from .mail import clock
 from .once import Parser
 
 PROG = "mac-state"
-EXIT_OK, EXIT_UNKNOWN, EXIT_LOG = 0, 1, 3
+EXIT_OK, EXIT_UNKNOWN, EXIT_LOG, EXIT_STOPPED = 0, 1, 3, 130
 TIME_LIMIT = 60
-TOP = ["top", "-l", "1", "-o", "mem", "-n", "5", "-stats", "pid,mem"]
-SWAPUSAGE = ["sysctl", "-n", "vm.swapusage"]
-COLUMNS = ("ucomm=", "comm=")
+TOP_PATH, SYSCTL_PATH, PS_PATH = "/usr/bin/top", "/usr/sbin/sysctl", "/bin/ps"
+TOP_ARGS = ["-l", "1", "-o", "mem", "-n", "5", "-stats", "pid,mem"]
+SWAP_ARGS = ["-n", "vm.swapusage"]
+NAME_LIMIT = 80
+PATH_SIZE = 4096
 platform = sys.platform
 getloadavg = getattr(os, "getloadavg", None)
 cpu_count = os.cpu_count
@@ -212,42 +215,55 @@ class Unread(Exception):
 
 def run_program(args: list[str]) -> str:
     """What one of the three fixed readings prints. Any other argument list is refused."""
-    ps = (len(args) == 5 and args[:2] == ["ps", "-o"] and args[2] in COLUMNS
-          and args[3] == "-p" and args[4].isdigit())
-    assert args in (TOP, SWAPUSAGE) or ps, "mac-state runs no such program: %r" % (args,)
+    ps = (len(args) == 5 and args[:4] == [PS_PATH, "-o", "ucomm=", "-p"] and args[4].isdigit())
+    if not ps and args not in ([TOP_PATH] + TOP_ARGS, [SYSCTL_PATH] + SWAP_ARGS):
+        raise ValueError("mac-state runs no such program: %r" % (args,))
+    name = os.path.basename(args[0])
+    # ps spoils letters beyond ASCII in the C locale; the other two write 5120,00M in some others.
+    locale = "en_US.UTF-8" if ps else "C"
     try:
         done = subprocess.run(args, check=False, stdin=subprocess.DEVNULL, capture_output=True,
-                              text=True, errors="replace", timeout=TIME_LIMIT,
-                              env=dict(os.environ, LC_ALL="C"))
+                              encoding="utf-8", errors="replace", timeout=TIME_LIMIT,
+                              env=dict(os.environ, LC_ALL=locale))
     except FileNotFoundError:
-        raise Unread("%s was not found" % args[0]) from None
+        raise Unread("%s was not found" % name) from None
     except subprocess.TimeoutExpired:
-        raise Unread("%s gave no answer in %d s" % (args[0], TIME_LIMIT)) from None
+        raise Unread("%s gave no answer in %d s" % (name, TIME_LIMIT)) from None
     except OSError as error:
-        raise Unread("%s could not be run: %s" % (args[0], error.strerror)) from None
+        raise Unread("%s could not be run: %s" % (name, error.strerror)) from None
     if done.returncode != 0:
-        raise Unread("%s ended with %d" % (args[0], done.returncode))
+        raise Unread("%s ended with %d" % (name, done.returncode))
     return done.stdout
 
 
-def own_name(short: str, long: str) -> str:
-    """The program's name from `ps`: `short` is the real one, cut at 16 letters (ucomm); `long`
-    (comm) is whole but is whatever the program last wrote over it, so it is used only when it
-    begins as the real one does, and then without its folders and anything like an option."""
-    whole = long.strip().rsplit("/", 1)[-1].split(" -")[0]
-    cut = len(short.encode("utf-8")) >= 15
-    return whole if whole == short or (cut and whole.startswith(short)) else short
+def library():
+    """The Mac's system library, which holds proc_pidpath (libproc.h)."""
+    return ctypes.CDLL(None)
+
+
+def path_of(pid: int) -> str | None:
+    """The path of the program's own file, which the program cannot write over, or None."""
+    buffer = ctypes.create_string_buffer(PATH_SIZE)
+    try:
+        length = library().proc_pidpath(pid, buffer, PATH_SIZE)
+    except (OSError, AttributeError):
+        return None
+    return buffer.value.decode("utf-8", "replace") if length > 0 else None
 
 
 def program_name(pid: int) -> str:
-    short = run_program(["ps", "-o", COLUMNS[0], "-p", str(pid)]).strip()
-    if not short:
+    """The name of the program's file; where there is no path, ps's short one (ucomm, 16 letters).
+    Never what the program calls itself (ps's comm): that can hold anything at all."""
+    if pid == 0:
+        return "kernel_task"
+    path = path_of(pid)
+    if path:
+        name = path.rsplit("/", 1)[-1]
+    else:
+        name = run_program([PS_PATH, "-o", "ucomm=", "-p", str(pid)]).strip()
+    if not name:
         raise Unread("ps gave no name")
-    try:
-        long = run_program(["ps", "-o", COLUMNS[1], "-p", str(pid)])
-    except Unread:
-        return short
-    return own_name(short, long)
+    return name[:NAME_LIMIT]
 
 
 def read_mac() -> tuple[Reading, list[str]]:
@@ -261,7 +277,7 @@ def read_mac() -> tuple[Reading, list[str]]:
     if reading.cores is None:
         problems.append("the number of cores could not be read")
     try:
-        largest = parse_top(run_program(TOP))
+        largest = parse_top(run_program([TOP_PATH] + TOP_ARGS))
         if largest is None:
             raise Unread("top printed no table this can read")
         pid, reading.program_bytes = largest
@@ -272,7 +288,7 @@ def read_mac() -> tuple[Reading, list[str]]:
     except Unread as why:
         problems.append("the largest program could not be read: %s" % why)
     try:
-        swap = parse_swap(run_program(SWAPUSAGE))
+        swap = parse_swap(run_program([SYSCTL_PATH] + SWAP_ARGS))
         if swap is None:
             raise Unread("sysctl printed nothing this can read")
         reading.swap_used, reading.swap_total = swap
@@ -354,14 +370,35 @@ def main(argv=None):
     if platform != "darwin":
         say("this reads a Mac and this is not one: run it on the Mac, not in a virtual machine.")
         return EXIT_UNKNOWN
+    try:
+        return report(args)
+    except KeyboardInterrupt:
+        say("stopped.")
+        return EXIT_STOPPED
+    except OSError as error:
+        say("stopped by an error: %s." % (error.strerror or error))
+        return EXIT_UNKNOWN
+
+
+def put(text: str) -> None:
+    """Print, with a ? for each letter the output's encoding cannot write."""
+    try:
+        print(text)
+    except UnicodeEncodeError:
+        encoding = sys.stdout.encoding or "ascii"
+        print(text.encode(encoding, "replace").decode(encoding))
+
+
+def report(args) -> int:
     reading, problems = read_mac()
     said = tell(reading, args.load_mark, args.program_mark)
     if args.json:
-        print(json.dumps(as_dict(reading, said)))
+        put(json.dumps(as_dict(reading, said)))
     else:
-        print(line(reading))
+        put(line(reading))
         if said:
-            print(said)
+            put(said)
+    sys.stdout.flush()   # before the log, which may hang: the lines are what matters
     for problem in problems:
         say(problem)
     if args.log is not None and args.dry_run:

@@ -2512,20 +2512,24 @@ For a Mac. It reads once and ends; it stops, restarts and sends nothing. The lin
 - the swap in use, and its total;
 - the largest program by memory, by its name alone, with its size. The size is `top`'s MEM, macOS's physical footprint, which takes
   in the compressed part. Processes of the same name are not added together. No argument, path or title of a program is shown: the
-  name is the one macOS holds for the program, longer than 16 letters only when what the program calls itself begins the same way.
+  name is the last part of the program file's own path as macOS holds it, at most 80 characters, so nothing a program writes over its
+  own name can appear. Where macOS gives no path, it is the short name, 16 letters. macOS's own process 0 is `kernel_task`.
 
 GB means 1024³ bytes. A figure that cannot be read is said to be unknown, a sentence on standard error says why, and the other
 figures are still given.
 
 `--load-mark N` and `--program-mark GB` have **no default**. When a figure, as the line shows it, is over its mark (not at it), a
-second line beginning `TELL SQUIRREL:` says which mark and by how much.
+second line beginning `TELL SQUIRREL:` says which mark and by how much. A mark whose figure cannot be read gets that line too,
+saying that it could not be checked. **Pass the line on whatever the exit code:** it can come with 1 and with 3. `top` writes a
+size of 10 GB or more in whole GB, so a program that large may be shown, and compared, up to 1 GB low.
 
 `--log FILE` adds one tab-separated line to FILE: the time in UTC, the load, the cores, swap used and total in GB, the program's
 name, its GB; an unknown figure is the word `unknown`. There is no heading row. `--dry-run` reads and prints, and adds nothing.
 `--json` gives one line: `load_15_min`, `cores`, `swap_used_gb`, `swap_total_gb`, `largest_program`, `largest_program_gb` (numbers,
 or null when unknown) and `tell` (the second line, or null).
 
-It runs `top`, `sysctl` and `ps` with fixed arguments, each given 60 seconds.
+It runs `/usr/bin/top`, `/usr/sbin/sysctl` and, only where macOS gives no path, `/bin/ps`, with fixed arguments, each given 60
+seconds: up to three minutes in all, so a task that calls it must allow for that.
 
 From a Mac (26 December 2026):
 
@@ -2539,7 +2543,8 @@ load 4.22 (15 min average) on 8 cores; swap 4.4 GB used of 5.0 GB; largest progr
 | 0 | All the figures were read, whether or not a mark is passed |
 | 1 | A figure is unknown, or this is not a Mac |
 | 2 | Bad arguments: a mark that is not a number above 0; an option shortened or given twice |
-| 3 | The log could not be written; the line was printed first |
+| 3 | The log could not be written, or only part of the row was; the lines were printed first |
+| 130 | Stopped with Ctrl-C |
 
 ### `diary add`: a diary entry whose time is read from the clock
 

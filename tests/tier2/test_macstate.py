@@ -20,7 +20,6 @@ TOP = "Processes: 700 total\n\nPID    MEM\n101    19G\n102    2061M\n"
 SWAP = "total = 5120.00M  used = 4403.20M  free = 716.80M  (encrypted)\n"
 LINE = ("load 5.32 (15 min average) on 8 cores; swap 4.3 GB used of 5.0 GB; "
         "largest program: fseventsd, 19.0 GB\n")
-MEND = pytest.mark.xfail(strict=True, reason="waiting for the code")
 PROGRAMS = (("top", "TOP_PATH"), ("ps", "PS_PATH"), ("sysctl", "SYSCTL_PATH"))
 TELL = "TELL SQUIRREL: the Mac's load: "
 
@@ -72,14 +71,12 @@ def mac(tmp_path, monkeypatch):
     return Mac(tmp_path, monkeypatch)
 
 
-@MEND
 def test_one_reading_is_one_line_and_the_programs_are_asked_with_fixed_arguments(mac):
     assert mac.run() == (0, LINE, "")
     assert mac.calls() == ["top -l 1 -o mem -n 5 -stats pid,mem", "sysctl -n vm.swapusage"]
     assert list(mac.work.iterdir()) == []
 
 
-@MEND
 @pytest.mark.parametrize(
     "path,shown",
     [
@@ -100,7 +97,6 @@ def test_the_name_is_the_program_files_own_and_nothing_the_program_wrote(mac, pa
     assert [call for call in mac.calls() if call.startswith("ps ")] == []
 
 
-@MEND
 def test_where_the_system_gives_no_path_the_short_name_alone_is_used(mac):
     mac.paths = {}
     mac.says("ps-ucomm", "my-long-server-x\n")
@@ -110,7 +106,6 @@ def test_where_the_system_gives_no_path_the_short_name_alone_is_used(mac):
     assert "ps -o comm= -p 101" not in mac.calls()
 
 
-@MEND
 def test_the_systems_own_process_0_has_its_name_without_being_asked(mac):
     mac.says("top", "PID    MEM\n0    19G\n")
     mac.paths = {}
@@ -137,7 +132,6 @@ class Libproc:
         return len(self.path)
 
 
-@MEND
 @pytest.mark.parametrize("given,read", [("/x/Größe".encode(), "/x/Größe"), (b"", None)])
 def test_the_path_is_asked_of_the_systems_library(monkeypatch, given, read):
     module = importlib.import_module("lobstertools.macstate")
@@ -145,7 +139,6 @@ def test_the_path_is_asked_of_the_systems_library(monkeypatch, given, read):
     assert module.path_of(101) == read
 
 
-@MEND
 def test_without_the_library_there_is_no_path(monkeypatch):
     module = importlib.import_module("lobstertools.macstate")
 
@@ -156,14 +149,12 @@ def test_without_the_library_there_is_no_path(monkeypatch):
     assert module.path_of(101) is None
 
 
-@MEND
 def test_the_three_programs_are_named_by_their_full_paths():
     module = importlib.import_module("lobstertools.macstate")
     assert (module.TOP_PATH, module.PS_PATH, module.SYSCTL_PATH) == (
         "/usr/bin/top", "/bin/ps", "/usr/sbin/sysctl")
 
 
-@MEND
 def test_only_ps_is_asked_in_a_setting_that_keeps_other_alphabets(mac, monkeypatch):
     real, settings = subprocess.run, {}
 
@@ -193,7 +184,6 @@ def test_a_row_only_partly_written_is_said_with_how_much(mac, monkeypatch):
     assert (mac.work / "load.tsv").read_text() == "2026-12-26"
 
 
-@MEND
 def test_a_stop_from_the_keyboard_is_a_sentence(mac, monkeypatch):
     def stop():
         raise KeyboardInterrupt
@@ -206,7 +196,6 @@ def test_a_stop_from_the_keyboard_is_a_sentence(mac, monkeypatch):
     assert ran == (130, "", "mac-state: stopped.\n")
 
 
-@MEND
 def test_a_name_the_output_cannot_write_is_still_said(mac):
     mac.paths = {101: "/opt/invented/Größe"}
     raw = io.BytesIO()
@@ -217,7 +206,6 @@ def test_a_name_the_output_cannot_write_is_still_said(mac):
     assert code == 0 and b"largest program: Gr??e, 19.0 GB\n" in raw.getvalue()
 
 
-@MEND
 def test_the_lines_are_sent_on_before_the_log_is_opened(mac, monkeypatch):
     class Out(io.StringIO):
         flushed = ""
@@ -356,7 +344,6 @@ def test_it_says_it_reads_only_a_mac(mac, monkeypatch):
     assert (code, out) == (1, "") and "run it on the Mac" in err and mac.calls() == []
 
 
-@MEND
 @pytest.mark.parametrize(
     "args",
     [["rm", "-rf", "/"], ["TOP"], ["SYSCTL", "-w", "a=1"], ["PS", "-o", "command=", "-p", "1"],
@@ -398,6 +385,7 @@ def test_a_program_that_cannot_be_started_is_named(mac):
 
 
 def test_an_empty_name_from_ps_is_said_to_be_unknown(mac):
+    mac.paths = {}
     mac.says("ps-ucomm", "\n")
     code, out, err = mac.run()
     assert code == 1 and "largest program: name unknown, 19.0 GB" in out and "ps gave no name" in err
@@ -406,3 +394,18 @@ def test_an_empty_name_from_ps_is_said_to_be_unknown(mac):
 def test_blank_lines_in_tops_table_are_passed_over(mac):
     mac.says("top", "PID    MEM\n\n101    19G\n\n")
     assert mac.run() == (0, LINE, "")
+
+
+def test_an_error_from_the_system_is_a_sentence(mac, monkeypatch):
+    def broken():
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(mac.module, "read_mac", broken)
+    assert mac.run() == (1, "", "mac-state: stopped by an error: Input/output error.\n")
+
+
+def test_the_library_loaded_is_the_process_s_own(monkeypatch):
+    module = importlib.import_module("lobstertools.macstate")
+    asked = []
+    monkeypatch.setattr(module.ctypes, "CDLL", lambda name: asked.append(name) or "library")
+    assert module.library() == "library" and asked == [None]
