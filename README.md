@@ -2689,31 +2689,37 @@ For a Python project in git, in any folder of it. Before the whole suite has its
 is read from the code, not remembered:
 
 ```
-near-tests --for-pytest >/dev/null && job turn --under 5m -- .venv/bin/pytest $(near-tests --for-pytest)
+job turn --under 5m -- .venv/bin/pytest $(near-tests --for-pytest)
 ```
 
-The first call is a guard. Where `near-tests` itself fails (git refuses, an option is mistyped) it prints nothing, and `pytest`,
-given no file, would run the whole suite, without waiting for a turn.
+With `--for-pytest`, a refusal, error or interrupt gives pytest a missing path, so it stops. The exit status of
+`near-tests` still reports the failure when the command is run on its own.
 
 It prints the test files that lead to a changed file, one a line, as named from the folder you are in. What changed is what is not committed; with
 `--since COMMIT`, what was committed since as well; or the FILEs you name, and git is not asked what changed. It runs nothing of the project's, and
 writes nothing.
+It looks for `test_*.py` and `*_test.py`, pytest's default file names. It does not read a project's `python_files` setting.
 
 **What it follows,** through the project's other files too:
 
 - **Imports,** read with Python's own `ast`: inside a function as well, relative ones, `import_module("pkg.mod")`, a module named in a string as
-  `monkeypatch.setattr("pkg.mod.name", …)` has it, and each package's `__init__.py`.
+  `monkeypatch.setattr("pkg.mod.name", …)` has it, and each package's `__init__.py`. It can find packages without
+  `__init__.py` under folders such as `src/`. A literal `python -m NAME` leads to the module or the package's `__main__.py`.
 - **Names:** a string that ends in the name of a file of the project, for a stand-in under `tests/`, a command a test starts, a file copied to a
   server. Outside the tests a bare word counts only as part of a path (`folder / "card"`, `join(folder, "card")`, `"../card"`) or with an ending
   (`"step.py"`): "card" alone is hardly ever a file.
 - **`conftest.py`:** one that changed concerns every test beneath it. Of what it loads, a test has what it uses: the fixtures it names, those
-  they use, and whatever runs for every test (autouse, pytest's hooks).
+  they use, and whatever runs for every test (including imported autouse fixtures and pytest hooks, modules named in
+  `pytest_plugins`, and assignments to attributes or items). An import of a conftest outside the test's own folders follows
+  the whole conftest.
 
 In doubt a test is listed: a file that cannot be read as Python counts as changed, and is named.
 
-**What it cannot see:** a name put together as the program runs, what a program that is not Python starts, a stand-in that no test names (a whole folder
-linked onto `PATH`), a settings file such as `pyproject.toml`. So it says on stderr how many test files it left out and which changed files no test leads
-to, and the whole suite still has to run. A document at the top of the project (`README.md`) is not looked for by name. In a
+**What it cannot see:** a name put together as the program runs, what a program that is not Python starts, code passed to
+`python -c`, or the contents of a folder read whole (such as a folder of stand-ins added to `PATH`). It says on stderr how
+many test files it left out and which changed files no test leads to, even when the list is empty. A changed
+`pyproject.toml`, `pytest.ini`, `tox.ini` or `setup.cfg` may concern every test. The whole suite still has to run.
+A document at the top of the project (`README.md`) is not looked for by name. In a
 project whose parts all import each other the list is long, since that is so.
 
 **No test at all:** it prints no line, and exits 0. Given no file `pytest` runs the whole suite, so in `$( )` use `--for-pytest`: it then prints
@@ -2722,8 +2728,10 @@ project whose parts all import each other the list is long, since that is so.
 **`--commands`** says of each command, a program at the top of the project, whether a change can reach it:
 
 - `loads`: it imports a changed file, or one that does, late imports included; `names`: only by a name, as above; `neither`; `unread`: it is not Python.
-- `--server PATH`, once for each file or folder that is copied to a server: a line `server` for each changed file that is among them or that they import,
-  so that you see whether the server's copy must follow. Which files are copied it cannot know: name them.
+- `--server PATH`, once for each file or folder copied to a server. A `server` line shows a changed file among those paths
+  or reached through imports. A `server names` line shows a changed file reached only through a name. It reports files
+  whose dependencies it cannot read, including files that are not Python. It says the server's copy need not follow
+  only when it followed every file it reached and found no change among them. Name the paths that are copied.
 
 From the check with real git and pytest (25 December 2026), on an invented project where `cast-net` imports `pond/net.py`, which imports
 `pond/fish.py`, and `pond/reeds.py` has the path of `runner/tide.py`:
@@ -2733,12 +2741,12 @@ $ near-tests                                    (pond/fish.py and README.md edit
 tests/test_net.py
 near-tests: 1 of 2 test files; 1 left out
 near-tests: no test leads to README.md (a document at the top of the project is not looked for)
-near-tests: not seen: a test that reaches the change by a name put together as it runs, or through a program that is not Python. The whole suite still has to run.
+near-tests: not seen: a test that reaches the change by a name put together as it runs, through a program that is not Python, through Python code given with -c, or by reading a whole folder. The whole suite still has to run.
 $ near-tests --commands --server runner runner/tide.py
 names    cast-reeds
 neither  cast-net
 server   runner/tide.py
-near-tests: not seen: a command that reaches the change by a name put together as it runs, or through a program that is not Python
+near-tests: not seen: a command that reaches the change by a name put together as it runs, through a program that is not Python, through Python code given with -c, or by reading a whole folder
 ```
 
 **Beside `pytest-impacted`** (0.47.3 on PyPI, read on 25 December 2026, not tried), which does much of the first half: it finds the tests for a change
@@ -3467,8 +3475,7 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
 - 26 December 2026: `commit-green --detached` commits on a commit checked out and no branch, in the main checkout or a linked
   worktree, unless a rebase, merge, cherry-pick, revert or bisect is under way there; its last line gives the commit's full id.
   Nothing changes without the flag.
-- 26 December 2026: `near-tests`: when it fails it prints nothing, so `pytest $(near-tests --for-pytest)` alone runs the whole suite. Until
-  that is mended, type `near-tests --for-pytest >/dev/null && job turn --under 5m -- .venv/bin/pytest $(near-tests --for-pytest)`.
+- 26 December 2026: `near-tests --for-pytest` gives pytest a missing path on failure. Server reports now follow names as well as imports, and test selection follows more conftest dependencies, `python -m` entry points, namespace packages and `*_test.py` files.
 
 
 ## Contributing

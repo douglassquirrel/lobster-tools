@@ -22,27 +22,67 @@ def mentions(tree):
     return found - {None}
 
 
+def decorator_options(node):
+    return {option.arg: option.value for call in node.decorator_list for option in getattr(call, "keywords", ())}
+
+
+def is_autouse(options):
+    return "autouse" in options and getattr(options["autouse"], "value", True) is not False
+
+
+def autouse_fixtures(tree):
+    return {node.name for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and is_autouse(decorator_options(node))}
+
+
+def plain_targets(node):
+    if isinstance(node, ast.Name):
+        return {node.id}
+    if isinstance(node, ast.Tuple):
+        names = [plain_targets(item) for item in node.elts]
+        if all(item is not None for item in names):
+            return set().union(*names)
+    return None
+
+
+def plugins(tree):
+    """Literal module registrations in pytest_plugins."""
+    for node in ast.walk(tree):
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else ()
+        if any(isinstance(target, ast.Name) and target.id == "pytest_plugins" for target in targets):
+            values = node.value.elts if isinstance(node.value, (ast.List, ast.Tuple)) else [node.value]
+            for value in values:
+                if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                    yield value.value
+
+
 def bound(node):
     """(the names NODE, a statement, binds; whether it does something for every test)."""
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-        options = {option.arg: option.value for call in node.decorator_list for option in getattr(call, "keywords", ())}
-        autouse = "autouse" in options and getattr(options["autouse"], "value", True) is not False
-        return {node.name, getattr(options.get("name"), "value", None)} - {None}, autouse or node.name.startswith("pytest_")
+        options = decorator_options(node)
+        names = {node.name, getattr(options.get("name"), "value", None)} - {None}
+        return names, is_autouse(options) or node.name.startswith("pytest_")
     if isinstance(node, (ast.Import, ast.ImportFrom)):
         names = {alias.asname or alias.name.split(".")[0] for alias in node.names}
-        return names, "*" in names
-    if isinstance(node, ast.Assign):
-        names = {name.id for target in node.targets for name in ast.walk(target) if isinstance(name, ast.Name)}
+        return names, "*" in names or any(name.startswith("pytest_") for name in names)
+    if isinstance(node, (ast.Assign, ast.AnnAssign)):
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        simple = [plain_targets(target) for target in targets]
+        if any(names is None for names in simple):
+            return set(), True
+        names = set().union(*simple)
         return names, any(name.startswith("pytest_") for name in names)
     return set(), True
 
 
-def statements(tree, links):
+def statements(tree, links, imported_autouse):
     """The Statements of a conftest whose text is TREE; LINKS(node): the files a part of it leads to."""
     found = []
     for node in tree.body:
         binds, always = bound(node)
-        if isinstance(node, ast.Import):        # `import x` that nothing here uses is there for what loading x does
+        if isinstance(node, ast.ImportFrom):
+            always = always or imported_autouse(node)
+        if isinstance(node, ast.Import) and not always:   # an unused `import x` may be there for what loading x does
             always = not binds & set().union(*(mentions(other) for other in tree.body if other is not node))
         found.append(Statement(always, binds, mentions(node), links(node)))
     return found

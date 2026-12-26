@@ -31,6 +31,7 @@ from lobstertools.marks import (
     unmarked,
     written,
 )
+from lobstertools.order import is_test
 from lobstertools.secrets import in_foreground
 
 PROG = "commit-green"
@@ -491,10 +492,6 @@ class Files:
 
 
 # The two forms
-
-def is_test(path):
-    return os.path.basename(path).startswith("test_") and path.endswith(".py")
-
 
 def commit_tests(project, args):
     paths = unique(project.path(name) for name in args.files)

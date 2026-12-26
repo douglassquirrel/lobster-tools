@@ -5,7 +5,6 @@ NOT_SEEN = ("near-tests: not seen: a test that reaches the change by a name put 
             "not Python, through Python code given with -c, or by reading a whole folder. The whole suite still has to run.\n")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_test_that_imports_a_module_built_on_the_changed_one_is_named(pond):
     pond.changed("pond/fish.py")
     code, out, err = pond.run()

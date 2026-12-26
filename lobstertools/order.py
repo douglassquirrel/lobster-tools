@@ -7,6 +7,7 @@ tests, or took off only marks that earlier commits of their tests put on (Reques
 It runs nothing: check.py asks git, through run_git, with the arguments made here.
 """
 import calendar
+import os
 import re
 import time
 from collections import Counter, namedtuple
@@ -109,13 +110,17 @@ def parse_log(data):
     return commits
 
 
+def is_test(path):
+    name = os.path.basename(path)
+    return name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py"))
+
+
 def path_kind(path, mode):
     """test: under a folder tests or test, or a file test_*.py, *_test.py, conftest.py; code: any
     other .py file, or an executable at the top of the repository; neither: the rest."""
     parts = path.split("/")
     name = parts[-1]
-    if (any(part in ("tests", "test") for part in parts[:-1]) or name == "conftest.py"
-            or (name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py")))):
+    if any(part in ("tests", "test") for part in parts[:-1]) or name == "conftest.py" or is_test(name):
         return "test"
     if name.endswith(".py") or (len(parts) == 1 and mode == "100755"):
         return "code"
