@@ -208,3 +208,75 @@ def test_a_word_of_the_shell_itself_is_no_program(claw, line, check):
     with pytest.raises(typed().Refused, match="of the shell itself"):
         claw.type(line, chosen)
     assert claw.left() == []
+
+
+# gardener's reading of the first build: a dry run that acts, and what cannot be told.
+MEND = pytest.mark.xfail(strict=True, reason="waiting for the code")
+
+
+def vouched(claw, kind):
+    where = (os.path.dirname(claw.path),)
+    return typed().DryRun(of=where) if kind == "dry" else typed().Harmless(of=where)
+
+
+@MEND
+def test_a_dry_run_refuses_a_line_where_its_flag_would_be_only_a_word(claw):
+    with pytest.raises(typed().Refused, match="--"):
+        claw.type(claw.line + "close -- x", vouched(claw, "dry"))
+    assert claw.left() == []
+
+
+@MEND
+@pytest.mark.parametrize("kind", ["dry", "harmless"])
+def test_a_program_that_was_not_vouched_for_is_refused_and_not_run(claw, tmp_path, kind):
+    other = tmp_path / "other"
+    other.mkdir()
+    os.symlink(str(STUBS / "typedrm"), str(other / "rm"))
+    with pytest.raises(typed().Refused, match="vouched"):
+        claw.type("%s -rf folder" % (other / "rm"), vouched(claw, kind))
+    with pytest.raises(typed().Refused, match="vouched"):
+        claw.type("rm -rf folder", vouched(claw, kind))
+    assert claw.left() == []
+
+
+@MEND
+@pytest.mark.parametrize("kind", ["DryRun", "Harmless"])
+def test_without_saying_what_is_vouched_for_nothing_runs(claw, kind):
+    with pytest.raises(typed().Refused, match="of="):
+        claw.type(claw.line + "stop --name x", getattr(typed(), kind)())
+    assert claw.left() == []
+
+
+@MEND
+def test_a_path_that_climbs_out_of_what_was_vouched_for_is_refused(claw, tmp_path):
+    os.symlink(str(STUBS / "typedrm"), str(tmp_path / "rm"))
+    with pytest.raises(typed().Refused, match="vouched"):
+        claw.type('"%s/../rm" x' % os.path.dirname(claw.path), vouched(claw, "harmless"))
+    assert claw.left() == []
+
+
+@MEND
+def test_a_crash_is_a_failure(claw):
+    with pytest.raises(typed().Failed, match="crashed(.|\n)*Traceback"):
+        claw.type(claw.line + "crash", vouched(claw, "dry"))
+
+
+@MEND
+def test_exit_2_without_a_usage_line_cannot_be_told_and_is_refused(claw):
+    with pytest.raises(typed().Refused, match="misread="):
+        claw.type(claw.line + "refuse", vouched(claw, "dry"))
+    done = claw.type(claw.line + "refuse", vouched(claw, "dry"), misread=lambda *_: False)
+    assert done.code == 2
+
+
+@MEND
+def test_a_claws_own_verb_may_be_a_word_such_as_open(claw):
+    claw.type(claw.line + "open", vouched(claw, "dry"))
+    claw.type(claw.line + "open", typed().Parser(lambda words: None))
+
+
+@MEND
+def test_after_two_dashes_the_whole_list_is_never_run(claw):
+    with pytest.raises(typed().Refused, match="never run"):
+        claw.type(claw.line + "stop --name x -- open y", vouched(claw, "harmless"))
+    assert claw.left() == []

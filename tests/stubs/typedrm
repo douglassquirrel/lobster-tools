@@ -1,0 +1,4 @@
+#!/bin/sh
+# An invented remover for the tests of typedline.py: it takes no flag and acts on whatever it is
+# given. It removes nothing: it only leaves ./acted in the folder it is run from.
+touch acted

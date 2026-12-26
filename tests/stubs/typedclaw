@@ -10,7 +10,7 @@ import sys
 def parser():
     top = argparse.ArgumentParser(prog="typedclaw", allow_abbrev=False)
     verbs = top.add_subparsers(dest="verb", required=True)
-    for verb in ("stop", "close", "refuse", "needs"):
+    for verb in ("stop", "close", "refuse", "needs", "crash", "open"):
         sub = verbs.add_parser(verb, allow_abbrev=False)
         sub.add_argument("--dry-run", action="store_true")
         if verb == "stop":
@@ -24,6 +24,8 @@ def main(argv):
     args = parser().parse_args(argv)
     if not args.dry_run:
         open("acted", "w").close()
+    if args.verb == "crash":
+        raise ImportError("no module of the claw's on this path")
     if args.verb == "close":
         print("nothing to close", file=sys.stderr)
         return 3
