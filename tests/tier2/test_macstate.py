@@ -244,3 +244,22 @@ def test_the_source_scan_reads_mac_state_and_it_runs_from_one_function(mac):
     assert '"mac-state"' in scan and '"macstate.py"' in scan
     source = (PACKAGE / "lobstertools" / "macstate.py").read_text("utf-8")
     assert source.count("subprocess.run(") == 1
+
+
+def test_a_program_that_cannot_be_started_is_named(mac):
+    (mac.bin / "top").unlink()
+    (mac.bin / "top").write_text("not executable\n")
+    code, out, err = mac.run()
+    assert code == 1 and "largest program: unknown" in out
+    assert "top could not be run: Permission denied" in err
+
+
+def test_an_empty_name_from_ps_is_said_to_be_unknown(mac):
+    mac.says("ps-ucomm", "\n")
+    code, out, err = mac.run()
+    assert code == 1 and "largest program: name unknown, 19.0 GB" in out and "ps gave no name" in err
+
+
+def test_blank_lines_in_tops_table_are_passed_over(mac):
+    mac.says("top", "PID    MEM\n\n101    19G\n\n")
+    assert mac.run() == (0, LINE, "")
