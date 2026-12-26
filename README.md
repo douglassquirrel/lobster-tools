@@ -2949,7 +2949,7 @@ type_line(line, str(tmp_path), Harmless(of=(CLAW,)))         # typed as it stand
 ```
 
 - **Nothing runs unless you choose** how it is made safe: without the third argument the line is refused. With `DryRun` and `Harmless` it is really typed, so they run only
-  a program that lies at, or under, a path you name in `of=` (your command's own, or your stand-in's), and nothing without it.
+  a program that lies at, or under, a path you name in `of=` (your command's own, or your stand-in's), and nothing without it. Each is a whole path, and not `/`.
 - **A dry run is only as good as the program's flag.** A line with `--` in it is refused under `DryRun`, since the flag would be a plain word after it. So would it be to
   a program that hands on every word after its own without a `--`: choose `Parser` for that one.
 - The line is typed in the folder you give, with none of your test's variables, a PATH of the system's folders alone, and that folder as `HOME` (`home=` to say

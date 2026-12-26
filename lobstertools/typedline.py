@@ -69,7 +69,9 @@ class Harmless:
     """Type the line as it stands: you vouch that a program at, or under, a path in `of` does no harm."""
 
     def __init__(self, of=()):
-        self.of = tuple(of)
+        # one path given without its comma is one path, not a tuple of its letters, the first of them "/"
+        paths = (of,) if isinstance(of, (str, os.PathLike)) else of
+        self.of = tuple(os.fspath(path) for path in paths)
 
 
 class DryRun(Harmless):
@@ -82,9 +84,11 @@ class DryRun(Harmless):
 
 def vouched_for(path, of, folder):
     """Whether the program's path, as typed from `folder`, is one in `of` or lies under one."""
+    for root in of:
+        if not os.path.isabs(root) or not os.path.normpath(root).strip("/"):
+            raise Refused("of= must name a whole path of your command's own, not %r" % root)
     full = os.path.normpath(os.path.join(folder, path))
-    return any(full == root or full.startswith(root.rstrip("/") + "/")
-               for root in map(os.path.normpath, of))
+    return any(full == root or full.startswith(root + "/") for root in map(os.path.normpath, of))
 
 
 def judge(done, misread, line):

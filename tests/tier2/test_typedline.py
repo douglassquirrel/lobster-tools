@@ -276,7 +276,6 @@ def test_what_the_callers_misread_calls_misread_is_not_understood(claw):
         claw.type(claw.line + "close", vouched(claw, "dry"), misread=lambda code, out, err: code == 3)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("given", ["string", "path"])
 def test_one_path_given_without_its_comma_is_one_path(claw, tmp_path, given):
     of = claw.path if given == "string" else pathlib.Path(claw.path)
@@ -287,7 +286,6 @@ def test_one_path_given_without_its_comma_is_one_path(claw, tmp_path, given):
     assert claw.left() == ["started"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("root", ["/", "//", "a claw", ".", "", "~/claw"])
 def test_the_whole_disk_or_no_whole_path_cannot_be_vouched_for(claw, root):
     with pytest.raises(typed().Refused, match="whole path"):
