@@ -21,6 +21,7 @@ class Toy:
 
     def __init__(self, top):
         self.top, self.head, self.commits, self.calls = top, {}, [], []
+        self.git_paths = {}
         self.failing, self.lint, self.git_refuses, self.while_testing = set(), "", "", lambda: None
         self.in_setup, self.skipped, self.lint_warns, self.branch = set(), set(), "", "main"
         self.ends, self.reached, self.while_committing = [], None, lambda: None      # exit codes to give; how many tests are reached
@@ -56,6 +57,9 @@ class Toy:
             return (0, "%s\n" % self.top) if (self.top / ".git").exists() else (128, "fatal: not a git repository\n")
         if args == ["rev-parse", "--git-path", "commit-green"]:
             return 0, ".git/commit-green\n"
+        if args[:2] == ["rev-parse", "--git-path"] and len(args) == 3:
+            assert cwd == self.top
+            return 0, self.git_paths.get(args[2], ".git/" + args[2]) + "\n"
         if args == ["symbolic-ref", "--quiet", "--short", "HEAD"]:
             return (0, self.branch + "\n") if self.branch else (1, "")
         if args == ["cat-file", "-p", "HEAD"]:
