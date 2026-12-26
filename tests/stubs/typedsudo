@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stand-in for sudo and ssh in the tests of typedline.py. It must never be reached: if it is,
+# it leaves ./reached in the folder it is run from.
+touch reached
+exit 0

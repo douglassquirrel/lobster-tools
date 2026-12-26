@@ -1,0 +1,179 @@
+"""typedline.py, for another project's tests (gardener's Request 89): a printed line is typed as it
+stands, to see that the shell finds the program and the program understands the words; nothing
+runs unless the caller chose how it is made safe. The claw here is invented (tests/stubs/typedclaw)."""
+import argparse
+import importlib
+import os
+import pathlib
+
+import pytest
+
+pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
+
+STUBS = pathlib.Path(__file__).resolve().parents[1] / "stubs"
+
+
+def typed():
+    return importlib.import_module("lobstertools.typedline")
+
+
+@pytest.fixture
+def claw(tmp_path, monkeypatch):
+    """The command in a folder with a blank in its name; `folder` is where lines are typed."""
+    home = tmp_path / "a claw"
+    home.mkdir()
+    os.symlink(str(STUBS / "typedclaw"), str(home / "typedclaw"))
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    for name in ("sudo", "ssh", "typedclaw"):     # first on the test's own PATH: never to be reached
+        os.symlink(str(STUBS / "typedsudo"), str(bin_ / name))
+    monkeypatch.setenv("PATH", "%s:%s" % (bin_, os.environ["PATH"]))
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+
+    class Claw:
+        path = str(home / "typedclaw")
+        line = '"%s" ' % (home / "typedclaw")
+
+        def type(self, line, check=None, **more):
+            return typed().type_line(line, str(folder), check, **more)
+
+        def left(self):
+            return sorted(p.name for p in folder.iterdir())
+
+    Claw.folder = folder
+    return Claw()
+
+
+def parse(words):
+    parser = argparse.ArgumentParser(prog="typedclaw", allow_abbrev=False)
+    verbs = parser.add_subparsers(dest="verb", required=True)
+    verbs.add_parser("stop").add_argument("--name", required=True)
+    parser.parse_args(words)
+
+
+def test_a_whole_path_with_a_blank_passes_by_the_parser_and_starts_nothing(claw):
+    claw.type(claw.line + "stop --name 'a drive'", typed().Parser(parse))
+    assert claw.left() == []
+
+
+def test_a_dry_run_types_the_line_with_the_flag_and_acts_on_nothing(claw):
+    done = claw.type(claw.line + "stop --name x", typed().DryRun())
+    assert (done.code, done.out) == (0, "done stop\n")
+    assert claw.left() == ["started"]
+    assert (claw.folder / "started").read_text() == "stop --name x --dry-run\n"
+
+
+def test_a_line_said_to_be_harmless_is_typed_as_it_stands(claw):
+    claw.type(claw.line + "stop --name x", typed().Harmless())
+    assert claw.left() == ["acted", "started"]
+
+
+@pytest.mark.parametrize("check", ["parser", "dry"])
+def test_the_bare_name_is_not_found_though_the_test_has_it_on_its_path(claw, check):
+    chosen = typed().Parser(parse) if check == "parser" else typed().DryRun()
+    with pytest.raises(typed().Failed, match=r"not found: typedclaw stop --name x"):
+        claw.type("typedclaw stop --name x", chosen)
+    assert claw.left() == []
+
+
+def test_a_path_that_is_there_but_may_not_be_run_is_not_found_with_that_reason(claw, tmp_path):
+    plain = tmp_path / "plain"
+    os.symlink(__file__, str(plain))
+    with pytest.raises(typed().Failed, match="may not be run"):
+        claw.type("%s stop" % plain, typed().Harmless())
+
+
+@pytest.mark.parametrize("check", ["parser", "dry"])
+@pytest.mark.parametrize("words", ["stop --name x --force", "stop"])
+def test_words_the_command_does_not_understand_fail_with_what_it_said(claw, check, words):
+    chosen = typed().Parser(parse) if check == "parser" else typed().DryRun()
+    with pytest.raises(typed().Failed, match=r"not understood: (.|\n)*(--force|--name)"):
+        claw.type(claw.line + words, chosen)
+
+
+@pytest.mark.parametrize("verb,code", [("close", 3), ("refuse", 2)])
+def test_another_code_for_a_good_reason_passes(claw, verb, code):
+    assert claw.type(claw.line + verb, typed().DryRun()).code == code
+
+
+def test_the_claws_variables_in_the_test_do_not_reach_the_line(claw, monkeypatch):
+    monkeypatch.setenv("CLAW_HOME", "/invented")
+    done = claw.type(claw.line + "needs", typed().DryRun())
+    assert done.code == 5 and "needs CLAW_HOME" in done.err
+
+
+def test_a_line_for_which_nothing_was_chosen_is_refused_and_not_started(claw):
+    with pytest.raises(typed().Refused, match="nothing was chosen"):
+        claw.type(claw.line + "stop --name x")
+    assert claw.left() == []
+
+
+@pytest.mark.parametrize(
+    "tail",
+    ["stop --name x; touch reached", "stop --name x && touch reached", "stop --name x | cat",
+     "stop --name x > reached", "stop --name $(touch reached)", "stop --name `touch reached`",
+     "stop --name $HOME", "stop --name x\ntouch reached", "stop --name <file>", "stop --name NAME",
+     "stop --name x # a note", "stop --name 'x", "stop --name x &"],
+)
+def test_a_line_that_cannot_be_typed_safely_is_refused_whole(claw, tail):
+    with pytest.raises(typed().Refused):
+        claw.type(claw.line + tail, typed().Harmless())
+    assert claw.left() == []
+
+
+def test_an_empty_line_is_refused(claw):
+    with pytest.raises(typed().Refused):
+        claw.type("   ", typed().Harmless())
+
+
+def test_a_word_in_capitals_that_is_meant_as_it_stands_is_allowed_when_named(claw):
+    claw.type(claw.line + "stop --name TERM", typed().Parser(parse), literal=("TERM",))
+
+
+def test_under_sudo_the_words_are_looked_at_and_nothing_is_run(claw):
+    claw.type("sudo -n " + claw.line + "stop --name x", typed().Parser(parse))
+    assert claw.left() == []
+    with pytest.raises(typed().Failed, match="not understood"):
+        claw.type("sudo -u nobody " + claw.line + "stop --force", typed().Parser(parse))
+    with pytest.raises(typed().Failed, match="not found"):
+        claw.type("sudo typedclaw stop --name x", typed().Parser(parse))
+    assert claw.left() == []
+
+
+def test_over_ssh_the_parser_is_given_the_words_and_nothing_is_run(claw):
+    seen = []
+    claw.type("ssh box 'typedclaw stop --name x'", typed().Parser(seen.append))
+    assert seen == [["box", "typedclaw stop --name x"]] and claw.left() == []
+
+
+@pytest.mark.parametrize("line", ["sudo x", "ssh box x", "env sudo x", "sh -c x", "xargs rm"])
+@pytest.mark.parametrize("check", ["dry", "harmless"])
+def test_what_runs_something_else_is_never_run(claw, line, check):
+    chosen = typed().DryRun() if check == "dry" else typed().Harmless()
+    with pytest.raises(typed().Refused):
+        claw.type(line, chosen)
+    assert claw.left() == []
+
+
+def test_a_name_the_claw_gives_is_never_run_either(claw):
+    with pytest.raises(typed().Refused):
+        claw.type(claw.line + "stop --name x", typed().Harmless(), never=("typedclaw",))
+    assert claw.left() == []
+
+
+def test_a_program_name_under_sudo_inside_the_line_is_refused(claw):
+    with pytest.raises(typed().Refused):
+        claw.type(claw.line + "stop --name sudo", typed().Harmless())
+
+
+def test_a_tilde_is_the_home_the_caller_names(claw, tmp_path):
+    os.symlink(str(STUBS / "typedclaw"), str(tmp_path / "typedclaw"))
+    claw.type("~/typedclaw stop --name x", typed().Parser(parse), home=str(tmp_path))
+    with pytest.raises(typed().Failed, match="not found"):
+        claw.type("~/typedclaw stop --name x", typed().Parser(parse))
+
+
+def test_a_line_that_does_not_end_is_given_up_on(claw):
+    with pytest.raises(typed().Failed, match="did not end"):
+        claw.type("/bin/sleep 5", typed().Harmless(), timeout=0.2)
