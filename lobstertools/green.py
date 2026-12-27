@@ -40,6 +40,7 @@ PROG = "commit-green"
 EXIT_OK, EXIT_NOT_GREEN, EXIT_USAGE, EXIT_MISSING, EXIT_GIT = 0, 1, 2, 3, 4
 FORM = "commit-green -m TEXT FILE... -- TESTS..."
 NOTHING = "; nothing is committed"
+NOT_KEPT = "what pytest printed is not kept under secrets run: pytest itself, typed under the same secrets run, shows it"
 NO_TESTS = "name at least one file of tests (test_*.py, *_test.py) that is there"
 CHANGED = "%s was changed while its tests ran" + NOTHING
 NO_BRANCH = ("this project is on no branch now (a commit checked out, or a rebase under way), so the commit would be on none"
@@ -183,17 +184,19 @@ def report_pipe():
             elif over.is_set():         # something a test left running still holds the pipe: the report is whole by now
                 return
 
-    reader = threading.Thread(target=read)
-    reader.start()
+    reader = threading.Thread(target=read, daemon=True)
 
     def given():
         while mine:
             os.close(mine.pop())
         over.set()
-        reader.join()
+        if reader.ident is not None:        # it was started
+            reader.join()
         return b"".join(parts)
 
     try:
+        with whole.held_back():             # no stop while the thread is half started
+            reader.start()
         yield writing, given
     finally:
         given()
@@ -379,15 +382,19 @@ class Project:
         text = self.committed(path)
         return None if text is None else os.fsencode(text)
 
+    def told(self, before):
+        """Where what pytest printed is to be read: BEFORE and the file; under secrets run, where there is none, how to see it."""
+        return NOT_KEPT if os.environ.get(UNDER_SECRETS) else before + self.output
+
     def test(self, tests):
-        """(exit code, cases) of pytest on TESTS; what it prints is kept in the repository's own folder."""
+        """(exit code, cases) of pytest on TESTS; what it prints is kept in the repository's own folder, but not under secrets run."""
         quiet = os.environ.get(UNDER_SECRETS)       # masking stands outside this program: what is written here would be unmasked
         report = os.path.join(self.kept, "report.xml")
         if quiet:
             say("under secrets run: what pytest prints is not kept, so that no value is written to disk")
             whole.write_whole(self.output, b"under secrets run: what pytest printed was not kept\n")
-        else:
-            with open(report, "wb"):        # so that an older run's is never read for this one's
+        if not quiet or os.path.exists(report):
+            with open(report, "wb"):        # an older run's is never read for this one's, nor keeps what it held
                 pass
         try:
             covers = b"--cov" in (self.read("pyproject.toml") or b"") + (self.read("pytest.ini") or b"") + (
@@ -403,13 +410,13 @@ class Project:
                 code, _ = start(argv(report), self.top, output)
             return code, cases_of(report)
         except ElementTree.ParseError:
-            raise Failure(EXIT_NOT_GREEN, "pytest ended with %d and no report; see %s%s" % (code, self.output, NOTHING)) from None
+            raise Failure(EXIT_NOT_GREEN, "pytest ended with %d and no report; %s%s" % (code, self.told("see "), NOTHING)) from None
 
     def all_ran(self, ended, cases, well):
         """Refuse a run without a test, or one that did not end with one of the codes WELL."""
         if not cases or ended not in well:
-            raise Failure(EXIT_NOT_GREEN, "%s (pytest ended with %d; see %s)%s" % (
-                "the tests did not all run" if cases else "no test ran", ended, self.output, NOTHING))
+            raise Failure(EXIT_NOT_GREEN, "%s (pytest ended with %d; %s)%s" % (
+                "the tests did not all run" if cases else "no test ran", ended, self.told("see "), NOTHING))
 
     def head(self):
         return self.git("rev-parse", "--verify", "--quiet", "HEAD")[1].strip()
@@ -577,8 +584,8 @@ def to_mark(project, files, tests, ended, cases):
     """({file: lines to put a mark above}, {(file, test) that will wait: why, to be said}) by the first run, or a refusal."""
     for case in cases:
         if case.outcome == UNLOADABLE:
-            raise Failure(EXIT_NOT_GREEN, "%s cannot be loaded: %s (all of it in %s): what the code does not have yet is "
-                                          "imported inside the test%s" % (case.file, case.said, project.output, NOTHING))
+            raise Failure(EXIT_NOT_GREEN, "%s cannot be loaded: %s (%s): what the code does not have yet is "
+                                          "imported inside the test%s" % (case.file, case.said, project.told("all of it in "), NOTHING))
         if case.outcome == EARLY:
             raise Failure(EXIT_NOT_GREEN, "%s: %s is marked as waiting, and passes already: take its mark off%s"
                           % (case.file, case.function, NOTHING))
@@ -652,8 +659,8 @@ def green(project, named, freed, ended, cases):
     one that passed; a FREED one is known by its line too, since a test inherited in its file runs under another name."""
     bad = [case for case in cases if case.outcome in (FAILED, EARLY, UNLOADABLE)]
     if bad:
-        raise Failure(EXIT_NOT_GREEN, "%d of %d tests failed%s:\n%s\nAll of it: %s"
-                      % (len(bad), len(cases), NOTHING, listed(bad), project.output))
+        raise Failure(EXIT_NOT_GREEN, "%d of %d tests failed%s:\n%s\n%s"
+                      % (len(bad), len(cases), NOTHING, listed(bad), project.told("All of it: ")))
     project.all_ran(ended, cases, well=(0,))
     for case in cases:
         if case.outcome == WAITS:
@@ -661,12 +668,12 @@ def green(project, named, freed, ended, cases):
                                           "hand%s" % (case.file, case.function, NOTHING))
     for path, only in named:
         if not any(case.outcome == PASSED and is_of(path, only, case) for case in cases):
-            raise Failure(EXIT_NOT_GREEN, "no test of %s passed: skipped, left out by the project's settings, or not there (see %s)%s"
-                          % (path + ("::" + only if only else ""), project.output, NOTHING))
+            raise Failure(EXIT_NOT_GREEN, "no test of %s passed: skipped, left out by the project's settings, or not there (%s)%s"
+                          % (path + ("::" + only if only else ""), project.told("see "), NOTHING))
     for path, name, line in freed:
         if not any(case.outcome == PASSED and (is_of(path, name, case) or (case.file, case.line) == (path, line)) for case in cases):
-            raise Failure(EXIT_NOT_GREEN, "%s: %s, whose mark came off, did not pass: skipped, or left out by the project's settings (see %s)%s"
-                          % (path, name, project.output, NOTHING))
+            raise Failure(EXIT_NOT_GREEN, "%s: %s, whose mark came off, did not pass: skipped, or left out by the project's settings (%s)%s"
+                          % (path, name, project.told("see "), NOTHING))
 
 
 def counted(cases):
