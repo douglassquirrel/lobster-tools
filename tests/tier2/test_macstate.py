@@ -19,7 +19,7 @@ NAMES = ("top", "sysctl", "ps")
 TOP = "Processes: 700 total\n\nPID    MEM\n101    19G\n102    2061M\n"
 SWAP = "total = 5120.00M  used = 4403.20M  free = 716.80M  (encrypted)\n"
 LINE = ("load 5.32 (15 min average) on 8 cores; swap 4.3 GB used of 5.0 GB; "
-        "largest program: fseventsd, 19.0 GB\n")
+        "largest program: fseventsd, 19.0 GB; disk 100.0 GB free of 500.0 GB\n")
 PROGRAMS = (("top", "TOP_PATH"), ("ps", "PS_PATH"), ("sysctl", "SYSCTL_PATH"))
 TELL = "TELL SQUIRREL: the Mac's load: "
 
@@ -48,6 +48,12 @@ class Mac:
         self.says("sysctl", SWAP)
         self.says("ps-ucomm", "fseventsd\n")
         self.says("ps-comm", "/System/Library/Invented/fseventsd\n")
+        self.disk_free = 100.0      # GB free of 500; None: it cannot be asked
+        monkeypatch.setattr("lobstertools.disk.room", self.room)
+
+    def room(self, _path):
+        disk = importlib.import_module("lobstertools.disk")
+        return None if self.disk_free is None else disk.Room(int(self.disk_free * disk.GB), 500 * disk.GB)
 
     def says(self, key, text):
         (self.stub / key).write_text(text, encoding="utf-8")
@@ -71,6 +77,7 @@ def mac(tmp_path, monkeypatch):
     return Mac(tmp_path, monkeypatch)
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_one_reading_is_one_line_and_the_programs_are_asked_with_fixed_arguments(mac):
     assert mac.run() == (0, LINE, "")
     assert mac.calls() == ["top -l 1 -o mem -n 5 -stats pid,mem", "sysctl -n vm.swapusage"]
@@ -175,6 +182,7 @@ def test_a_row_goes_on_a_line_of_its_own_after_one_that_was_cut(mac):
     assert (mac.work / "load.tsv").read_text().startswith("half a row\n2026-12-26T02:10:00Z\t")
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_row_only_partly_written_is_said_with_how_much(mac, monkeypatch):
     real = os.write
     monkeypatch.setattr(mac.module.os, "write", lambda fd, data: real(fd, data[:10]))
@@ -278,6 +286,7 @@ def test_a_load_and_cores_that_cannot_be_read_are_unknown(mac, monkeypatch):
     assert "the load average could not be read" in err
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_passed_mark_gives_a_second_line_and_still_exits_0(mac):
     code, out, err = mac.run("--load-mark", "4", "--program-mark", "10")
     assert (code, err) == (0, "")
@@ -304,14 +313,16 @@ def test_a_shortened_or_repeated_or_unknown_argument_is_refused(mac, argv):
     assert (code, out) == (2, "") and mac.calls() == [] and list(mac.work.iterdir()) == []
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_log_gets_one_row_added_with_the_time_in_utc(mac):
     log = mac.work / "my load $(x).tsv"
     log.write_text("kept\n")
     assert mac.run("--log", str(log)) == (0, LINE, "")
-    assert log.read_text() == "kept\n2026-12-26T02:10:00Z\t5.32\t8\t4.3\t5.0\tfseventsd\t19.0\n"
+    assert log.read_text() == "kept\n2026-12-26T02:10:00Z\t5.32\t8\t4.3\t5.0\tfseventsd\t19.0\t100.0\n"
     assert [path.name for path in mac.work.iterdir()] == [log.name]
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_dry_run_reads_and_prints_and_writes_nothing(mac):
     code, out, err = mac.run("--log", "load.tsv", "--dry-run")
     assert (code, out) == (0, LINE)
@@ -319,6 +330,7 @@ def test_a_dry_run_reads_and_prints_and_writes_nothing(mac):
     assert list(mac.work.iterdir()) == []
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_log_that_cannot_be_written_is_said_after_the_reading(mac):
     code, out, err = mac.run("--log", "no/such/load.tsv")
     assert (code, out) == (3, LINE)
@@ -326,13 +338,14 @@ def test_a_log_that_cannot_be_written_is_said_after_the_reading(mac):
     assert "Traceback" not in err and list(mac.work.iterdir()) == []
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_json_carries_the_figures_and_the_second_line(mac):
     code, out, err = mac.run("--json", "--program-mark", "10")
     assert (code, err) == (0, "")
     assert out.count("\n") == 1
     assert json.loads(out) == {
         "load_15_min": 5.32, "cores": 8, "swap_used_gb": 4.3, "swap_total_gb": 5.0,
-        "largest_program": "fseventsd", "largest_program_gb": 19.0,
+        "largest_program": "fseventsd", "largest_program_gb": 19.0, "disk_free_gb": 100.0, "disk_total_gb": 500.0,
         "tell": TELL + "a mark is passed: fseventsd, at 19.0 GB, is 9.00 GB over the program "
                 "mark of 10 GB.",
     }
@@ -391,6 +404,7 @@ def test_an_empty_name_from_ps_is_said_to_be_unknown(mac):
     assert code == 1 and "largest program: name unknown, 19.0 GB" in out and "ps gave no name" in err
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_blank_lines_in_tops_table_are_passed_over(mac):
     mac.says("top", "PID    MEM\n\n101    19G\n\n")
     assert mac.run() == (0, LINE, "")
@@ -409,3 +423,47 @@ def test_the_library_loaded_is_the_process_s_own(monkeypatch):
     asked = []
     monkeypatch.setattr(module.ctypes, "CDLL", lambda name: asked.append(name) or "library")
     assert module.library() == "library" and asked == [None]
+
+
+# The free room on the disk (quartermaster's Request 20)
+
+@pytest.mark.parametrize("free, told", [(49.9, True), (50, False), (51, False)])
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_under_the_disk_mark_it_tells_and_at_it_or_over_it_does_not(mac, free, told):
+    mac.disk_free = free
+    code, out, _ = mac.run("--disk-mark", "50")
+    said = TELL + "a mark is passed: the disk has 49.9 GB free, 0.10 GB under the disk mark of 50 GB.\n"
+    assert code == 0 and (said in out) == told and ("TELL" in out) == told
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_all_three_marks_passed_at_once_are_one_line(mac):
+    mac.disk_free = 10
+    out = mac.run("--load-mark", "4", "--program-mark", "10", "--disk-mark", "50")[1]
+    assert out.splitlines()[1] == TELL + (
+        "a mark is passed: the 15-minute average 5.32 is 1.32 over the load mark of 4; fseventsd, at 19.0 GB, is 9.00 GB "
+        "over the program mark of 10 GB; the disk has 10.0 GB free, 40.00 GB under the disk mark of 50 GB.")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_room_that_cannot_be_asked_is_unknown_and_exits_1(mac):
+    mac.disk_free = None
+    code, out, err = mac.run("--disk-mark", "50")
+    assert code == 1 and "; disk unknown\n" in out and "the free room of the disk could not be read" in err
+    assert TELL + "a mark could not be checked: the disk mark of 50 GB (the free room is unknown)." in out
+
+
+@pytest.mark.parametrize("value", ["abc", "-1", "0", "nan"])
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_disk_mark_that_is_not_a_number_above_0_is_refused(mac, value):
+    code, out, err = mac.run("--disk-mark=%s" % value)
+    assert (code, out) == (2, "") and "--disk-mark must be a number above 0" in err and mac.calls() == []
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_log_whose_older_rows_have_seven_columns_gets_one_of_eight_under_them(mac):
+    log = mac.work / "load.tsv"
+    old = "2026-12-25T02:10:00Z\t1.00\t8\t4.3\t5.0\tfseventsd\t19.0\n"
+    log.write_text(old)
+    assert mac.run("--log", "load.tsv")[0] == 0
+    assert log.read_text().startswith(old) and len(log.read_text().splitlines()[1].split("\t")) == 8
