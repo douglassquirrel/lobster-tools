@@ -257,6 +257,18 @@ def test_links_are_not_followed_and_names_are_made_printable(desk):
     assert "elsewhere" not in out and "bad??name" in out and len(out.splitlines()) == 3
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_folder_of_secret_sets_is_passed_over(desk, monkeypatch):
+    monkeypatch.setenv("HOME", str(desk.searched))
+    monkeypatch.setattr(desk.disk, "places", lambda: [(str(desk.searched / "projects"), "~/projects")])
+    desk.file(os.path.join("projects", "secrets", "a-set", "env.sh"), size=9000000)
+    desk.file(os.path.join("projects", "code", "garden", "film"), size=2000000)
+    desk.frees = [1]
+    out = desk.run("wait", "--below", "20")[1]
+    assert "~/projects/code/garden" in out and "secrets" not in out and "a-set" not in out
+
+
+
 def test_nothing_written_lately_is_said_with_where_it_looked(desk):
     desk.file("old", age=3600)
     desk.frees = [1]
