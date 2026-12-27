@@ -71,7 +71,6 @@ def test_a_line_half_written_at_the_end_is_passed_over(tmp_path):
     assert context().newest_reply(path)["message"]["usage"]["input_tokens"] == 2
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_reply_claude_made_up_itself_is_not_the_newest_reply(tmp_path):
     made_up = reply((0, 0, 0))
     made_up["message"]["model"] = "<synthetic>"

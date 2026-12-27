@@ -105,7 +105,6 @@ def made_up(when="2026-12-15T23:10:06Z", error=False):
     return row
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("error", [False, True])
 def test_a_made_up_reply_is_passed_over_for_the_one_before_it_and_its_time(desk, error):
     desk.transcript(reply(300000), reply(850000, when="2026-12-15T23:10:04.5Z"),
@@ -113,13 +112,11 @@ def test_a_made_up_reply_is_passed_over_for_the_one_before_it_and_its_time(desk,
     assert desk.run() == (0, says(850000, 85), "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_transcript_of_made_up_replies_only_has_no_reply_yet(desk):
     desk.transcript(made_up(), made_up())
     assert desk.run()[:2] == (3, "Cannot tell: the transcript has no reply yet.\n")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_compaction_before_a_made_up_reply_changes_nothing(desk):
     # What context says after a compaction with no reply since is the figure from before it.
     boundary = {"type": "system", "subtype": "compact_boundary"}

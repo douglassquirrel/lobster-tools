@@ -49,7 +49,9 @@ def lines_from_the_end(path, block=BLOCK):
 
 def newest_reply(path, block=BLOCK):
     """The newest reply in a transcript that is not a sub-agent's, as the line holds it, or None. A line
-    that is not JSON is passed over: the app may be half-way through writing the last one."""
+    that is not JSON is passed over: the app may be half-way through writing the last one. So is a
+    reply claude made up itself (model.made_up), as when a turn ends without a word: no request was
+    made for it, so its counts are all 0 and the reply before it still says how full the window is."""
     for line in lines_from_the_end(path, block):
         if b"assistant" not in line:
             continue
@@ -57,7 +59,8 @@ def newest_reply(path, block=BLOCK):
             row = json.loads(line)
         except ValueError:
             continue
-        if isinstance(row, dict) and row.get("type") == "assistant" and not row.get("isSidechain"):
+        if (isinstance(row, dict) and row.get("type") == "assistant" and not row.get("isSidechain")
+                and not model.made_up(row)):
             return row
     return None
 

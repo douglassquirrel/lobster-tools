@@ -116,7 +116,6 @@ def test_the_transcript_is_read_and_nothing_is_written_and_none_of_it_is_printed
     assert PRIVATE not in out + err and desk.run("--measures")[1].count("\n") == 2
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_made_up_reply_at_the_end_is_neither_a_request_nor_the_newest_figure(desk):
     nothing = {"input_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
     made_up = {"type": "assistant", "isSidechain": False, "timestamp": "2026-12-15T23:55:00Z",
