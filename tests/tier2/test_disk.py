@@ -11,6 +11,8 @@ import os
 import pathlib
 import subprocess
 import sys
+import threading
+import time
 
 import pytest
 
@@ -262,3 +264,39 @@ def test_the_real_room_of_a_folder_is_free_no_more_than_the_whole(tmp_path):
 
 def test_the_room_of_a_folder_that_is_not_there_is_not_known(tmp_path):
     assert importlib.import_module("lobstertools.disk").room(str(tmp_path / "none")) is None
+
+
+# What must never hold the warning back
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_other_apps_folders_are_not_entered(desk, monkeypatch):
+    # macOS asks the person before a program may look in these, and the program waits for the answer
+    monkeypatch.setenv("HOME", str(desk.searched))
+    for folder in ("Containers", "Group Containers"):
+        desk.file(os.path.join("Library", folder, "app", "theirs"), size=9000000)
+    desk.file(os.path.join("Library", "Caches", "cached"), size=2000000)
+    desk.frees = [1]
+    out = desk.run("wait", "--below", "20")[1]
+    assert "theirs" not in out and "cached" in out
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_folder_that_never_answers_does_not_hold_the_wait(desk, monkeypatch):
+    desk.file("a-found", size=2000000)
+    desk.file(os.path.join("z", "stuck"), size=2000000)
+    answered = threading.Event()
+
+    def stat(path, **kwargs):
+        if str(path).endswith("stuck"):
+            answered.wait(20)           # longer than the search is given; bounded, so that no test hangs
+        return os.stat(path, **kwargs)
+
+    monkeypatch.setattr(desk.disk, "stat", stat)
+    monkeypatch.setattr(desk.disk, "SEARCH", 0.2)
+    monkeypatch.setattr(desk.disk, "GRACE", 0.2, raising=False)
+    desk.frees = [1]
+    started = time.monotonic()
+    code, out, _ = desk.run("wait", "--below", "20")
+    answered.set()
+    assert code == 0 and time.monotonic() - started < 5
+    assert "a-found" in out and out.splitlines()[-1].startswith("The search was stopped")
