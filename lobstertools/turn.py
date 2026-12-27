@@ -393,11 +393,9 @@ def take_turn(args, command):
 
 def say_if_disk_low(settings):
     """One line when the disk of the working folder has little room left. It only says so: the command begins all the same."""
-    text = settings.get("DISK_LOW_GB", str(disk.LOW_GB))
-    mark = disk.mark_of(text)
-    if mark is None:
-        say("DISK_LOW_GB: %r is not a number of GB; %d is used" % (text, disk.LOW_GB))
-        mark = disk.LOW_GB
+    mark, wrong = disk.low_mark(settings.conf)
+    if wrong:
+        say(wrong)
     found = disk.room(os.getcwd())
     if found is None:
         say("the free room of the disk is not known: the command begins all the same")

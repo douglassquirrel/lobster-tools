@@ -58,13 +58,19 @@ def gb(size):
     return "%.1f GB" % (size / GB)
 
 
-def mark_of(text):
-    """TEXT, a setting of DISK_LOW_GB, as a number of GB from 0 up, or None."""
+def low_mark(conf):
+    """(the mark in GB, what is wrong with its setting or None): LOBSTER_DISK_LOW_GB in the environment, else DISK_LOW_GB in
+    CONF, the settings of ~/.lobster-tools.conf, else LOW_GB. A setting that is no number of GB never silences the mark."""
+    text = os.environ.get("LOBSTER_DISK_LOW_GB") or conf.get("DISK_LOW_GB")
+    if not text:
+        return LOW_GB, None
     try:
         value = number(text)
     except ValueError:
-        return None
-    return value if value >= 0 else None
+        value = -1
+    if value < 0:
+        return LOW_GB, "DISK_LOW_GB: %r is not a number of GB; %d is used" % (text, LOW_GB)
+    return value, None
 
 
 def is_low(found, mark):

@@ -134,7 +134,6 @@ def facts(out):
 
 # A clean project
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.git_program
 def test_a_clean_project_prints_every_fact_and_exits_0(env):
     env.handover("Stopped. DIARY.md is 10 lines.\n")

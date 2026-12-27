@@ -21,6 +21,7 @@ from lobstertools import (
     compacted,
     config,
     context,
+    disk,
     history,
     mail,
     message,
@@ -647,6 +648,22 @@ class Check:
         self.add(fact("the Claude Code memory: %s bytes in %s"
                       % (sizes.thousands(found.total), files)))
 
+    # the room on the disk (film-director-tools' Request 74)
+
+    def disk_room(self, settings):
+        """Say the free room, and tell of it when it is under the mark or cannot be asked: never "enough" without a figure."""
+        mark, wrong = disk.low_mark(settings)
+        if wrong:
+            self.add(problem(wrong))
+        found = disk.room(self.project)
+        if found is None:
+            self.add(cannot("disk: the free room on the disk of this folder is not known"))
+            return
+        self.add(fact("disk: %s free of %s" % (disk.gb(found.free), disk.gb(found.total))))
+        if disk.is_low(found, mark):
+            self.add(problem("disk: only %s free on the disk of this folder, under %g GB: start nothing that writes much"
+                             % (disk.gb(found.free), mark)))
+
     # what waits
 
     def waiting(self):
@@ -969,6 +986,8 @@ def main(argv=None):
     run.pycache(repos)
     run.locks()
     run.to_delete()
+    if args.when == "start":
+        run.disk_room(settings)
     lines = run.diary(me, mail_root)
     run.waiting()
     run.document_sizes()
