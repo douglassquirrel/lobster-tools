@@ -1919,16 +1919,28 @@ goes to standard error, each line beginning `job turn: `; its last line says whe
 
 - **All that the command prints is kept** on this Mac's disk, both streams, one file a run in the queue's folder
   (`~/.lobster-tools/turns/default/outputs/`), closed to other accounts (file 600, folder 700) from the moment it is made. So an
-  output that was cut short (`| tail -5`) can be read without running again. **Put no secret in what a command prints**, or give
-  **`--no-output`**, which keeps nothing and says so.
+  output that was cut short (`| tail -5`) can be read without running again. The file's name carries the time, the project, the
+  place's number and the process. **Put no secret in what a command prints**, or keep nothing (below). A backup of your home
+  folder takes these files along.
   - What you are given is as before, as it comes; both streams to one place (`2>&1`) keep their order. The command now writes to
     a pipe, so a program that looks for a terminal sees none, and a command whose caller stops reading (`| head -1`) runs to its
-    end instead of being stopped by the closed pipe.
+    end instead of being stopped by the closed pipe. `job turn`'s own last line is one more line of stderr, so
+    `2>&1 | tail -1` shows it in place of the command's last line.
+  - **To keep nothing:** `--no-output`, or a line `KEEP_OUTPUT=no` in the project's `lobster.conf` (the nearest one from the
+    folder you are in; `yes` or `no`, and anything else, or a file that cannot be read, keeps nothing). A turn inside such a
+    turn keeps nothing either. `--no-output` given to a turn **inside** one that keeps is refused (exit 2): give it to the outer one.
+  - **Under `secrets run` nothing is kept**, whichever way round the two are put: `secrets run … -- job turn …` keeps nothing,
+    and `job turn -- secrets run …` keeps what `secrets` has already masked.
   - **Nothing is kept** at a terminal (the command has the terminal as before), for a `job turn` inside a turn (the outer one has
-    what it prints), and when the file cannot be made or written: it says so, and the command runs on with its own exit code.
-  - **Nothing is removed.** Past 100 MB a line says how large the folder is; move the old files away by hand.
-  - A program the command leaves running with the output still open does not hold `job turn`: after a second of quiet it says so
-    and ends, and what that program writes afterwards goes nowhere (writing to it may end that program).
+    what it prints), and when the file cannot be made: it says so, and the command runs on with its own exit code.
+  - **One run keeps 100 MB at most**: past that it says so, the command runs on, and what you are given goes on in full; if nobody
+    reads it either, the pipe is closed, which ends a command that writes without end. When a write fails (a full disk), the
+    part written stays and is named. In both cases the record marks the file as a part.
+  - **Nothing is removed.** Past 100 MB in all a line says how large the folder is; move the old files away by hand, but not
+    one of a run still under way.
+  - A program the command leaves running with the output still open does not hold `job turn`: after a second of quiet (ten
+    seconds if it never stops writing) it says so and ends, and what that program writes afterwards goes nowhere (writing to it
+    may end that program). A reader that takes nothing for ten seconds after the command ended is given up on.
 - **The wait** says how many are before it, who has the turn, since when and with what command, and says so
   again when that changes. It looks once a second. **`job list --turns`** shows the same from anywhere.
 - **A place lasts as long as its program.** It is a locked file, and the system drops the lock when the program
@@ -3358,7 +3370,7 @@ Older notes, to 15 December 2026: [NOTES-FOR-USERS-TO-2026-12-15.md](NOTES-FOR-U
   wrote itself. Before, a session left idle after one gave "Cannot tell" (exit 3) until its next real
   reply; now it gives the figure and time of the reply before it.
 - 27 December 2026: **`job turn` now keeps all that its command prints**, in `outputs/` in the queue's folder, and ends by saying
-  where. A command that prints anything private needs `--no-output`. Nothing is removed.
+  where. A command that prints anything private needs `--no-output`, or `KEEP_OUTPUT=no` in the project's `lobster.conf`.
 
 
 ## Contributing

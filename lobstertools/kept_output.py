@@ -1,12 +1,19 @@
 """What job turn keeps of its command's output (PLAN.md, Request 80): the two streams come through pipes, are passed on as they
 come and written to one file, closed to other accounts from the moment it is made. It starts no program and removes nothing."""
+import contextlib
+import io
 import os
+import re
 import select
+import sys
 import threading
 import time
 
 QUIET = 1.0                     # once the command has ended: how long nothing may come before a pipe still open is left
 MOST = 100 * 1024 * 1024        # past this the folder of kept outputs is said to be large
+LIMIT = 100 * 1024 * 1024       # the most one run's file holds
+PIECE = 65536
+DRAIN = 16                      # pieces: far more than a pipe holds, so a command's own last output is all taken
 
 
 def at_terminal():
@@ -23,18 +30,26 @@ keep = write_whole              # what goes to the file
 
 
 class Kept:
-    """One run's file, made now. Raises OSError when it cannot be. SAY takes job turn's lines."""
+    """One run's file, made now, its name saying whose it is. Raises OSError when it cannot be. SAY takes job turn's lines."""
 
-    def __init__(self, folder, number, say):
+    def __init__(self, folder, number, project, say):
         os.makedirs(folder, mode=0o700, exist_ok=True)
         os.chmod(folder, 0o700)
         self.folder, self.say = folder, say
-        self.path = os.path.join(folder, "%s-%04d-%d.out" % (time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), number, os.getpid()))
+        self.path = os.path.join(folder, "%s-%s-%04d-%d.out" % (
+            time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), re.sub(r"[^A-Za-z0-9._-]", "-", project)[:60], number, os.getpid()))
         self.fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_APPEND, 0o600)
         os.fchmod(self.fd, 0o600)
         first, second = os.fstat(1), os.fstat(2)
         self.joined = (first.st_dev, first.st_ino) == (second.st_dev, second.st_ino)     # one pipe then, so the order stays
-        self.lock, self.ended, self.left_open, self.whole, self.pumps = threading.Lock(), None, False, True, []
+        self.lock, self.ended, self.pumps, self.size = threading.Lock(), None, [], 0
+        self.whole = True           # the file takes all that is read; False once a write failed or the limit was reached
+        self.cut = False            # a pipe was left while it was still being written to
+        self.left_open = False
+
+    @property
+    def part(self):
+        return self.cut or not self.whole
 
     def start(self, child):
         """Pass on and keep what CHILD, started with pipes, writes."""
@@ -44,33 +59,71 @@ class Kept:
             pump.start()
 
     def pump(self, source, to):
-        last = time.monotonic()
+        """SOURCE to the file and to TO, the caller's descriptor, until it ends; TO becomes None once the caller is gone."""
+        quiet_since = time.monotonic()
         while True:
             if select.select([source], [], [], 0.05)[0]:
-                data = os.read(source.fileno(), 65536)
+                data = os.read(source.fileno(), PIECE)
                 if not data:
                     return
-                last = time.monotonic()
-                if to is not None:
-                    try:
-                        write_whole(to, data)
-                    except OSError:
-                        to = None           # the caller has stopped reading: the copy goes on
                 self.add(data)
-            ended = self.ended
-            if ended is not None and (time.monotonic() - max(ended, last) >= QUIET or time.monotonic() - ended >= 10 * QUIET):
+                to = self.pass_on(data, to)
+                if to is None and not self.whole:       # nothing to keep and nobody listens: the command ends as it would have
+                    source.close()
+                    return
+                quiet_since = time.monotonic()
+                if self.ended is not None and quiet_since - self.ended >= 10 * QUIET:
+                    self.leave_while_written(source, to)
+                    return
+            elif self.ended is not None and time.monotonic() - max(self.ended, quiet_since) >= QUIET:
                 self.left_open = True
                 return
+
+    def leave_while_written(self, source, to):
+        """Somebody still writes, long after the command ended: take what is in the pipe now, then leave it."""
+        for _ in range(DRAIN):
+            if not select.select([source], [], [], 0)[0]:
+                break
+            data = os.read(source.fileno(), PIECE)
+            if not data:
+                return
+            self.add(data)
+            to = self.pass_on(data, to)
+        self.left_open = self.cut = True
+
+    def pass_on(self, data, to):
+        """DATA to TO as TO can take it, so that a reader that stops cannot hold the turn once the command has ended."""
+        taken = time.monotonic()
+        while data and to is not None:
+            if select.select([], [to], [], 0.05)[1]:
+                try:
+                    data = data[os.write(to, data[:select.PIPE_BUF]):]      # so small a write never blocks
+                except OSError:
+                    return None             # the caller has stopped reading: the copy goes on
+                taken = time.monotonic()
+            elif self.ended is not None and time.monotonic() - max(self.ended, taken) >= 10 * QUIET:
+                if to == 2 or self.joined:          # job turn's own lines would wait on the same reader
+                    sys.stderr = io.StringIO()
+                self.say("the reader has taken nothing since the command ended: nothing more is passed on to it")
+                return None
+        return to
 
     def add(self, data):
         with self.lock:
             if not self.whole:
                 return
+            room = LIMIT - self.size
             try:
-                keep(self.fd, data)
+                keep(self.fd, data[:room])
             except OSError as error:
                 self.whole = False
-                self.say("the output is no longer kept: %s; the command runs on" % (error.strerror or error))
+                self.say("the output is kept only up to here, in %s: %s; the command runs on"
+                         % (self.path, error.strerror or error))
+                return
+            self.size += min(len(data), room)
+            if len(data) > room:
+                self.whole = False
+                self.say("kept only the first %d MB, in %s" % (LIMIT // (1024 * 1024), self.path))
 
     def finish(self):
         """The command has ended: take what has come, and let go."""
@@ -81,8 +134,9 @@ class Kept:
             self.say("a program the command started still has its output open: what it writes from now on goes nowhere")
 
     def report(self):
-        """Close the file; say when the folder has grown large, and last where the whole output is."""
-        os.close(self.fd)
+        """Close the file; say when the folder has grown large, and last where the output is."""
+        with contextlib.suppress(OSError):
+            os.close(self.fd)
         try:
             with os.scandir(self.folder) as entries:
                 size = sum(entry.stat().st_size for entry in entries if entry.is_file(follow_symlinks=False))
@@ -92,4 +146,4 @@ class Kept:
             self.say("kept outputs in %s now take %d MB; job turn removes none: move away the old ones by hand"
                      % (self.folder, size // (1024 * 1024)))
         if self.pumps and self.whole:
-            self.say("the whole output is in %s" % self.path)
+            self.say("the %s is in %s" % ("output up to here" if self.cut else "whole output", self.path))

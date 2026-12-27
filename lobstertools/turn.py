@@ -8,8 +8,10 @@ secrets.run_command, with this terminal and never through a shell.
 """
 import contextlib
 import fcntl
+import io
 import json
 import os
+import select
 import signal
 import sys
 import time
@@ -18,7 +20,7 @@ from datetime import datetime
 from lobstertools import config, durations, job, kept_output
 from lobstertools.cleancopy import LOCAL, CannotCopy, CleanCopy
 from lobstertools.each import Stop
-from lobstertools.secrets import PASSED_ON, Refusal, run_command
+from lobstertools.secrets import PASSED_ON, UNDER_SECRETS, Refusal, run_command
 
 WAITING, RUNNING, ENDED, GIVEN_UP, PASSED_OVER = "waiting", "running", "ended", "given up", "passed over"
 FINISHED = (ENDED, GIVEN_UP, PASSED_OVER)
@@ -26,9 +28,11 @@ FINISHED = (ENDED, GIVEN_UP, PASSED_OVER)
 TURN, AT_MOST, UNDER = "turn", "at most", "under"
 EXIT_FOLDER = 125                                      # as env and nohup end when they themselves fail
 INSIDE = "LOBSTER_JOB_TURN"                            # set for the command: the queue whose turn it runs in
+KEEPS = "LOBSTER_JOB_KEEPS"                            # set for the command: "yes" or "no", whether its output is kept
 HOME_FOLDER = os.path.join("~", ".lobster-tools", "turns")
 UNDER_UNLESS_SET = "5m"
 EVERY = 1
+SAY_WAIT = 5
 now = time.monotonic
 sleep = time.sleep
 
@@ -39,8 +43,23 @@ def load():
 
 
 def say(text):
-    sys.stderr.write("job turn: %s\n" % text)
-    sys.stderr.flush()
+    """One line of job turn's own on stderr. A reader that has gone, or takes nothing, costs the line and never the run."""
+    try:
+        if not can_take(sys.stderr):
+            return
+        sys.stderr.write("job turn: %s\n" % text)
+        sys.stderr.flush()
+    except OSError:
+        sys.stderr = io.StringIO()
+
+
+def can_take(stream):
+    """False when STREAM is a descriptor that takes nothing for SAY_WAIT seconds; a stream with none takes all."""
+    try:
+        fd = stream.fileno()
+    except (OSError, AttributeError):
+        return True
+    return bool(select.select([], [fd], [], SAY_WAIT)[1])
 
 
 # The places of a queue
@@ -253,20 +272,48 @@ def turns_of(args, settings):
     return Turns(os.path.normpath(top), args.queue)
 
 
+def confs(folder):
+    """Where a lobster.conf may stand, from FOLDER up, nearest first."""
+    while True:
+        yield os.path.join(folder, "lobster.conf")
+        if os.path.dirname(folder) == folder:
+            return
+        folder = os.path.dirname(folder)
+
+
+def read_settings(path):
+    with open(path, encoding="utf-8") as handle:
+        return config.parse_conf(handle.read(), "")
+
+
 def project_of(folder):
     """SELF in the nearest lobster.conf from FOLDER up, else FOLDER's own name."""
-    above = folder
-    while True:
+    for path in confs(folder):
         try:
-            with open(os.path.join(above, "lobster.conf"), encoding="utf-8") as handle:
-                name = config.parse_conf(handle.read(), "").get("SELF")
-            if name:
-                return name
+            name = read_settings(path).get("SELF")
         except (OSError, ValueError, config.ConfigError):
-            pass
-        if os.path.dirname(above) == above:
-            return os.path.basename(folder) or folder
-        above = os.path.dirname(above)
+            continue
+        if name:
+            return name
+    return os.path.basename(folder) or folder
+
+
+def switched_off(folder):
+    """Why the nearest lobster.conf that speaks of KEEP_OUTPUT, or cannot be read, has nothing kept; None when none does."""
+    for path in confs(folder):
+        try:
+            value = read_settings(path).get("KEEP_OUTPUT")
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, config.ConfigError) as error:
+            return "%s cannot be read (%s), so nothing is kept" % (path, error)
+        if value == "yes":
+            return None
+        if value == "no":
+            return "lobster.conf says KEEP_OUTPUT=no: nothing is kept"
+        if value is not None:
+            return "lobster.conf says KEEP_OUTPUT=%r, which is neither yes nor no: nothing is kept" % value
+    return None
 
 
 # The run
@@ -279,6 +326,9 @@ def take_turn(args, command):
     under = settings.length("TURN_UNDER", UNDER_UNLESS_SET)
     how = UNDER if args.under and args.under <= under else TURN
     inside = os.environ.get(INSIDE) == turns.path
+    if args.no_output and os.environ.get(KEEPS) == "yes":
+        raise job.Failure(job.EXIT_USAGE, "--no-output: the job turn this one is inside keeps all that is printed; "
+                          "give --no-output to that one")
     clean, argv = None, command
     if args.clean is not None:
         try:
@@ -310,9 +360,12 @@ def take_turn(args, command):
                 say("stopped while waiting: the place is given up, the command not run")
                 return 128 + stop.signum
             state = ENDED
-            kept = keeping(args.no_output, turns, place.number)
+            kept, told = keeping(args.no_output, turns, place.number, project)
+            if kept:
+                with contextlib.suppress(OSError), turns.books():
+                    place.write(output=kept.path)       # so that the file is known while the run goes on
             try:
-                return recorded(turns, place, waited, lambda: run(argv, turns, stop, clean, kept), clean, kept)
+                return recorded(turns, place, waited, lambda: run(argv, turns, stop, clean, kept, told), clean, kept)
             finally:
                 if kept:
                     kept.report()
@@ -320,18 +373,30 @@ def take_turn(args, command):
             turns.leave(place, state)
 
 
-def keeping(no_output, turns, number):
-    """Where this run's output is to be kept; None, with the reason said, when nothing is."""
+def keeping(no_output, turns, number, project):
+    """(Where this run's output is to be kept, or None with the reason said; what the command is told of it)."""
+    chosen = {KEEPS: "no"}              # somebody chose that nothing is kept: a turn inside this one keeps nothing either
     if no_output:
         say("--no-output: nothing of what the command prints is kept")
-    elif kept_output.at_terminal():
+        return None, chosen
+    if os.environ.get(UNDER_SECRETS):
+        say("under secrets run: nothing is kept, so that no value is written to disk")
+        return None, {}
+    if os.environ.get(KEEPS) == "no":
+        say("the job turn this one is inside keeps nothing: nothing is kept")
+        return None, chosen
+    off = switched_off(os.getcwd())
+    if off:
+        say(off)
+        return None, chosen
+    if kept_output.at_terminal():
         say("at a terminal: the command has it as it is, and nothing is kept")
-    else:
-        try:
-            return kept_output.Kept(turns.folder("outputs"), number, say)
-        except OSError as error:
-            say("the output is not kept: %s" % (error.strerror or error))
-    return None
+        return None, {}
+    try:
+        return kept_output.Kept(turns.folder("outputs"), number, project, say), {KEEPS: "yes"}
+    except OSError as error:
+        say("the output is not kept: %s" % (error.strerror or error))
+        return None, {}
 
 
 def short_length(seconds):
@@ -398,29 +463,30 @@ def recorded(turns, place, waited, run_it, clean, kept):
                       "how": place.entry["how"], "waited": round(waited), "took": round(now() - began), "exit": code,
                       "load_start": round(load_start, 2), "load_end": round(load(), 2),
                       **({"commit": clean.commit} if clean else {}),
-                      **({"output": kept.path} if kept and kept.whole and kept.pumps else {})})
+                      **({"output": kept.path} if kept and kept.pumps else {}),
+                      **({"output_part": True} if kept and kept.pumps and kept.part else {})})
     except OSError as error:
         say("this run is not recorded: %s: %s" % (turns.runs, error.strerror or error))
     return code
 
 
-def run(command, turns, stop, clean, kept=None):
+def run(command, turns, stop, clean, kept=None, told=None):
     """Run COMMAND here or, with CLEAN, in a copy of its commit made for this run alone; its exit code."""
     if clean is None:
-        return start_command(command, turns, stop, kept=kept)
+        return start_command(command, turns, stop, kept=kept, told=told)
     try:
         with clean.made(say, lambda: stop.times) as folder:
             if stop.signum is not None:         # it came while the copy was made
                 return 128 + stop.signum
             say("commit %s, in %s" % (clean.commit, folder))
-            return start_command(command, turns, stop, folder, kept)
+            return start_command(command, turns, stop, folder, kept, told)
     except CannotCopy as why:
         say("no copy of commit %s: %s; the command is not run" % (clean.commit, why))
         return EXIT_FOLDER if stop.signum is None else 128 + stop.signum
 
 
-def start_command(command, turns, stop, folder=None, kept=None):
-    env = dict(os.environ, **{INSIDE: turns.path})
+def start_command(command, turns, stop, folder=None, kept=None, told=None):
+    env = dict(os.environ, **{INSIDE: turns.path}, **(told or {}))
     if folder:          # nothing of the caller's may send the command's git back to the project's own repository
         env = {name: value for name, value in dict(env, PWD=folder).items() if name not in LOCAL}
     try:
