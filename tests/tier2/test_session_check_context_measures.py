@@ -116,6 +116,20 @@ def test_the_transcript_is_read_and_nothing_is_written_and_none_of_it_is_printed
     assert PRIVATE not in out + err and desk.run("--measures")[1].count("\n") == 2
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_made_up_reply_at_the_end_is_neither_a_request_nor_the_newest_figure(desk):
+    nothing = {"input_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
+    made_up = {"type": "assistant", "isSidechain": False, "timestamp": "2026-12-15T23:55:00Z",
+               "message": {"id": "s", "model": "<synthetic>", "stop_reason": "end_turn",
+                           "content": PRIVATE, "usage": nothing}}
+    desk.transcript(req("a", 100000, stop="end_turn"), req("b", 130000, stop="end_turn"), made_up)
+    code, out, err = desk.run("--json", "--measures")
+    assert (code, err) == (0, "")
+    found = json.loads(out)
+    assert [found[k] for k in ["tokens", "as_of"] + KEYS_MEASURES] == [
+        130000, "2026-12-15T23:10:04Z", 2, 100000, 130000, 30000, 230000]
+
+
 def test_three_thousand_requests_of_two_blocks_are_counted_whole(desk):
     rows = []
     for i in range(3000):

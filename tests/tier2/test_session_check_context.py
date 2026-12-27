@@ -93,6 +93,50 @@ def test_after_a_compaction_the_figure_is_the_newest_replys_and_falls(desk):
     assert desk.run() == (0, says(120000, 12), "")
 
 
+# A reply claude wrote itself, as when a turn ends without a word (bernstein-tools' Request 157):
+# the model is <synthetic> and every count is 0. No request was made for it, so it says nothing
+# of the window.
+
+def made_up(when="2026-12-15T23:10:06Z", error=False):
+    row = reply(when=when, usage={"input_tokens": 0, "cache_creation_input_tokens": 0,
+                                  "cache_read_input_tokens": 0, "output_tokens": 0})
+    row["message"].update(model="<synthetic>", stop_reason="end_turn")
+    row["isApiErrorMessage"] = error
+    return row
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("error", [False, True])
+def test_a_made_up_reply_is_passed_over_for_the_one_before_it_and_its_time(desk, error):
+    desk.transcript(reply(300000), reply(850000, when="2026-12-15T23:10:04.5Z"),
+                    made_up(error=error), made_up(when="2026-12-15T23:55:00Z", error=error))
+    assert desk.run() == (0, says(850000, 85), "")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_transcript_of_made_up_replies_only_has_no_reply_yet(desk):
+    desk.transcript(made_up(), made_up())
+    assert desk.run()[:2] == (3, "Cannot tell: the transcript has no reply yet.\n")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_compaction_before_a_made_up_reply_changes_nothing(desk):
+    # What context says after a compaction with no reply since is the figure from before it.
+    boundary = {"type": "system", "subtype": "compact_boundary"}
+    desk.transcript(reply(800000), boundary)
+    without = desk.run()
+    desk.transcript(reply(800000), boundary, made_up())
+    assert desk.run() == without == (0, says(800000, 80), "")
+
+
+def test_a_reply_without_figures_before_a_made_up_one_is_still_not_passed_over(desk):
+    # Only made-up replies are passed over: a real one in an unknown form is "cannot tell", never
+    # an older figure given as the present one.
+    desk.transcript(reply(300000), reply(usage={}), made_up())
+    assert desk.run()[:2] == (3, ("Cannot tell: the newest reply holds no usage figures this "
+                                  "command knows.\n"))
+
+
 def test_a_line_half_written_at_the_end_is_passed_over(desk):
     desk.transcript(data=jsonl(reply(300000)) + b'{"type": "assistant", "message": {"us')
     assert desk.run() == (0, says(300000, 30), "")
