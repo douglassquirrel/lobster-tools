@@ -165,17 +165,19 @@ def largest(roots, since, seconds, names=None):
     set's name is nobody else's to read. NAMES, where given, fills as it goes."""
     passed = os.path.join(os.path.expanduser("~"), "projects", "secrets")
     deadline = monotonic() + seconds
-    names, seen, unread = {} if names is None else names, set(), 0
-    for root, shown in roots:
+    names, seen, unread, cut = {} if names is None else names, set(), 0, False
+    for number_done, (root, shown) in enumerate(roots):
+        # each place has its share of what time is left, so that a slow one cannot keep the next from being looked in
+        now = monotonic()
+        share_ends = now + (deadline - now) / (len(roots) - number_done)
         try:
             device = stat(root).st_dev
         except OSError:
             unread += 1
             continue
         folders = [root]
-        while folders:
-            if monotonic() > deadline:
-                return top(names), True, unread
+        over = False
+        while folders and not over:
             try:
                 with os.scandir(folders.pop()) as entries:
                     held = list(entries)
@@ -185,6 +187,9 @@ def largest(roots, since, seconds, names=None):
                 unread += 1
                 continue
             for entry in held:
+                if monotonic() > share_ends:          # asked at each entry: one huge folder must not take every share
+                    over = cut = True
+                    break
                 try:
                     about = stat(entry.path, follow_symlinks=False)
                 except OSError:
@@ -199,7 +204,7 @@ def largest(roots, since, seconds, names=None):
                     name = "/".join([shown] + os.path.relpath(entry.path, root).split(os.sep)[:DEPTH])
                     size, written = names.get(name, (0, 0))
                     names[name] = (size + about.st_blocks * 512, max(written, about.st_mtime))
-    return top(names), False, unread
+    return top(names), cut, unread
 
 
 def search(roots, since, seconds):

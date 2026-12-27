@@ -268,7 +268,6 @@ def test_the_folder_of_secret_sets_is_passed_over(desk, monkeypatch):
 
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_each_place_has_its_share_of_the_time_so_a_slow_one_cannot_hide_the_next(desk, monkeypatch):
     slow = desk.tmp / "slow"
     slow.mkdir()

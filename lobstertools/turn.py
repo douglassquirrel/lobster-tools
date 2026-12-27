@@ -298,6 +298,14 @@ def read_settings(path):
         return config.parse_conf(handle.read(), "")
 
 
+def working_folder():
+    """The folder this run is in, or "." when it is gone already: nothing there can be read, so nothing is kept."""
+    try:
+        return os.getcwd()
+    except OSError:
+        return "."
+
+
 def project_of(folder):
     """SELF in the nearest lobster.conf from FOLDER up, else FOLDER's own name."""
     for path in confs(folder):
@@ -339,8 +347,9 @@ def take_turn(args, command):
     under = settings.length("TURN_UNDER", UNDER_UNLESS_SET)
     how = UNDER if args.under and args.under <= under else TURN
     inside = os.environ.get(INSIDE) == turns.path
+    folder = working_folder()       # asked once, now: it may be gone by the time the turn comes
     if os.environ.get(KEEPS) == "yes":          # what is asked here could not be done: the outer turn keeps it all
-        off = None if args.no_output else keep_setting(os.getcwd())[1]
+        off = None if args.no_output else keep_setting(folder)[1]
         if args.no_output or off:
             asked = "--no-output:" if args.no_output else "this folder asks that nothing is kept (%s), but" % off
             raise job.Failure(job.EXIT_USAGE, "%s the job turn this one is inside keeps all that is printed; "
@@ -365,7 +374,7 @@ def take_turn(args, command):
     if args.under and how == TURN:
         say("--under %s is more than TURN_UNDER (%s), so it takes its turn"
             % (short_length(args.under), short_length(under)))
-    project = args.project or project_of(os.getcwd())
+    project = args.project or project_of(folder)
     with stops_passed_on() as stop:
         with usable(turns):
             place = turns.enter(project, job.shown(command), how)
@@ -378,7 +387,7 @@ def take_turn(args, command):
                 return 128 + stop.signum
             state = ENDED
             say_if_disk_low(settings)
-            kept, told = keeping(args.no_output, turns, place.number, project)
+            kept, told = keeping(args.no_output, turns, place.number, project, folder)
             if kept:
                 with contextlib.suppress(OSError), turns.books():
                     place.write(output=kept.path)       # so that the file is known while the run goes on
@@ -404,7 +413,7 @@ def say_if_disk_low(settings):
             % (disk.gb(found.free), mark))
 
 
-def keeping(no_output, turns, number, project):
+def keeping(no_output, turns, number, project, folder):
     """(Where this run's output is to be kept, or None with the reason said; what the command is told of it)."""
     chosen = {KEEPS: "no"}              # somebody chose that nothing is kept: a turn inside this one keeps nothing either
     if no_output:
@@ -416,7 +425,7 @@ def keeping(no_output, turns, number, project):
     if os.environ.get(KEEPS) == "no":
         say("the job turn this one is inside keeps nothing: nothing is kept")
         return None, chosen
-    keep, off = keep_setting(os.getcwd())
+    keep, off = keep_setting(folder)
     if off:
         say(off)
         return None, chosen
