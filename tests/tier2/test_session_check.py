@@ -12,7 +12,7 @@ import sys
 import pytest
 from git_in_process import answer_in_process
 
-from lobstertools import check, mail
+from lobstertools import check, disk, mail
 
 NOW = "2026-10-10T10:00:00+01:00"
 STAMP = "2026-10-10T09:00:00Z"
@@ -65,6 +65,9 @@ def env(tmp_path, monkeypatch, request):
     monkeypatch.setenv("GIT_STUB_LOG", str(tmp_path / "git-calls.jsonl"))
     monkeypatch.setenv("GIT_STUB_SPEC", str(tmp_path / "git-spec.json"))
     answer_in_process(request, monkeypatch)
+    # the room on the disk is given, never asked (test_session_check_disk.py has the rest)
+    monkeypatch.setattr("lobstertools.disk.room", lambda _path: disk.Room(100 * 1024 ** 3, 500 * 1024 ** 3))
+    monkeypatch.delenv("LOBSTER_DISK_LOW_GB", raising=False)
     root = tmp_path / "mail"
     assert mail.main(["init", "garden-tools", "--root", str(root)]) == 0
     project = tmp_path / "garden-tools-code"
@@ -131,6 +134,7 @@ def facts(out):
 
 # A clean project
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.git_program
 def test_a_clean_project_prints_every_fact_and_exits_0(env):
     env.handover("Stopped. DIARY.md is 10 lines.\n")
@@ -152,6 +156,7 @@ def test_a_clean_project_prints_every_fact_and_exits_0(env):
         "folder reachable: the mail root (%s)" % env.root,
         "__pycache__: none",
         "_to_delete/: none",
+        "disk: 100.0 GB free of 500.0 GB",
         "DIARY.md: 10 lines; the last handover gave 10",
         "inbox/: nothing new",
         "dreams/: nothing undecided",
