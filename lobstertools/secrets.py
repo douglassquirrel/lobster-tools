@@ -554,18 +554,20 @@ def run_relayed(argv, env, values):
             signal.signal(signum, handler)
 
 
-def run_command(argv, env, values, relay, cwd=None):
+def run_command(argv, env, values, relay, cwd=None, kept=None):
     """The one place secrets starts a program: ARGV as given, never through a shell, with ENV, in CWD if given.
-    With VALUES (bytes), its two output streams come through pumps that mask them; with None, it
+    With VALUES (bytes), its two output streams come through pumps that mask them; with KEPT, job
+    turn's kept_output.Kept, through pipes that it passes on and keeps; with neither, it
     has the terminal as it is. RELAY is told the child once it exists. Returns its exit code, or
     128+N if signal N ended it."""
     sys.stdout.flush()
     sys.stderr.flush()
     piped = values is not None
+    errors = subprocess.PIPE if piped else None
+    if kept:
+        errors = subprocess.STDOUT if kept.joined else subprocess.PIPE
     try:
-        child = subprocess.Popen(argv, env=env, cwd=cwd,
-                                 stdout=subprocess.PIPE if piped else None,
-                                 stderr=subprocess.PIPE if piped else None)
+        child = subprocess.Popen(argv, env=env, cwd=cwd, stdout=subprocess.PIPE if piped or kept else None, stderr=errors)
     except FileNotFoundError:
         raise Refusal(RUN_NOT_FOUND, "%s: command not found" % argv[0])
     except OSError as error:
@@ -577,12 +579,16 @@ def run_command(argv, env, values, relay, cwd=None):
                  threading.Thread(target=pump, args=(child.stderr, 2, Masker(values)))]
         for each in pumps:
             each.start()
+    if kept:
+        kept.start(child)
     code = child.wait()
     for each in pumps:
         each.join()
-    if piped:
-        child.stdout.close()
-        child.stderr.close()
+    if kept:
+        kept.finish()
+    for stream in (child.stdout, child.stderr):
+        if stream:
+            stream.close()
     return 128 - code if code < 0 else code
 
 

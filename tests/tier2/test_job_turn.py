@@ -3,6 +3,7 @@ The stand-in command is tests/stubs/jobstub. Time is turned by hand, but for the
 program, to kill it or to run two."""
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -12,6 +13,7 @@ import pytest
 from job_helpers import COMMAND, NOW, STUB
 
 SINCE = NOW
+KEPT_LINE = re.compile(r"job turn: the whole output is in .*\n")
 
 
 class Pond:
@@ -51,8 +53,11 @@ class Pond:
         return lambda: turns.leave(place, turn.ENDED)
 
     def turn(self, *argv):
+        """(exit code, stdout, what job turn says). The last line of a run, naming the file that keeps its output, is left
+        out here and pinned in test_job_turn_kept.py."""
         self.by_hand()
-        return self.scene.run("turn", "--as", "pond", *argv)
+        code, out, err = self.scene.run("turn", "--as", "pond", *argv)
+        return code, out, KEPT_LINE.sub("", err)
 
     def program(self, project, *command):
         """`job turn` as a program of its own."""
@@ -274,6 +279,7 @@ def test_each_run_leaves_one_whole_line_in_the_record(pond):
     pond.turn("--", STUB, "a", "0", "x y")
     pond.turn("--", STUB, "b", "1")
     first, second = pond.record()
+    assert first.pop("output").endswith(".out")        # where the run's output is kept: test_job_turn_kept.py
     assert first == {"ended": NOW, "project": "pond", "command": "%s a 0 'x y'" % STUB, "how": "turn",
                      "waited": 0, "took": 0, "exit": 0, "load_start": 2.5, "load_end": 2.5}
     assert second["exit"] == 1

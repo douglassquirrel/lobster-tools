@@ -1901,7 +1901,7 @@ Sent SIGTERM to job 0006 (process group 84193): sleep 30; its runner records how
 ### `job turn`: one command at a time over every project
 
 ```
-job turn [--queue NAME] [--dir DIR] [--as PROJECT] [--at-most TIME] [--under TIME] [--clean COMMIT] [--dry-run] -- COMMAND [ARG ...]
+job turn [--queue NAME] [--dir DIR] [--as PROJECT] [--at-most TIME] [--under TIME] [--clean COMMIT] [--no-output] [--dry-run] -- COMMAND [ARG ...]
 job list --turns [--queue NAME] [--dir DIR]
 ```
 
@@ -1913,10 +1913,22 @@ job turn -- .venv/bin/pytest
 ```
 
 It takes a place in a queue that all projects share, waits until those before it have ended, runs the
-command **in this session** (its folder, environment, input and output, never through a shell) and ends
+command **in this session** (its folder, environment and input, never through a shell; what it prints is passed on and kept, below) and ends
 with **the command's exit code**. A command that fails does not stop the queue. What `job turn` says itself
-goes to standard error, each line beginning `job turn: `; when it does not wait it says nothing.
+goes to standard error, each line beginning `job turn: `; its last line says where the run's output is.
 
+- **All that the command prints is kept** on this Mac's disk, both streams, one file a run in the queue's folder
+  (`~/.lobster-tools/turns/default/outputs/`), closed to other accounts (file 600, folder 700) from the moment it is made. So an
+  output that was cut short (`| tail -5`) can be read without running again. **Put no secret in what a command prints**, or give
+  **`--no-output`**, which keeps nothing and says so.
+  - What you are given is as before, as it comes; both streams to one place (`2>&1`) keep their order. The command now writes to
+    a pipe, so a program that looks for a terminal sees none, and a command whose caller stops reading (`| head -1`) runs to its
+    end instead of being stopped by the closed pipe.
+  - **Nothing is kept** at a terminal (the command has the terminal as before), for a `job turn` inside a turn (the outer one has
+    what it prints), and when the file cannot be made or written: it says so, and the command runs on with its own exit code.
+  - **Nothing is removed.** Past 100 MB a line says how large the folder is; move the old files away by hand.
+  - A program the command leaves running with the output still open does not hold `job turn`: after a second of quiet it says so
+    and ends, and what that program writes afterwards goes nowhere (writing to it may end that program).
 - **The wait** says how many are before it, who has the turn, since when and with what command, and says so
   again when that changes. It looks once a second. **`job list --turns`** shows the same from anywhere.
 - **A place lasts as long as its program.** It is a locked file, and the system drops the lock when the program
@@ -1974,7 +1986,7 @@ environment); a flag wins over them:
 **The record.** When the command ends, one line of JSON is added to `runs.jsonl` in the queue's folder
 (`~/.lobster-tools/turns/default/runs.jsonl`): when it `ended`, the `project`, the `command`, `how` it came to
 run (`turn` or `under`; `at most`, beside another, only in lines of 25 December 2026), the seconds it `waited` and `took`, its
-`exit` code, and the Mac's load over
+`exit` code, the file that keeps its `output` when one does, and the Mac's load over
 the last minute at the start and the end. So a suite that has grown can be told from a Mac that was busy. The
 command's arguments are in it as given: put no secret in them.
 
@@ -3345,6 +3357,8 @@ Older notes, to 15 December 2026: [NOTES-FOR-USERS-TO-2026-12-15.md](NOTES-FOR-U
 - 27 December 2026: `session-check context` (with and without `--measures`) passes over a reply `claude`
   wrote itself. Before, a session left idle after one gave "Cannot tell" (exit 3) until its next real
   reply; now it gives the figure and time of the reply before it.
+- 27 December 2026: **`job turn` now keeps all that its command prints**, in `outputs/` in the queue's folder, and ends by saying
+  where. A command that prints anything private needs `--no-output`. Nothing is removed.
 
 
 ## Contributing

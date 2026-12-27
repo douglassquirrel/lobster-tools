@@ -15,7 +15,7 @@ import sys
 import time
 from datetime import datetime
 
-from lobstertools import config, durations, job
+from lobstertools import config, durations, job, kept_output
 from lobstertools.cleancopy import LOCAL, CannotCopy, CleanCopy
 from lobstertools.each import Stop
 from lobstertools.secrets import PASSED_ON, Refusal, run_command
@@ -310,9 +310,28 @@ def take_turn(args, command):
                 say("stopped while waiting: the place is given up, the command not run")
                 return 128 + stop.signum
             state = ENDED
-            return recorded(turns, place, waited, lambda: run(argv, turns, stop, clean), clean)
+            kept = keeping(args.no_output, turns, place.number)
+            try:
+                return recorded(turns, place, waited, lambda: run(argv, turns, stop, clean, kept), clean, kept)
+            finally:
+                if kept:
+                    kept.report()
         finally:
             turns.leave(place, state)
+
+
+def keeping(no_output, turns, number):
+    """Where this run's output is to be kept; None, with the reason said, when nothing is."""
+    if no_output:
+        say("--no-output: nothing of what the command prints is kept")
+    elif kept_output.at_terminal():
+        say("at a terminal: the command has it as it is, and nothing is kept")
+    else:
+        try:
+            return kept_output.Kept(turns.folder("outputs"), number, say)
+        except OSError as error:
+            say("the output is not kept: %s" % (error.strerror or error))
+    return None
 
 
 def short_length(seconds):
@@ -370,7 +389,7 @@ def wait_for_turn(turns, place, at_most, short, stop):
         sleep(EVERY)
 
 
-def recorded(turns, place, waited, run_it, clean):
+def recorded(turns, place, waited, run_it, clean, kept):
     """What RUN_IT returns, the command's exit code, with a line for the run added to the record."""
     load_start, began = load(), now()
     code = run_it()
@@ -378,33 +397,34 @@ def recorded(turns, place, waited, run_it, clean):
         turns.record({"ended": job.stamp(), "project": place.entry["project"], "command": place.entry["command"],
                       "how": place.entry["how"], "waited": round(waited), "took": round(now() - began), "exit": code,
                       "load_start": round(load_start, 2), "load_end": round(load(), 2),
-                      **({"commit": clean.commit} if clean else {})})
+                      **({"commit": clean.commit} if clean else {}),
+                      **({"output": kept.path} if kept and kept.whole and kept.pumps else {})})
     except OSError as error:
         say("this run is not recorded: %s: %s" % (turns.runs, error.strerror or error))
     return code
 
 
-def run(command, turns, stop, clean):
+def run(command, turns, stop, clean, kept=None):
     """Run COMMAND here or, with CLEAN, in a copy of its commit made for this run alone; its exit code."""
     if clean is None:
-        return start_command(command, turns, stop)
+        return start_command(command, turns, stop, kept=kept)
     try:
         with clean.made(say, lambda: stop.times) as folder:
             if stop.signum is not None:         # it came while the copy was made
                 return 128 + stop.signum
             say("commit %s, in %s" % (clean.commit, folder))
-            return start_command(command, turns, stop, folder)
+            return start_command(command, turns, stop, folder, kept)
     except CannotCopy as why:
         say("no copy of commit %s: %s; the command is not run" % (clean.commit, why))
         return EXIT_FOLDER if stop.signum is None else 128 + stop.signum
 
 
-def start_command(command, turns, stop, folder=None):
+def start_command(command, turns, stop, folder=None, kept=None):
     env = dict(os.environ, **{INSIDE: turns.path})
     if folder:          # nothing of the caller's may send the command's git back to the project's own repository
         env = {name: value for name, value in dict(env, PWD=folder).items() if name not in LOCAL}
     try:
-        return run_command(command, env, None, stop.relay, cwd=folder)
+        return run_command(command, env, None, stop.relay, cwd=folder, kept=kept)
     except Refusal as refused:
         say(str(refused))
         return refused.code

@@ -593,6 +593,9 @@ def parse(argv):
                      help="run COMMAND in a copy of COMMIT (a git worktree in the temporary folder, taken away after the run), so "
                           "that work can go on here meanwhile. What git does not keep is not in it: write {project} at the "
                           "start of an argument for this folder, as in {project}/.venv/bin/pytest")
+    sub.add_argument("--no-output", action="store_true",
+                     help="keep nothing of what COMMAND prints. Without it, all it writes to both streams is kept on this Mac's "
+                          "disk, one file a run in the queue's outputs folder, and none is removed")
     sub.add_argument("--dry-run", action="store_true",
                      help="say whether it would wait, and for whom; run and write nothing")
     sub.add_argument("rest", nargs="*", help=argparse.SUPPRESS)
