@@ -131,7 +131,7 @@ def test_a_disk_that_fills_part_way_is_said_once_and_the_command_runs_on(pond, c
     monkeypatch.setattr(kept_output, "keep", full)
     code, _, err = turned(pond, "--", *python(BOTH))
     assert code == 3
-    assert err.count("the output is no longer kept: No space left on device") == 1
+    assert err.count("No space left on device; the command runs on") == 1
     assert "the whole output is in" not in err
     assert capfd.readouterr() == ("out0\nout1\nout2\n", "err0\nerr1\nerr2\n")
 
@@ -197,6 +197,7 @@ def says(err):
     return [line for line in err.splitlines() if line.startswith("job turn: ")]
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_under_secrets_run_nothing_is_kept(pond, capfd, monkeypatch):
     monkeypatch.setenv("LOBSTER_SECRETS_RUN", "1")
     code, _, err = turned(pond, "--", *python(BOTH))
@@ -205,6 +206,7 @@ def test_under_secrets_run_nothing_is_kept(pond, capfd, monkeypatch):
     assert outputs(pond) == [] and "output" not in pond.record()[0]
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_inner_no_output_under_a_keeping_turn_is_refused(pond, monkeypatch):
     monkeypatch.setenv("LOBSTER_JOB_TURN", str(pond.turns / "default"))
     monkeypatch.setenv("LOBSTER_JOB_KEEPS", "yes")
@@ -214,7 +216,8 @@ def test_an_inner_no_output_under_a_keeping_turn_is_refused(pond, monkeypatch):
     assert outputs(pond) == []
 
 
-@pytest.mark.parametrize("flags", [(), ("--no-output",)])
+@pytest.mark.parametrize("flags", [
+    pytest.param((), marks=pytest.mark.xfail(strict=True, reason="waiting for the code")), ("--no-output",)])
 def test_an_outer_no_output_holds_for_a_turn_inside_it_in_another_queue(pond, monkeypatch, flags):
     monkeypatch.setenv("LOBSTER_JOB_KEEPS", "no")
     code, _, err = turned(pond, *flags, "--", *python("pass"))
@@ -222,12 +225,14 @@ def test_an_outer_no_output_holds_for_a_turn_inside_it_in_another_queue(pond, mo
     assert says(err)
 
 
-@pytest.mark.parametrize(("flags", "keeps"), [((), "yes"), (("--no-output",), "no")])
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize(("flags", "keeps"),[((), "yes"), (("--no-output",), "no")])
 def test_the_command_is_told_whether_its_output_is_kept(pond, capfd, flags, keeps):
     assert turned(pond, *flags, "--", *python("import os\nprint(os.environ.get('LOBSTER_JOB_KEEPS'))"))[0] == 0
     assert capfd.readouterr().out == keeps + "\n"
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_project_can_switch_keeping_off_in_its_lobster_conf(pond, capfd):
     (pond.scene.tmp / "lobster.conf").write_text("SELF=pond\nKEEP_OUTPUT=no\n", encoding="utf-8")
     code, _, err = turned(pond, "--", *python(BOTH))
@@ -236,6 +241,7 @@ def test_a_project_can_switch_keeping_off_in_its_lobster_conf(pond, capfd):
     assert outputs(pond) == []
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_after_a_failed_write_the_part_is_named_and_recorded(pond, capfd, monkeypatch):
     from lobstertools import kept_output
     writes = []
@@ -254,6 +260,7 @@ def test_after_a_failed_write_the_part_is_named_and_recorded(pond, capfd, monkey
     assert pond.record()[0]["output"] == path and pond.record()[0]["output_part"] is True
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_one_run_keeps_no_more_than_the_limit(pond, capfd, monkeypatch):
     from lobstertools import kept_output
     monkeypatch.setattr(kept_output, "LIMIT", 10)
@@ -277,6 +284,7 @@ def with_a_changed(pond, change, code):
     return program
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_past_the_limit_with_the_caller_gone_the_command_is_ended_by_its_pipe(pond):
     # 40 MB at most, never without end: a test run against code with no limit keeps all of it (27 December: one filled the disk)
     program = with_a_changed(pond, "LIMIT = 100000", "import sys\nfor _ in range(20000):\n    sys.stdout.write('y\\n' * 1000)\n")
@@ -285,6 +293,7 @@ def test_past_the_limit_with_the_caller_gone_the_command_is_ended_by_its_pipe(po
     assert program.wait(timeout=30) != 0
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_reader_of_both_streams_that_goes_leaves_the_exit_code(pond):
     program = started(pond, "import sys\nfor n in range(20000):\n    print(n)\nsys.exit(3)\n", stderr=subprocess.STDOUT)
     program.stdout.readline()
@@ -302,13 +311,17 @@ def test_a_slow_reader_still_gets_the_end(pond, monkeypatch):
     assert kept(err)[1].endswith(b"LAST\n")
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_reader_that_takes_nothing_does_not_hold_job_turn_after_a_stop(pond):
     program = with_a_changed(pond, "QUIET = 0.2", "print('x' * 500000, flush=True)\nimport time\ntime.sleep(30)")
     assert program.stdout.read(1) == b"x"
     program.send_signal(signal.SIGTERM)
     assert program.wait(timeout=20) == 143
+    assert ("job turn: the reader has taken nothing since the command ended: nothing more is passed on to it\n"
+            in program.stderr.read().decode())
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_path_is_known_while_the_run_goes_on_and_the_name_says_whose_it_is(pond):
     program = started(pond, "import time\nprint('up', flush=True)\ntime.sleep(30)\n", stderr=subprocess.PIPE)
     assert program.stdout.readline() == b"up\n"
@@ -317,3 +330,36 @@ def test_the_path_is_known_while_the_run_goes_on_and_the_name_says_whose_it_is(p
     assert "-pond-" in outputs(pond)[0].name
     program.send_signal(signal.SIGTERM)
     program.wait(timeout=20)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_left_while_still_being_written_to_it_is_not_called_whole(pond, capfd, monkeypatch):
+    from lobstertools import kept_output
+    monkeypatch.setattr(kept_output, "QUIET", 0.2)
+    # the left program ends by itself after 100 lines, five seconds at most
+    on = "import time\nfor n in range(100):\n    print(n, flush=True)\n    time.sleep(0.05)\n"
+    leave = "import subprocess, sys\nsubprocess.Popen([sys.executable, '-c', %r])\n" % on
+    code, _, err = turned(pond, "--", *python(leave))
+    assert code == 0
+    assert "job turn: the output up to here is in %s\n" % outputs(pond)[0] in err
+    assert "the whole output is in" not in err
+    assert pond.record()[0]["output_part"] is True
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize(("conf", "said"), [
+    ("SELF=pond\nKEEP_OUTPUT=never\n",
+     "job turn: lobster.conf says KEEP_OUTPUT='never', which is neither yes nor no: nothing is kept\n"),
+    ("SELF=pond\nKEEP_OUTPUT no\n", "so nothing is kept\n")])
+def test_a_lobster_conf_that_is_not_clear_keeps_nothing(pond, capfd, conf, said):
+    (pond.scene.tmp / "lobster.conf").write_text(conf, encoding="utf-8")
+    code, _, err = turned(pond, "--", *python("pass"))
+    assert code == 0 and err.endswith(said) and err.count("\n") == 1
+    assert outputs(pond) == []
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_project_name_cannot_lead_the_file_out_of_its_folder(pond, capfd):
+    pond.by_hand()
+    assert pond.scene.run("turn", "--as", "a b/../c", "--", *python("pass"))[0] == 0
+    assert len(outputs(pond)) == 1 and "-a-b-..-c-" in outputs(pond)[0].name

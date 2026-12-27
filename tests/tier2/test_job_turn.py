@@ -26,7 +26,7 @@ class Pond:
         self.home.mkdir()
         monkeypatch.setenv("HOME", str(self.home))
         monkeypatch.setenv("LOBSTER_TURNS_DIR", str(self.turns))
-        for name in ("LOBSTER_JOB_TURN", "LOBSTER_TURN_AT_MOST", "LOBSTER_TURN_UNDER"):
+        for name in ("LOBSTER_JOB_TURN", "LOBSTER_TURN_AT_MOST", "LOBSTER_TURN_UNDER", "LOBSTER_JOB_KEEPS", "LOBSTER_SECRETS_RUN"):
             monkeypatch.delenv(name, raising=False)
         self.clock, self.at = 0.0, {}
 
