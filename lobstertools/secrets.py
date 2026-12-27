@@ -28,6 +28,7 @@ EXIT_STOPPED = 130
 TTY = "/dev/tty"
 NO_TERMINAL = "no terminal to ask on; give --stdin to read the value from standard input"
 RUN_OWN, RUN_CANNOT, RUN_NOT_FOUND = 125, 126, 127
+UNDER_SECRETS = "LOBSTER_SECRETS_RUN"      # set for the command: a tool that would write what it prints to disk then keeps nothing
 
 NAME = re.compile(r"[A-Z_][A-Z0-9_]*\Z")
 SET_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*\Z")
@@ -608,6 +609,7 @@ def do_run(args, stdin, command):
                           % (name, origin[name], origin[name], name))
     env = dict(os.environ)
     env.update(merged)
+    env[UNDER_SECRETS] = "1"
     values = None if args.no_mask else [v.encode("utf-8") for v in merged.values()]
     return run_relayed(command, env, values)
 

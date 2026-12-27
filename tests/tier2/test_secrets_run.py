@@ -1,7 +1,6 @@
 """secrets run (Request 30 from bernstein; PLAN.md "Settled" 70-73). Called in-process; the command
 it runs is the stand-in tests/stubs/secretstub, by its full path. Two tests start secrets itself as
 a program."""
-import pytest  # noqa: I001  (commit-green: for the marks)
 import pathlib
 import subprocess
 import sys
@@ -160,7 +159,6 @@ def test_help_as_a_program(vault):
     assert "--no-mask" in done.stdout and "125" in done.stdout
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_command_is_told_that_it_runs_with_secrets(vault, capfd):
     """So that a tool that would keep what it prints keeps nothing."""
     sets(vault)

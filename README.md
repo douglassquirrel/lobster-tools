@@ -2063,6 +2063,11 @@ refused (exit 3) by its number, never its text, and so is a name given twice.
 No value is ever printed, logged, put in an argument list or written anywhere but the set's own
 `env.sh`. `secrets` has no network access and changes nothing outside the set's folder.
 
+Masking stands outside the command, so a tool run under `secrets run` that writes what its own command prints to disk would
+write it unmasked. `secrets run` therefore sets `LOBSTER_SECRETS_RUN=1` for the command, and these keep nothing then, saying so:
+`job run` (the job's `output` holds that line alone) and `commit-green` (nothing of pytest's output, and its report passes through
+a pipe; it passes and fails as before).
+
 - **`init`** makes the folder (700) and `env.sh` (600), with `export NAME=''` for each name. It
   refuses a set that exists (exit 4) and never writes over a file. The root must already exist; if
   it does not, it says so with the `mkdir -m 700` line to make it.
@@ -3492,6 +3497,8 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   package hands on, names used in helpers kept elsewhere) and less where it was wrong: a bare `"conftest.py"` or `"__init__.py"` in a
   string links to nothing. Tests named only because a file cannot be read are counted apart, and `--commands` says how many commands it
   looked at. `session-check` and `move-history` now report the repository they are run on even with `GIT_DIR` set.
+- 27 December 2026: under `secrets run`, `job run` and `commit-green` no longer write what their command prints to disk (it would
+  have been unmasked). Read a job's output by running it outside `secrets run`, or put `secrets run` inside the job.
 
 
 ## Contributing

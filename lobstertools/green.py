@@ -12,9 +12,11 @@ import fcntl
 import io
 import itertools
 import os
+import select
 import signal
 import subprocess
 import sys
+import threading
 from xml.etree import ElementTree
 
 from lobstertools import whole
@@ -32,7 +34,7 @@ from lobstertools.marks import (
     written,
 )
 from lobstertools.order import is_test
-from lobstertools.secrets import in_foreground
+from lobstertools.secrets import UNDER_SECRETS, in_foreground
 
 PROG = "commit-green"
 EXIT_OK, EXIT_NOT_GREEN, EXIT_USAGE, EXIT_MISSING, EXIT_GIT = 0, 1, 2, 3, 4
@@ -88,9 +90,10 @@ def allowed(argv):
         rest[0].startswith("--junitxml=/") and not [word for word in rest[1:] if word[:1] == "-" and word != "--no-cov"])
 
 
-def start(argv, folder, output=None):
-    """(exit code, what it printed) of ARGV in FOLDER; with OUTPUT, an open file, that has what it prints. A Ctrl-C at the terminal
-    does not reach git: one killed as it writes leaves its lock behind. Another program is asked to end at a stop."""
+def start(argv, folder, output=None, hand_on=()):
+    """(exit code, what it printed) of ARGV in FOLDER; with OUTPUT, an open file, that has what it prints; HAND_ON are descriptors
+    it is given. A Ctrl-C at the terminal does not reach git: one killed as it writes leaves its lock behind. Another program is
+    asked to end at a stop."""
     if not allowed(argv):
         raise ValueError("commit-green runs only its few argument lists, not %r" % (argv,))
     env = {name: value for name, value in os.environ.items() if name not in LOCAL}
@@ -98,7 +101,8 @@ def start(argv, folder, output=None):
     try:
         with whole.held_back():         # no stop between a program's start and the name it has here
             child = subprocess.Popen(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, start_new_session=argv[0] == "git",
-                                     stdout=output or subprocess.PIPE, stderr=subprocess.STDOUT if output else subprocess.PIPE)
+                                     stdout=output or subprocess.PIPE, stderr=subprocess.STDOUT if output else subprocess.PIPE,
+                                     pass_fds=hand_on)
         out, wrong = child.communicate()
     except OSError as error:
         raise Failure(EXIT_MISSING, "%s cannot be run: %s" % (argv[0], error.strerror)) from None
@@ -161,8 +165,43 @@ class Stops:
 
 # What pytest tells
 
+@contextlib.contextmanager
+def report_pipe():
+    """A pipe for pytest's report, read as it is written, so that none of it is on disk and nothing is left behind (a named
+    pipe would hang whoever searched the project). Yields the descriptor to hand to pytest, which writes to /dev/fd/N, and
+    what gives all of the report once pytest has ended."""
+    reading, writing = os.pipe()
+    mine, parts, over = [writing], [], threading.Event()
+
+    def read():
+        while True:
+            if select.select([reading], [], [], 0.1)[0]:
+                data = os.read(reading, 65536)
+                if not data:
+                    return
+                parts.append(data)
+            elif over.is_set():         # something a test left running still holds the pipe: the report is whole by now
+                return
+
+    reader = threading.Thread(target=read)
+    reader.start()
+
+    def given():
+        while mine:
+            os.close(mine.pop())
+        over.set()
+        reader.join()
+        return b"".join(parts)
+
+    try:
+        yield writing, given
+    finally:
+        given()
+        os.close(reading)
+
+
 def cases_of(report):
-    """The cases in pytest's junit file."""
+    """The cases in pytest's junit file, or in a file object of its text."""
     found = []
     for case in ElementTree.parse(report).getroot().iter("testcase"):
         line, inside = case.get("line"), {child.tag: child for child in case}
@@ -342,15 +381,26 @@ class Project:
 
     def test(self, tests):
         """(exit code, cases) of pytest on TESTS; what it prints is kept in the repository's own folder."""
+        quiet = os.environ.get(UNDER_SECRETS)       # masking stands outside this program: what is written here would be unmasked
         report = os.path.join(self.kept, "report.xml")
-        with open(report, "wb"):        # so that an older run's is never read for this one's
-            pass
+        if quiet:
+            say("under secrets run: what pytest prints is not kept, so that no value is written to disk")
+            whole.write_whole(self.output, b"under secrets run: what pytest printed was not kept\n")
+        else:
+            with open(report, "wb"):        # so that an older run's is never read for this one's
+                pass
         try:
             covers = b"--cov" in (self.read("pyproject.toml") or b"") + (self.read("pytest.ini") or b"") + (
                 self.read("setup.cfg") or b"") + (self.read("tox.ini") or b"")
+            def argv(into):
+                return [self.program("pytest")] + PYTEST + ["--junitxml=" + into] + (["--no-cov"] if covers else []) + tests
+
+            if quiet:
+                with report_pipe() as (writing, given), open(os.devnull, "wb") as nowhere:
+                    code, _ = start(argv("/dev/fd/%d" % writing), self.top, nowhere, (writing,))
+                    return code, cases_of(io.BytesIO(given()))
             with open(self.output, "wb") as output:
-                code, _ = start([self.program("pytest")] + PYTEST + ["--junitxml=" + report] +
-                                (["--no-cov"] if covers else []) + tests, self.top, output)
+                code, _ = start(argv(report), self.top, output)
             return code, cases_of(report)
         except ElementTree.ParseError:
             raise Failure(EXIT_NOT_GREEN, "pytest ended with %d and no report; see %s%s" % (code, self.output, NOTHING)) from None

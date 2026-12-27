@@ -26,6 +26,7 @@ import time
 from datetime import datetime, timezone
 
 from lobstertools import durations, waitfile
+from lobstertools.secrets import UNDER_SECRETS
 
 PROG = "job"
 EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_BUSY, EXIT_MISSING, EXIT_TIMEOUT = 0, 1, 2, 3, 4, 5
@@ -391,8 +392,15 @@ def run_one(queue, ident):
             sys.stderr.write("job: job %s runs, but its start could not be recorded: %s: %s\n"
                              % (ident, error.strerror or error, error.filename))
 
-    with open(os.path.join(folder, "output"), "xb") as output:
-        result = run_job(argv, cwd, output, os.path.join(folder, JOB_LOCK), record_start)
+    with open(os.path.join(folder, "output"), "xb") as output, open(os.devnull, "wb") as nowhere:
+        into = output
+        if os.environ.get(UNDER_SECRETS):       # masking stands outside this program: what is written here would be unmasked
+            said = "job: under secrets run: what job %s prints is not kept, so that no value is written to disk\n" % ident
+            sys.stderr.write(said)
+            output.write(said.encode("utf-8"))
+            output.flush()
+            into = nowhere
+        result = run_job(argv, cwd, into, os.path.join(folder, JOB_LOCK), record_start)
         if isinstance(result, OSError):
             write_json(os.path.join(folder, "started.json"), {"started": stamp(), "pid": None})
             output.write(("job: cannot start %s in %s: %s\n"

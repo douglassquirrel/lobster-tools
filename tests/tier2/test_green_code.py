@@ -184,10 +184,9 @@ def kept_files(den):
     return {path.name: path.read_bytes() for path in folder.iterdir() if path.is_file() and path.name not in ("lock", "at-work")}
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_under_secrets_run_what_pytest_prints_and_reports_is_not_kept(den, monkeypatch):
     monkeypatch.setenv("LOBSTER_SECRETS_RUN", "1")
-    code, out, err = den.run("-m", "f gives two", "code.py", "--", TESTS)
+    code, _, err = den.run("-m", "f gives two", "code.py", "--", TESTS)
     assert code == 0, err
     assert den.toy.commits[-1][0] == "f gives two"
     assert "commit-green: under secrets run: what pytest prints is not kept, so that no value is written to disk\n" in err
@@ -196,7 +195,6 @@ def test_under_secrets_run_what_pytest_prints_and_reports_is_not_kept(den, monke
                 and path.is_file()]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_under_secrets_run_a_red_test_is_still_red(den, monkeypatch):
     monkeypatch.setenv("LOBSTER_SECRETS_RUN", "1")
     den.write("code.py", "def f():\n    return 3\n")
