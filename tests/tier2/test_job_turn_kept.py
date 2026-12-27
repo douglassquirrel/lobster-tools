@@ -180,7 +180,6 @@ def test_a_turn_inside_a_turn_keeps_none_of_its_own(pond, monkeypatch):
     assert outputs(pond) == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_large_folder_is_said(pond, capfd, monkeypatch):
     from lobstertools import kept_output
     monkeypatch.setattr(kept_output, "MOST", 10)
@@ -375,14 +374,12 @@ def named(pond, number):
     return path
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_last_twenty_of_a_queue_are_kept(pond, capfd):
     old = [named(pond, number) for number in range(1, 23)]
     path = kept(turned(pond, "--", *python("print('new')"))[2])[0]
     assert [str(one) for one in outputs(pond)] == [str(one) for one in old[3:]] + [path]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_only_files_it_made_itself_are_removed(pond, capfd):
     old = [named(pond, number) for number in range(1, 22)]
     folder = old[0].parent
@@ -397,7 +394,6 @@ def test_only_files_it_made_itself_are_removed(pond, capfd):
     assert before - after == {old[0].name, old[1].name}
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_file_of_a_run_still_under_way_is_not_removed(pond, capfd):
     from lobstertools import turn
     old = [named(pond, number) for number in range(1, 22)]

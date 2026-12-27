@@ -21,8 +21,6 @@ import ast
 import pathlib
 import re
 
-import pytest
-
 PACKAGE = pathlib.Path(__file__).resolve().parents[2]
 SOURCES = (sorted((PACKAGE / "lobstertools").glob("*.py"))
            + [PACKAGE / "lobster-mail", PACKAGE / "session-check", PACKAGE / "prepare-venv", PACKAGE / "fetch-deb",
@@ -45,7 +43,6 @@ def test_the_source_names_no_delete():
     assert found == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_kept_output_py_removes_only_in_prune():
     """job turn's own old output files, beyond the last twenty of a queue ("Settled" 126)."""
     path = PACKAGE / "lobstertools" / "kept_output.py"

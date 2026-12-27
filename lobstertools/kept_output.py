@@ -1,5 +1,6 @@
 """What job turn keeps of its command's output (PLAN.md, Request 80): the two streams come through pipes, are passed on as they
-come and written to one file, closed to other accounts from the moment it is made. It starts no program and removes nothing."""
+come and written to one file, closed to other accounts from the moment it is made. It starts no program. It removes one
+thing, in `prune`: files it made itself, beyond the last KEEP of a queue ("Settled" 126)."""
 import contextlib
 import io
 import os
@@ -14,10 +15,24 @@ MOST = 100 * 1024 * 1024        # past this the folder of kept outputs is said t
 LIMIT = 100 * 1024 * 1024       # the most one run's file holds
 PIECE = 65536
 DRAIN = 16                      # pieces: far more than a pipe holds, so a command's own last output is all taken
+KEEP = 20                       # the files of a queue that stay
+NAME = re.compile(r"(\d{8}T\d{6}Z)-[A-Za-z0-9._-]+-(\d{4,})-\d+\.out\Z")      # as Kept names a file: its time, project, number, process
 
 
 def at_terminal():
     return os.isatty(1) or os.isatty(2)
+
+
+def prune(folder, spare):
+    """Remove the run files in FOLDER beyond the newest KEEP, but none in SPARE: those of runs still under way."""
+    with os.scandir(folder) as entries:
+        made = sorted(((match.group(1), int(match.group(2)), entry) for entry in entries
+                       for match in [NAME.match(entry.name)] if match and entry.is_file(follow_symlinks=False)),
+                      key=lambda one: one[:2], reverse=True)
+    for _, _, entry in made[KEEP:]:
+        if entry.path not in spare:
+            with contextlib.suppress(OSError):      # a run beside this one may have removed it
+                os.remove(entry.path)
 
 
 def write_whole(fd, data):
@@ -133,17 +148,20 @@ class Kept:
         if self.left_open:
             self.say("a program the command started still has its output open: what it writes from now on goes nowhere")
 
-    def report(self):
-        """Close the file; say when the folder has grown large, and last where the output is."""
+    def report(self, under_way):
+        """Close the file; remove the old ones; say when the folder has grown large, and last where the output is. UNDER_WAY
+        gives the files of the runs still under way; when it cannot tell (OSError), nothing is removed."""
         with contextlib.suppress(OSError):
             os.close(self.fd)
+        with contextlib.suppress(OSError):
+            prune(self.folder, under_way())
         try:
             with os.scandir(self.folder) as entries:
                 size = sum(entry.stat().st_size for entry in entries if entry.is_file(follow_symlinks=False))
         except OSError:
             size = 0
         if size > MOST:
-            self.say("kept outputs in %s now take %d MB; job turn removes none: move away the old ones by hand"
-                     % (self.folder, size // (1024 * 1024)))
+            self.say("kept outputs in %s now take %d MB; job turn keeps the last %d and removes older ones"
+                     % (self.folder, size // (1024 * 1024), KEEP))
         if self.pumps and self.whole:
             self.say("the %s is in %s" % ("output up to here" if self.cut else "whole output", self.path))

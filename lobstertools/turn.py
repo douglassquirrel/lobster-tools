@@ -368,7 +368,7 @@ def take_turn(args, command):
                 return recorded(turns, place, waited, lambda: run(argv, turns, stop, clean, kept, told), clean, kept)
             finally:
                 if kept:
-                    kept.report()
+                    kept.report(lambda: {one.get("output") for one in turns.look() if one["held"]})
         finally:
             turns.leave(place, state)
 

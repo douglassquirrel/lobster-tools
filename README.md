@@ -1936,8 +1936,9 @@ goes to standard error, each line beginning `job turn: `; its last line says whe
   - **One run keeps 100 MB at most**: past that it says so, the command runs on, and what you are given goes on in full; if nobody
     reads it either, the pipe is closed, which ends a command that writes without end. When a write fails (a full disk), the
     part written stays and is named. In both cases the record marks the file as a part.
-  - **Nothing is removed.** Past 100 MB in all a line says how large the folder is; move the old files away by hand, but not
-    one of a run still under way.
+  - **The last 20 runs of a queue are kept**, and `job turn` removes its own older files at the end of a run: only files
+    named as it names them, in that `outputs/` folder, and never that of a run still under way. Copy away what you want to
+    hold on to. Past 100 MB in all a line says how large the folder is.
   - A program the command leaves running with the output still open does not hold `job turn`: after a second of quiet (ten
     seconds if it never stops writing) it says so and ends, and what that program writes afterwards goes nowhere (writing to it
     may end that program). A reader that takes nothing for ten seconds after the command ended is given up on.
