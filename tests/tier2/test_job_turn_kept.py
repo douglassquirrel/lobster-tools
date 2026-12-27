@@ -411,7 +411,7 @@ def test_a_file_another_run_holds_locked_is_not_removed(pond, capfd):
     with open(old[0], "rb") as held:            # as the run that is writing it holds it
         fcntl.flock(held, fcntl.LOCK_EX)
         assert turned(pond, "--", *python("pass"))[0] == 0
-    assert old[0].exists() and not old[1].exists() and not old[2].exists()
+    assert old[0].exists() and not old[1].exists() and old[2].exists()      # 22 files with the new one: two are beyond 20
 
 
 @pytest.mark.xfail(strict=True, reason="waiting for the code")
