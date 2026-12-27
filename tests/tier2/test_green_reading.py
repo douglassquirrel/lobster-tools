@@ -224,10 +224,11 @@ def test_a_test_file_that_was_removed_can_be_named(den):
     assert den.toy.commits[0][1][TESTS] is None
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_removed_test_file_alone_is_refused(den):
     (den.top / TESTS).rename(den.top.parent / "gone")
     for argv in (["-m", "f", "code.py", "--", TESTS], ["--tests", "-m", "f", TESTS]):
-        assert refused(den, *argv, code=2) == "commit-green: name at least one file of tests (test_*.py) that is there\n"
+        assert refused(den, *argv, code=2) == "commit-green: name at least one file of tests (test_*.py, *_test.py) that is there\n"
 
 
 def test_a_failing_test_that_is_written_in_another_file_is_refused(den, monkeypatch):

@@ -129,11 +129,17 @@ def test_ctrl_c_puts_the_marks_back(den):
     (["-m", "f", "nowhere.py", "--", TESTS], "there is no nowhere.py, and git knows of none"),
     (["-m", "f", "../out.py", "--", TESTS], "../out.py is outside the project"),
     (["-m", "f", "tests", "--", TESTS], "tests is a folder: name its files"),
-    (["-m", "f", "code.py", "--", "code.py"], "code.py is not a file of tests (test_*.py)"),
     (["--tests", "-m", "f", "--", TESTS], "--tests takes its files without a --")])
 def test_wrong_use_is_refused_before_anything_runs(den, argv, why):
     (den.top.parent / "out.py").write_text("x")
     assert refused(den, *argv, code=2) == "commit-green: %s\n" % why
+    assert not [call for call in den.toy.calls if call[0] != "git"]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_file_that_is_no_test_file_is_refused_with_both_names_pytest_takes(den):
+    assert refused(den, "-m", "f", "code.py", "--", "code.py", code=2) == (
+        "commit-green: code.py is not a file of tests (test_*.py, *_test.py)\n")
     assert not [call for call in den.toy.calls if call[0] != "git"]
 
 
