@@ -10,6 +10,7 @@ import math
 import os
 import shutil
 import sys
+import threading
 import time
 
 from lobstertools.once import Parser
@@ -22,6 +23,8 @@ LOW_GB = 20             # job turn and session-check say the disk is getting ful
 LATELY = 15 * 60        # seconds: a file written within this may be what is filling the disk
 MOST_FILES = 5
 SEARCH = 10             # seconds the search for those files is given
+GRACE = 2               # and these more, before a search held by one folder is given up on
+OTHERS = ("Containers", "Group Containers")      # in ~/Library, other apps' data: macOS asks the person first, and waits
 PIECE = 5               # seconds: the longest it sleeps before reading the wall clock again, so a Mac's sleep is seen
 
 Room = collections.namedtuple("Room", "free total")
@@ -127,12 +130,13 @@ def places():
     return [path for path in found if path and os.path.isdir(path)]
 
 
-def largest(roots, since, seconds):
+def largest(roots, since, seconds, best=None):
     """([(bytes on the disk, time written, path)] of the MOST_FILES largest files under ROOTS written since SINCE, largest
     first; whether it stopped for want of time). Links are not followed and no other disk is entered; what cannot be read, or
-    has gone, is passed over."""
+    has gone, is passed over, and so are other apps' folders. BEST, where given, fills as it goes."""
+    others = {os.path.join(os.path.expanduser("~"), "Library", name) for name in OTHERS}
     deadline = monotonic() + seconds
-    best, seen = [], set()
+    best, seen = [] if best is None else best, set()
     for root in roots:
         try:
             device = stat(root).st_dev
@@ -154,7 +158,7 @@ def largest(roots, since, seconds):
                     continue
                 if about.st_dev != device or (about.st_dev, about.st_ino) in seen:
                     continue
-                if entry.is_dir(follow_symlinks=False):
+                if entry.is_dir(follow_symlinks=False) and entry.path not in others:
                     seen.add((about.st_dev, about.st_ino))
                     folders.append(entry.path)
                 elif entry.is_file(follow_symlinks=False) and about.st_mtime >= since:
@@ -165,6 +169,16 @@ def largest(roots, since, seconds):
     return sorted(best, reverse=True), False
 
 
+def search(roots, since, seconds):
+    """`largest`, in a thread of its own, so that a folder that never answers (a disk that hangs, a question macOS wants
+    answered) cannot hold the wait: after SECONDS and GRACE, what has been found so far is given, as cut short."""
+    best, done = [], []
+    worker = threading.Thread(target=lambda: done.append(largest(roots, since, seconds, best)), daemon=True)
+    worker.start()
+    worker.join(seconds + GRACE)
+    return done[0] if done else (sorted(best, reverse=True), True)     # sorted copies first: the thread may still add
+
+
 def size_said(size):
     return gb(size) if size >= GB // 10 else "%d MB" % round(size / 1024 ** 2)
 
@@ -172,7 +186,7 @@ def size_said(size):
 def cause():
     """The lines that name the likely cause."""
     roots = places()
-    files, cut = largest(roots, clock() - LATELY, SEARCH)
+    files, cut = search(roots, clock() - LATELY, SEARCH)
     if files:
         lines = ["Largest files written in the last %d minutes:" % (LATELY // 60)]
         lines += ["  %s  %s  %s" % (size_said(size), time.strftime("%H:%MZ", time.gmtime(written)), safe_name(path))

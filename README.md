@@ -2590,7 +2590,9 @@ time, so room that came back is counted from its highest), whichever comes first
 It looks every 10 seconds (`--every`), and gives up after `--timeout` seconds (2700 by default; 0 never), exit 5 with nothing on
 standard output. When it returns it prints that line first, then the five largest files written in the last 15 minutes under
 `/private/tmp`, `$TMPDIR` and the home folder, by what they take on the disk, with their time; it searches for 10 seconds at most
-and says when it was cut short. **File names can be private: they go to the screen only; do not copy them into a log or a message
+and says when it was cut short. It does not look in `~/Library/Containers` or `Group Containers` (other apps' data, where macOS
+asks the person first), and a folder that never answers cannot hold the wait. macOS may still ask about your Desktop, Documents
+or Downloads the first time a program reads them. **File names can be private: they go to the screen only; do not copy them into a log or a message
 without looking.**
 
 | Code | Meaning |

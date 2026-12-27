@@ -268,7 +268,6 @@ def test_the_room_of_a_folder_that_is_not_there_is_not_known(tmp_path):
 
 # What must never hold the warning back
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_other_apps_folders_are_not_entered(desk, monkeypatch):
     # macOS asks the person before a program may look in these, and the program waits for the answer
     monkeypatch.setenv("HOME", str(desk.searched))
@@ -280,7 +279,6 @@ def test_other_apps_folders_are_not_entered(desk, monkeypatch):
     assert "theirs" not in out and "cached" in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_folder_that_never_answers_does_not_hold_the_wait(desk, monkeypatch):
     desk.file("a-found", size=2000000)
     desk.file(os.path.join("z", "stuck"), size=2000000)
