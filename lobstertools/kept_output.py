@@ -1,7 +1,9 @@
 """What job turn keeps of its command's output (PLAN.md, Request 80): the two streams come through pipes, are passed on as they
 come and written to one file, closed to other accounts from the moment it is made. It starts no program. It removes one
-thing, in `prune`: files it made itself, beyond the last KEEP of a queue ("Settled" 126)."""
+thing, in `prune`: files it made itself, beyond the newest KEEP of a queue ("Settled" 126), once they are AGE old and no run
+holds them."""
 import contextlib
+import fcntl
 import io
 import os
 import re
@@ -16,23 +18,28 @@ LIMIT = 100 * 1024 * 1024       # the most one run's file holds
 PIECE = 65536
 DRAIN = 16                      # pieces: far more than a pipe holds, so a command's own last output is all taken
 KEEP = 20                       # the files of a queue that stay
-NAME = re.compile(r"(\d{8}T\d{6}Z)-[A-Za-z0-9._-]+-(\d{4,})-\d+\.out\Z")      # as Kept names a file: its time, project, number, process
+AGE = 24 * 3600                 # nothing changed within this is removed: a file just named to its caller stays to be read
+NAME = re.compile(r"\d{8}T\d{6}Z-[A-Za-z0-9._-]+-\d{4,}-\d+\.out\Z")      # as Kept names a file: its time, project, number, process
+KEEPS = "LOBSTER_JOB_KEEPS"     # set for job turn's command: "yes" or "no", whether what it prints is kept
 
 
 def at_terminal():
     return os.isatty(1) or os.isatty(2)
 
 
-def prune(folder, spare):
-    """Remove the run files in FOLDER beyond the newest KEEP, but none in SPARE: those of runs still under way."""
+def prune(folder):
+    """Remove the run files in FOLDER beyond the newest KEEP by their last change, but none changed within AGE and none that
+    a run holds locked, as each run holds its own."""
     with os.scandir(folder) as entries:
-        made = sorted(((match.group(1), int(match.group(2)), entry) for entry in entries
-                       for match in [NAME.match(entry.name)] if match and entry.is_file(follow_symlinks=False)),
+        made = sorted(((entry.stat(follow_symlinks=False).st_mtime, entry.name, entry) for entry in entries
+                       if NAME.match(entry.name) and entry.is_file(follow_symlinks=False)),
                       key=lambda one: one[:2], reverse=True)
-    for _, _, entry in made[KEEP:]:
-        if entry.path not in spare:
-            with contextlib.suppress(OSError):      # a run beside this one may have removed it
-                os.remove(entry.path)
+    for changed, _, entry in made[KEEP:]:
+        if time.time() - changed < AGE:
+            continue
+        with contextlib.suppress(OSError), open(entry.path, "rb") as held:     # one that cannot be opened or locked stays
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            os.remove(entry.path)
 
 
 def write_whole(fd, data):
@@ -55,6 +62,7 @@ class Kept:
             time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), re.sub(r"[^A-Za-z0-9._-]", "-", project)[:60], number, os.getpid()))
         self.fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_APPEND, 0o600)
         os.fchmod(self.fd, 0o600)
+        fcntl.flock(self.fd, fcntl.LOCK_EX)      # held while the run goes on, so that no other run removes it; the system lets go
         first, second = os.fstat(1), os.fstat(2)
         self.joined = (first.st_dev, first.st_ino) == (second.st_dev, second.st_ino)     # one pipe then, so the order stays
         self.lock, self.ended, self.pumps, self.size = threading.Lock(), None, [], 0
@@ -148,13 +156,14 @@ class Kept:
         if self.left_open:
             self.say("a program the command started still has its output open: what it writes from now on goes nowhere")
 
-    def report(self, under_way):
-        """Close the file; remove the old ones; say when the folder has grown large, and last where the output is. UNDER_WAY
-        gives the files of the runs still under way; when it cannot tell (OSError), nothing is removed."""
+    def report(self):
+        """Remove the old files; close this one; say when the folder has grown large, and last where the output is."""
+        with contextlib.suppress(OSError):
+            os.utime(self.path)         # its age is counted from the end of its run, not from its last line
+        with contextlib.suppress(OSError):
+            prune(self.folder)
         with contextlib.suppress(OSError):
             os.close(self.fd)
-        with contextlib.suppress(OSError):
-            prune(self.folder, under_way())
         try:
             with os.scandir(self.folder) as entries:
                 size = sum(entry.stat().st_size for entry in entries if entry.is_file(follow_symlinks=False))
@@ -163,5 +172,6 @@ class Kept:
         if size > MOST:
             self.say("kept outputs in %s now take %d MB; job turn keeps the last %d and removes older ones"
                      % (self.folder, size // (1024 * 1024), KEEP))
-        if self.pumps and self.whole:
-            self.say("the %s is in %s" % ("output up to here" if self.cut else "whole output", self.path))
+        if self.pumps:          # always the last line, so that a caller who reads only the end hears that a file is there
+            how_much = "a part of the output" if not self.whole else "the output up to here" if self.cut else "the whole output"
+            self.say("%s is in %s" % (how_much, self.path))

@@ -54,7 +54,6 @@ def test_no_mask_passes_the_output_as_it_is(vault, capfd):
     assert (seen.out, seen.err) == ("out:%s\n" % VALUE, "err:%s\n" % VALUE)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_no_mask_is_refused_inside_a_job_turn_that_keeps_output(vault, capfd, monkeypatch):
     sets(vault)
     monkeypatch.setenv("LOBSTER_JOB_KEEPS", "yes")

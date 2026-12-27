@@ -19,6 +19,7 @@ import termios
 import threading
 
 from lobstertools import config
+from lobstertools.kept_output import KEEPS
 
 PROG = "secrets"
 MASK = b"[secret]"
@@ -593,6 +594,9 @@ def run_command(argv, env, values, relay, cwd=None, kept=None):
 
 
 def do_run(args, stdin, command):
+    if args.no_mask and os.environ.get(KEEPS) == "yes":
+        raise Refusal(RUN_OWN, "--no-mask: the job turn this is inside keeps all that is printed, so the values would be "
+                               "written to disk unmasked; give that job turn --no-output, or leave out --no-mask")
     chosen = sets_named(args, args.sets)
     merged, origin = {}, {}
     for found in chosen:

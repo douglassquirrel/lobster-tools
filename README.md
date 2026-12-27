@@ -1928,17 +1928,19 @@ goes to standard error, each line beginning `job turn: `; its last line says whe
     `2>&1 | tail -1` shows it in place of the command's last line.
   - **To keep nothing:** `--no-output`, or a line `KEEP_OUTPUT=no` in the project's `lobster.conf` (the nearest one from the
     folder you are in; `yes` or `no`, and anything else, or a file that cannot be read, keeps nothing). A turn inside such a
-    turn keeps nothing either. `--no-output` given to a turn **inside** one that keeps is refused (exit 2): give it to the outer one.
-  - **Under `secrets run` nothing is kept**, whichever way round the two are put: `secrets run … -- job turn …` keeps nothing,
-    and `job turn -- secrets run …` keeps what `secrets` has already masked.
+    turn keeps nothing either. A turn **inside** one that keeps cannot keep less, so `--no-output` there, or started in a folder
+    whose `lobster.conf` switches keeping off, is refused (exit 2) and the command is not run: give `--no-output` to the outer one.
+  - **Under `secrets run`:** `secrets run … -- job turn …` keeps nothing. `job turn -- secrets run …` keeps what `secrets` has
+    already masked, so `--no-mask` is refused there (exit 125). A value under 8 characters is never masked, so it is kept.
   - **Nothing is kept** at a terminal (the command has the terminal as before), for a `job turn` inside a turn (the outer one has
     what it prints), and when the file cannot be made: it says so, and the command runs on with its own exit code.
   - **One run keeps 100 MB at most**: past that it says so, the command runs on, and what you are given goes on in full; if nobody
     reads it either, the pipe is closed, which ends a command that writes without end. When a write fails (a full disk), the
-    part written stays and is named. In both cases the record marks the file as a part.
-  - **The last 20 runs of a queue are kept**, and `job turn` removes its own older files at the end of a run: only files
-    named as it names them, in that `outputs/` folder, and never that of a run still under way. Copy away what you want to
-    hold on to. Past 100 MB in all a line says how large the folder is.
+    part written stays and is named. In both cases the record marks the file as a part, and the last line says it is one.
+  - **The newest 20 files of a queue stay**, by when each was last changed, and `job turn` removes its own older ones at the
+    end of a run, once they are a day old: only files named as it names them, in that `outputs/` folder, and never one a run
+    still holds. So on a busy day there are more than 20. Copy away what you want to hold on to. Past 100 MB in all a line says
+    how large the folder is.
   - A program the command leaves running with the output still open does not hold `job turn`: after a second of quiet (ten
     seconds if it never stops writing) it says so and ends, and what that program writes afterwards goes nowhere (writing to it
     may end that program). A reader that takes nothing for ten seconds after the command ended is given up on.
@@ -3372,6 +3374,7 @@ Older notes, to 15 December 2026: [NOTES-FOR-USERS-TO-2026-12-15.md](NOTES-FOR-U
   reply; now it gives the figure and time of the reply before it.
 - 27 December 2026: **`job turn` now keeps all that its command prints**, in `outputs/` in the queue's folder, and ends by saying
   where. A command that prints anything private needs `--no-output`, or `KEEP_OUTPUT=no` in the project's `lobster.conf`.
+  The newest 20 files of a queue stay; older ones are removed once they are a day old.
 
 
 ## Contributing

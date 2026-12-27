@@ -595,7 +595,8 @@ def parse(argv):
                           "start of an argument for this folder, as in {project}/.venv/bin/pytest")
     sub.add_argument("--no-output", action="store_true",
                      help="keep nothing of what COMMAND prints. Without it, all it writes to both streams is kept on this Mac's "
-                          "disk, one file a run in the queue's outputs folder, and none is removed")
+                          "disk, one file a run in the queue's outputs folder; the newest 20 of a queue stay, and older ones "
+                          "are removed once they are a day old")
     sub.add_argument("--dry-run", action="store_true",
                      help="say whether it would wait, and for whom; run and write nothing")
     sub.add_argument("rest", nargs="*", help=argparse.SUPPRESS)

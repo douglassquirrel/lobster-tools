@@ -3,8 +3,8 @@
 
 A place in the queue is a file in DIR/NAME/places/, locked by the `job turn` that took it for as long as that program
 lives. The system drops the lock when the program ends, however it ends, so whether a place is still held is never
-guessed from a process number or a command line. Files are used again and never deleted. The command is started by
-secrets.run_command, with this terminal and never through a shell.
+guessed from a process number or a command line. Files of places are used again and never deleted. The command is started by
+secrets.run_command, never through a shell: with the caller's own streams, or with pipes where its output is kept.
 """
 import contextlib
 import fcntl
@@ -20,6 +20,7 @@ from datetime import datetime
 from lobstertools import config, durations, job, kept_output
 from lobstertools.cleancopy import LOCAL, CannotCopy, CleanCopy
 from lobstertools.each import Stop
+from lobstertools.kept_output import KEEPS
 from lobstertools.secrets import PASSED_ON, UNDER_SECRETS, Refusal, run_command
 
 WAITING, RUNNING, ENDED, GIVEN_UP, PASSED_OVER = "waiting", "running", "ended", "given up", "passed over"
@@ -28,7 +29,6 @@ FINISHED = (ENDED, GIVEN_UP, PASSED_OVER)
 TURN, AT_MOST, UNDER = "turn", "at most", "under"
 EXIT_FOLDER = 125                                      # as env and nohup end when they themselves fail
 INSIDE = "LOBSTER_JOB_TURN"                            # set for the command: the queue whose turn it runs in
-KEEPS = "LOBSTER_JOB_KEEPS"                            # set for the command: "yes" or "no", whether its output is kept
 HOME_FOLDER = os.path.join("~", ".lobster-tools", "turns")
 UNDER_UNLESS_SET = "5m"
 EVERY = 1
@@ -80,12 +80,16 @@ class Place:
 
 
 def write_entry(fd, entry):
-    os.ftruncate(fd, 0)
-    os.pwrite(fd, (json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8", "surrogateescape"), 0)
+    """Written over what was there and then cut to length, so that a write refused by a full disk does not empty the place."""
+    data = (json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8", "surrogateescape")
+    done = 0
+    while done < len(data):
+        done += os.pwrite(fd, data[done:], done)
+    os.ftruncate(fd, len(data))
 
 
 def read_entry(path):
-    """What a place's file says; one that cannot be read, cut short as it was written, counts as ended."""
+    """What a place's file says; one that cannot be read, cut short as it was written, counts as ended unless it is held."""
     try:
         with open(path, encoding="utf-8", errors="surrogateescape") as handle:
             entry = json.load(handle)
@@ -93,7 +97,12 @@ def read_entry(path):
             return entry
     except (ValueError, KeyError, TypeError):
         pass
-    return {"number": 0, "state": ENDED}
+    return {"number": 0, "state": ENDED, "unreadable": True}
+
+
+# A place whose program is there but whose file cannot be read: whose it is is not known, so it is waited for.
+UNREADABLE_HELD = {"number": 0, "state": RUNNING, "how": TURN, "project": "(unknown)",
+                   "command": "(its place cannot be read)", "asked": "?", "started": "?", "pid": "?"}
 
 
 class Turns(job.Queue):
@@ -112,7 +121,10 @@ class Turns(job.Queue):
         found = []
         for name in sorted(os.listdir(self.folder("places"))):
             path = self.folder("places", name)
-            found.append(dict(read_entry(path), path=path, held=job.locked(path)))
+            entry, held = read_entry(path), job.locked(path)
+            if held and entry.get("unreadable"):
+                entry = UNREADABLE_HELD
+            found.append(dict(entry, path=path, held=held))
         return sorted(found, key=lambda place: place["number"])
 
     def look(self):
@@ -326,9 +338,12 @@ def take_turn(args, command):
     under = settings.length("TURN_UNDER", UNDER_UNLESS_SET)
     how = UNDER if args.under and args.under <= under else TURN
     inside = os.environ.get(INSIDE) == turns.path
-    if args.no_output and os.environ.get(KEEPS) == "yes":
-        raise job.Failure(job.EXIT_USAGE, "--no-output: the job turn this one is inside keeps all that is printed; "
-                          "give --no-output to that one")
+    if os.environ.get(KEEPS) == "yes":          # what is asked here could not be done: the outer turn keeps it all
+        off = None if args.no_output else switched_off(os.getcwd())
+        if args.no_output or off:
+            asked = "--no-output:" if args.no_output else "this folder asks that nothing is kept (%s), but" % off
+            raise job.Failure(job.EXIT_USAGE, "%s the job turn this one is inside keeps all that is printed; "
+                              "give --no-output to that one" % asked)
     clean, argv = None, command
     if args.clean is not None:
         try:
@@ -368,7 +383,7 @@ def take_turn(args, command):
                 return recorded(turns, place, waited, lambda: run(argv, turns, stop, clean, kept, told), clean, kept)
             finally:
                 if kept:
-                    kept.report(lambda: {one.get("output") for one in turns.look() if one["held"]})
+                    kept.report()
         finally:
             turns.leave(place, state)
 

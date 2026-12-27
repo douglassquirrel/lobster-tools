@@ -405,7 +405,6 @@ def test_only_files_it_made_itself_are_removed(pond, capfd):
 
 # gardener's reading of 01e349c: seven points
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_another_run_holds_locked_is_not_removed(pond, capfd):
     old = [named(pond, number) for number in range(1, 22)]
     with open(old[0], "rb") as held:            # as the run that is writing it holds it
@@ -414,7 +413,6 @@ def test_a_file_another_run_holds_locked_is_not_removed(pond, capfd):
     assert old[0].exists() and not old[1].exists() and old[2].exists()      # 22 files with the new one: two are beyond 20
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_newest_twenty_go_by_their_last_change_not_by_when_the_run_began(pond, capfd):
     old = [named(pond, number) for number in range(1, 22)]
     os.utime(old[0], (1600000000, 1600000000))              # the run that began first ended last
@@ -422,7 +420,6 @@ def test_the_newest_twenty_go_by_their_last_change_not_by_when_the_run_began(pon
     assert old[0].exists() and not old[1].exists() and not old[2].exists()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_nothing_changed_within_the_last_day_is_removed(pond, capfd):
     fresh = [named(pond, number) for number in range(1, 26)]
     for path in fresh:
@@ -431,7 +428,6 @@ def test_nothing_changed_within_the_last_day_is_removed(pond, capfd):
     assert all(path.exists() for path in fresh) and len(outputs(pond)) == 26
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("setting", ["no", "never"])
 @pytest.mark.parametrize("same_queue", [True, False])
 def test_a_folder_that_switches_keeping_off_is_refused_inside_a_keeping_turn(pond, monkeypatch, same_queue, setting):
@@ -446,7 +442,6 @@ def test_a_folder_that_switches_keeping_off_is_refused_inside_a_keeping_turn(pon
     assert "the job turn this one is inside keeps all that is printed; give --no-output to that one\n" in err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_part_of_the_output_is_named_on_the_last_line_at_the_limit(pond, capfd, monkeypatch):
     from lobstertools import kept_output
     monkeypatch.setattr(kept_output, "LIMIT", 10)
@@ -454,7 +449,6 @@ def test_a_part_of_the_output_is_named_on_the_last_line_at_the_limit(pond, capfd
     assert err.endswith("job turn: a part of the output is in %s\n" % outputs(pond)[0])
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_part_of_the_output_is_named_on_the_last_line_after_a_failed_write(pond, capfd, monkeypatch):
     from lobstertools import kept_output
 
@@ -466,7 +460,6 @@ def test_a_part_of_the_output_is_named_on_the_last_line_after_a_failed_write(pon
     assert err.endswith("job turn: a part of the output is in %s\n" % outputs(pond)[0])
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_write_of_a_place_that_fails_leaves_what_it_said(tmp_path, monkeypatch):
     from lobstertools import turn
     path = tmp_path / "0001"
@@ -486,7 +479,6 @@ def test_a_write_of_a_place_that_fails_leaves_what_it_said(tmp_path, monkeypatch
     assert path.read_bytes() == b'{"number": 1, "state": "running"}\n'
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_held_place_that_cannot_be_read_is_in_the_way(pond):
     free = pond.other("filler")
     next((pond.turns / "default" / "places").iterdir()).write_bytes(b"")     # as a write on a full disk could leave it
@@ -499,7 +491,6 @@ def test_a_held_place_that_cannot_be_read_is_in_the_way(pond):
         free()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_help_says_that_older_files_are_removed(pond):
     code, out, _ = pond.scene.run("turn", "--help")
     said = " ".join(out.split())
