@@ -41,13 +41,14 @@ def low(free, mark=20):
     return "job turn: only %s GB free on the disk of this folder, under %s GB: the command begins all the same\n" % (free, mark)
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_under_20_gb_it_is_said_and_the_command_runs_with_its_own_code(pond, capfd, monkeypatch):
     monkeypatch.chdir(pond.scene.tmp)
     pond.free = 19.9
     code, out, err = turned(pond, *command())
     assert (code, out) == (3, "") and capfd.readouterr().out == "ran\n"
     assert low("19.9") in err
-    assert pond.asked == [str(pond.scene.tmp.resolve())]
+    assert pond.asked == ["."]          # asked of "." so that a folder gone meanwhile is "not known", not a fault
 
 
 @pytest.mark.parametrize("free", [20, 21, 400])
