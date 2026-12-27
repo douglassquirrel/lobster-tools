@@ -6,6 +6,7 @@ of the project's and writes nothing; git is asked through check.run_git, which h
 import ast
 import collections
 import os
+import platform
 import re
 import shlex
 import sys
@@ -22,12 +23,14 @@ EXIT_OK, EXIT_USAGE, EXIT_MISSING = 0, 2, 3
 NO_TEST = "no-test-is-concerned"        # no file has this name, so pytest stops at it
 MODULE = re.compile(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)*")
 PYTHON = re.compile(r"python(?:\d+(?:\.\d+)?)?")
-PYTEST_SETTINGS = {"pyproject.toml", "pytest.ini", "tox.ini", "setup.cfg"}
+PYTHON_OPTION = re.compile(r"-[bBdEhiIOPqRsSuvx]*(?:(?P<valued>[mWX])(?P<rest>.*))?(?<!-)")
+PYTEST_SETTINGS = {"pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg"}
+FOLDER_NEEDED = {"conftest.py", "__init__.py"}      # names so many files have that a string links by one only with a folder
 ONE_COMMIT = re.compile(r"(?!-)(?!.*\.\.)\S+")
 MOST_NAMED = 10
 ALL_OF = "all of "      # a conftest imported as a module, beside the conftest itself, which only says that it has changed
 NOT_SEEN = ("not seen: a %s that reaches the change by a name put together as it runs, through a program that is "
-            "not Python, through Python code given with -c, or by reading a whole folder")
+            "not Python, through Python code given with -c or after a -m it cannot read, or by reading a whole folder")
 
 Links = collections.namedtuple("Links", "imports names")
 
@@ -50,10 +53,30 @@ def standard_modules():
     return found
 
 
+def module_word(args):
+    """The word that names the module in ARGS, a Python command's; None if it runs none, or if it cannot be told (a script or -c
+    comes first, an option is not known, or a word before it is put together as the program runs)."""
+    valued = False      # the word to come is the value of an option before it
+    for at, word in enumerate(args[1:], 1):
+        if not isinstance(word, str):
+            return None
+        if valued:
+            valued = False
+            continue
+        option = PYTHON_OPTION.fullmatch(word)
+        if not option:
+            return None
+        letter, rest = option.group("valued"), option.group("rest")
+        if letter == "m":
+            return rest or (args[at + 1] if at + 1 < len(args) else None)
+        valued = letter is not None and not rest
+    return None
+
+
 def module_command(command):
     """The module of a literal Python command, from a string or a list or tuple of arguments."""
     if isinstance(command, ast.Constant):
-        if "-m" not in command.value:
+        if "python" not in command.value:
             return None
         try:
             args = shlex.split(command.value)
@@ -65,22 +88,27 @@ def module_command(command):
             executable = command.elts[0]
             if isinstance(executable.value, ast.Name) and executable.value.id == "sys" and executable.attr == "executable":
                 args[0] = "python"
-    if (len(args) >= 3 and isinstance(args[0], str) and PYTHON.fullmatch(os.path.basename(args[0]))
-            and args[1] == "-m" and isinstance(args[2], str) and MODULE.fullmatch(args[2])):
-        return args[2].split(".") + ["__main__"]
-    return None
+    if not (args and isinstance(args[0], str) and PYTHON.fullmatch(os.path.basename(args[0]))):
+        return None
+    module = module_word(args)
+    return module.split(".") + ["__main__"] if isinstance(module, str) and MODULE.fullmatch(module) else None
 
 
 def wanted(tree):
     """Imports and module commands, dotted strings, all strings, and strings used as parts of paths."""
     imports, dotted, strings, path_parts = [], [], [], set()
+    joins, by_name = set(), []      # what `join` of os.path is called here; (what is called, its arguments) of each call by a name
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             imports += [(0, alias.name.split(".")) for alias in node.names]
         elif isinstance(node, ast.ImportFrom):
             module = node.module.split(".") if node.module else []
             imports += [(node.level, module + ([] if alias.name == "*" else [alias.name])) for alias in node.names]
+            if node.module in ("os.path", "posixpath") and not node.level:
+                joins.update(alias.asname or alias.name for alias in node.names if alias.name == "join")
         elif isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name):
+                by_name.append((node.func.id, node.args))
             called = getattr(node.func, "attr", getattr(node.func, "id", None))
             first = node.args[0] if node.args else None
             if called in ("import_module", "__import__") and isinstance(getattr(first, "value", None), str):
@@ -99,6 +127,7 @@ def wanted(tree):
         for part in ([node.left, node.right] if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) else
                      node.args if isinstance(node, ast.Call) and getattr(node.func, "attr", None) in ("join", "joinpath") else []):
             path_parts.add(getattr(part, "value", None))
+    path_parts.update(getattr(part, "value", None) for called, parts in by_name if called in joins for part in parts)
     return imports, dotted, strings, path_parts
 
 
@@ -166,16 +195,39 @@ class Files:
         folder = (above(path) + [""] * level)[level - 1]
         return self.loaded(folder, parts) + [os.path.join(folder, "__init__.py")]
 
-    def imports_autouse(self, path, fixtures, node):
+    def handed_autouse(self, path, fixtures, node):
+        """The names by which the `from` import NODE of PATH takes autouse fixtures of FIXTURES ({file: names})."""
         module = node.module.split(".") if node.module else []
-        names = {alias.name for alias in node.names}
+        found = set()
         for source in self.imported(path, node.level, module):
             stem = os.path.basename(source)[:-3]
             if stem == "__init__":
                 stem = os.path.basename(os.path.dirname(source))
-            if (not module or stem == module[-1]) and fixtures.get(source, set()) & names:
-                return True
-        return False
+            if not module or stem == module[-1]:
+                theirs = fixtures.get(source, set())
+                for alias in node.names:
+                    if alias.name == "*":
+                        found |= theirs
+                    elif alias.name in theirs:
+                        found.add(alias.asname or alias.name)
+        return found
+
+    def imports_autouse(self, path, fixtures, node):
+        return bool(self.handed_autouse(path, fixtures, node))
+
+    def handed_on(self, fixtures, froms):
+        """Add to FIXTURES what one file takes from another's and so hands on. FROMS: {file: its `from` imports}."""
+        more = True
+        while more:
+            more = False
+            known = set().union(*fixtures.values())
+            for path, nodes in froms.items():
+                for node in nodes:
+                    if any(alias.name == "*" or alias.name in known for alias in node.names):
+                        new = self.handed_autouse(path, fixtures, node) - fixtures.get(path, set())
+                        if new:
+                            fixtures.setdefault(path, set()).update(new)
+                            more = True
 
     def links(self, path, tree):
         """The Links of PATH, whose text is TREE."""
@@ -191,7 +243,12 @@ class Files:
         for text in strings:       # outside the tests a bare word, "card" say, is hardly ever a file: there it counts in a path alone
             if not (in_tests(path) or text in path_parts or "/" in text or "." in text):
                 continue
-            names |= self.called.get(text.rsplit("/", 1)[-1], set())
+            last = text.rsplit("/", 1)[-1]
+            named = self.called.get(last, set())
+            if last in FOLDER_NEEDED:
+                given = os.path.normpath(text)
+                named = {other for other in named if "/" in given and (other == given or other.endswith("/" + given))}
+            names |= named
         return Links((found & self.paths) - {path}, names - {path})
 
     def around(self, path):
@@ -234,6 +291,7 @@ class Project:
         self.there = {path for path in listed if os.path.isfile(self.full(path))}
         self.paths = self.there | set(listed) | set(self.uncommitted)
         self.unread = {}                # {path: why} of what should be Python and cannot be read as it
+        self.python = set()             # the files links() read as Python
 
     def git(self, *args, refused=None):
         """What git answers, cut at its NULs; REFUSED: what is said, with exit 2, when git refuses."""
@@ -263,7 +321,7 @@ class Project:
         """What differs from COMMIT, or may: a file changed and changed back is among them."""
         if not ONE_COMMIT.fullmatch(commit):
             raise Failure(EXIT_USAGE, "--since takes one commit, not %r" % commit)
-        committed = self.git("log", "--format=", "--name-only", "-z", "--no-renames", "-m", commit + "...HEAD", "--",
+        committed = self.git("log", "--no-show-signature", "--format=", "--name-only", "-z", "--no-renames", "-m", commit + "...HEAD", "--",
                              refused="git knows no commit %s" % commit)
         self.paths |= set(committed)
         return set(committed) | set(self.uncommitted)
@@ -309,7 +367,7 @@ class Project:
     def links(self, for_tests=False):
         """({file: files} by import alone, {file: files} by import and by name)."""
         files, imports, both = Files(self.paths), {}, {}
-        shared, mentioned, fixtures = {}, {}, {}
+        shared, mentioned, fixtures, froms = {}, {}, {}, {}
         conftest_folders = {os.path.dirname(path) for path in self.there if os.path.basename(path) == "conftest.py"}
         for path in sorted(self.there):
             if self.is_python(path):
@@ -320,15 +378,41 @@ class Project:
                     autouse = conftests.autouse_fixtures(tree)
                     if autouse:
                         fixtures[path] = autouse
+                    froms[path] = [node for node in tree.body if isinstance(node, ast.ImportFrom)]
                     if os.path.basename(path) == "conftest.py":
                         shared[path] = tree
                     elif any(path.startswith(folder) for folder in conftest_folders):
                         mentioned[path] = conftests.mentions(tree)
+        self.python = set(imports)          # what was read as Python: a link below does not make its file one of these
+        pointed = self.pointed()
+        for path, target in pointed.items():
+            if path in self.python:             # to load the link is to load what it points at; a link to data is only named
+                imports[path].add(target)
+            both.setdefault(path, set()).add(target)
         if for_tests:
-            self.test_links(files, imports, both, shared, mentioned, fixtures)
+            if fixtures:
+                files.handed_on(fixtures, froms)
+            for path in (reached(shared, both) - set(shared) - set(mentioned)) & self.python:    # a helper kept elsewhere
+                mentioned[path] = conftests.mentions(self.tree(path))
+            self.test_links(files, imports, both, shared, mentioned, fixtures, pointed)
         return imports, both
 
-    def test_links(self, files, imports, both, shared, mentioned, fixtures):
+    def pointed(self):
+        """{link: the file of this project that it points at}. A linked folder is said to be passed over."""
+        top, found = os.path.realpath(self.top), {}
+        for path in sorted(self.paths):
+            full = self.full(path)
+            if not os.path.islink(full):
+                continue
+            if os.path.isdir(full):
+                say("%s is a link to a folder: what is under it is not followed" % self.seen(path))
+            else:
+                target = os.path.relpath(os.path.realpath(full), top)
+                if path in self.there and target in self.there:
+                    found[path] = target
+        return found
+
+    def test_links(self, files, imports, both, shared, mentioned, fixtures, pointed):
         statements = {path: conftests.statements(tree, partial(self.led_to, files, path, shared),
                                                 partial(files.imports_autouse, path, fixtures))
                       for path, tree in shared.items()}
@@ -339,7 +423,8 @@ class Project:
                 around = files.around(path)
                 given = conftests.given(path, [statements[one] for one in sorted(around & shared.keys())], mentioned, both)
                 external = (imports[path] & shared.keys()) - around
-                both[path] = (links - shared.keys()) | around | given | external | {ALL_OF + one for one in external}
+                behind = {pointed[one] for one in around if one in pointed}     # a conftest that is a link
+                both[path] = (links - shared.keys()) | around | behind | given | external | {ALL_OF + one for one in external}
             else:                   # it imports the conftest as a module: all of it
                 both[path] = links | {ALL_OF + one for one in links & shared.keys()}
         for path in shared:
@@ -367,7 +452,19 @@ def say_unread(project, starts, both):
     """Name each file that could not be read, if one of STARTS leads to it."""
     leads = reached(starts, both)
     for path in sorted(set(project.unread) & leads):
-        say("%s cannot be read as Python, so it counts as changed: %s" % (project.seen(path), project.unread[path]))
+        say("%s cannot be read as Python, so it counts as changed: %s (read by Python %s)"
+            % (project.seen(path), project.unread[path], platform.python_version()))
+
+
+def summary(project, tests, changed, near, back):
+    """How many test files are named of how many; those there only because a file cannot be read are counted apart."""
+    direct = tests & reached(changed, back)
+    only = near - direct
+    apart = ""
+    if only:
+        because = [project.seen(path) for path in sorted(project.unread) if only & reached([path], back)]
+        apart = "; %d more only because %s cannot be read as Python %s" % (len(only), ", ".join(because), platform.python_version())
+    return "%d of %s%s; %d left out" % (len(direct), check.plural(len(tests), "test file"), apart, len(tests) - len(near))
 
 
 def tests_near(project, changed, for_pytest):
@@ -379,7 +476,11 @@ def tests_near(project, changed, for_pytest):
     say_unread(project, tests, both)
     for path in sorted(near):
         print(project.seen(path))
-    say("%d of %s; %d left out" % (len(near), check.plural(len(tests), "test file"), len(tests) - len(near)))
+    for path in sorted(near):
+        if for_pytest and any(letter.isspace() for letter in project.seen(path)):
+            say("%s has a space or a line break in its name: $(near-tests --for-pytest) splits it, so give it to pytest by itself"
+                % project.seen(path))
+    say(summary(project, tests, changed, near, back))
     alone = sorted((path for path in changed if not tests & reached([path], back)), key=lambda path: (is_document(path), path))
     if alone:
         more = len(alone) - MOST_NAMED
@@ -417,7 +518,7 @@ def server_near(project, sources, on_server, imports, both):
         print("%-8s %s" % ("server", project.seen(path)))
     for path in sorted(sources & (leads - loads)):
         print("server names %s" % project.seen(path))
-    unread = (leads - both.keys()) | (leads & project.unread.keys())
+    unread = (leads - project.python) | (leads & project.unread.keys())
     for path in sorted(unread):
         reason = project.unread.get(path, "not Python" if path in project.there else "file is missing")
         say("server: cannot follow %s: %s" % (project.seen(path), reason))
@@ -427,6 +528,11 @@ def server_near(project, sources, on_server, imports, both):
 
 def commands_near(project, changed, on_server, nothing):
     """Print each command with whether it loads CHANGED, and what of CHANGED the files ON_SERVER load."""
+    commands = project.commands()
+    if not commands:
+        say("no command at the top of the project")
+    elif changed:
+        say("%s looked at" % check.plural(len(commands), "command"))
     if not changed:
         say(nothing)
         if on_server:
@@ -435,12 +541,12 @@ def commands_near(project, changed, on_server, nothing):
             say(NOT_SEEN % "command")
         return
     imports, both = project.links()
-    sources, commands = changed | set(project.unread), project.commands()
+    sources = changed | set(project.unread)
     load, lead = reached(sources, backwards(imports)), reached(sources, backwards(both))
     say_unread(project, commands, both)
     lines = []
     for path in commands:
-        readable = path in both
+        readable = path in project.python
         kind = "loads" if path in load else "names" if path in lead else "neither" if readable else "unread"
         lines.append((("loads", "names", "neither", "unread").index(kind), "%-8s %s" % (kind, project.seen(path))))
         if kind == "unread":

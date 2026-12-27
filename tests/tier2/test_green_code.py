@@ -136,7 +136,6 @@ def test_wrong_use_is_refused_before_anything_runs(den, argv, why):
     assert not [call for call in den.toy.calls if call[0] != "git"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_that_is_no_test_file_is_refused_with_both_names_pytest_takes(den):
     assert refused(den, "-m", "f", "code.py", "--", "code.py", code=2) == (
         "commit-green: code.py is not a file of tests (test_*.py, *_test.py)\n")

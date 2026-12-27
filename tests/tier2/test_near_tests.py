@@ -2,7 +2,7 @@
 import pytest
 
 NOT_SEEN = ("near-tests: not seen: a test that reaches the change by a name put together as it runs, through a program that is "
-            "not Python, through Python code given with -c, or by reading a whole folder. The whole suite still has to run.\n")
+            "not Python, through Python code given with -c or after a -m it cannot read, or by reading a whole folder. The whole suite still has to run.\n")
 
 
 def test_a_test_that_imports_a_module_built_on_the_changed_one_is_named(pond):
@@ -106,7 +106,7 @@ def test_since_a_commit_takes_what_was_committed_and_what_is_not_yet(pond):
     pond.since("pond/fish.py")
     pond.changed("pond/reeds.py", code="??")
     assert pond.near("--since", "abc123") == ["tests/test_net.py", "tests/test_reeds.py"]
-    assert ["-C", str(pond.path), "log", "--format=", "--name-only", "-z", "--no-renames", "-m", "abc123...HEAD", "--"] in pond.asked()
+    assert ["-C", str(pond.path), "log", "--no-show-signature", "--format=", "--name-only", "-z", "--no-renames", "-m", "abc123...HEAD", "--"] in pond.asked()
 
 
 def test_files_given_stand_for_what_changed(pond):

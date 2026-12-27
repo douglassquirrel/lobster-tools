@@ -11,7 +11,6 @@ AUTOUSE = ("import pytest\nfrom pond import fish\n\n\n@pytest.fixture(autouse=Tr
 
 # 1: a bare conftest.py or __init__.py in a string says nothing about which
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_bare_conftest_or_init_name_in_a_string_links_to_none(pond):
     pond.write("tests/tier2/conftest.py", "from pond import fish\n")
     pond.write("pond/rules.py", "NAMES = ('conftest.py', '__init__.py', './conftest.py')\n")
@@ -19,7 +18,6 @@ def test_a_bare_conftest_or_init_name_in_a_string_links_to_none(pond):
     assert pond.near("pond/fish.py") == ["tests/test_net.py"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_with_a_folder_given_the_name_links_to_that_file_only(pond):
     pond.write("tests/tier2/conftest.py", "")
     pond.write("other/conftest.py", "")
@@ -31,7 +29,6 @@ def test_with_a_folder_given_the_name_links_to_that_file_only(pond):
 
 # 2: tests named only because a file cannot be read are counted apart
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_tests_named_only_for_an_unreadable_file_are_counted_apart(pond):
     pond.write("pond/broken.py", "def broken(:\n")
     pond.write("tests/test_broken_user.py", "from pond import broken\n")
@@ -41,7 +38,8 @@ def test_tests_named_only_for_an_unreadable_file_are_counted_apart(pond):
     version = platform.python_version()
     assert ("near-tests: 1 of 3 test files; 1 more only because pond/broken.py cannot be read as Python %s; 1 left out\n"
             % version) in err
-    assert "pond/broken.py cannot be read as Python %s, so it counts as changed" % version in err
+    assert "pond/broken.py cannot be read as Python, so it counts as changed: " in err
+    assert "(read by Python %s)\n" % version in err
 
 
 def test_a_test_that_the_change_also_reaches_is_counted_once(pond):
@@ -55,7 +53,6 @@ def test_a_test_that_the_change_also_reaches_is_counted_once(pond):
 
 # 3: --commands says how many commands it looked at
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("changed", [("pond/fish.py",), ()])
 def test_commands_says_when_there_is_no_command(pond, changed):
     pond.write("bin/net", "#!/usr/bin/env python3\nfrom pond import net\n", command=True)
@@ -65,7 +62,6 @@ def test_commands_says_when_there_is_no_command(pond, changed):
     assert "near-tests: no command at the top of the project\n" in err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_commands_says_how_many_it_looked_at(pond):
     pond.write("net", "#!/usr/bin/env python3\nfrom pond import net\n", command=True)
     pond.write("reeds", "#!/usr/bin/env python3\nfrom pond import reeds\n", command=True)
@@ -77,7 +73,6 @@ def test_commands_says_how_many_it_looked_at(pond):
 
 # 4: a fixture named in a helper outside the conftest's folder
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_fixture_named_in_a_helper_elsewhere_is_followed(pond):
     pond.write("tests/conftest.py", "import pytest\nfrom pond import fish\nfrom pondtest.fixtures import bath\n\n\n"
                "@pytest.fixture\ndef water():\n    return fish\n")
@@ -89,7 +84,6 @@ def test_a_fixture_named_in_a_helper_elsewhere_is_followed(pond):
 
 # 5: symbolic links
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_change_to_what_a_link_points_at_concerns_what_loads_the_link(pond):
     pond.write("pond/shared.py", "VALUE = 1\n")
     (pond.path / "tests").mkdir(exist_ok=True)
@@ -98,7 +92,6 @@ def test_a_change_to_what_a_link_points_at_concerns_what_loads_the_link(pond):
     assert pond.near("pond/shared.py") == ["tests/test_shared.py"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_link_to_data_is_followed_and_is_still_not_python(pond):
     pond.write("config/flows.json", "{}\n")
     pond.write("runner/go.py", "FLOWS = HERE / 'active.json'\n")
@@ -110,7 +103,6 @@ def test_a_link_to_data_is_followed_and_is_still_not_python(pond):
     assert "runner/active.json: not Python" in err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_linked_folder_is_said_to_be_passed_over(pond):
     os.symlink("pond", str(pond.path / "linked"))
     pond.gone = ["linked"]
@@ -132,7 +124,6 @@ def test_links_that_lead_nowhere_in_the_project_are_left_alone(pond):
 
 # 6: join, imported by itself
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("imported", ["from os.path import join", "from posixpath import join", "from os.path import join as j"])
 def test_an_imported_join_makes_its_words_parts_of_a_path(pond, imported):
     pond.write("card", "#!/bin/sh\n")
@@ -151,7 +142,6 @@ def test_a_join_of_the_projects_own_is_no_path(pond):
 
 # 7: options before -m
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("command", [
     "subprocess.run([sys.executable, '-B', '-m', 'pond'])",
     "subprocess.run(['python3', '-X', 'dev', '-W', 'error', '-I', '-m', 'pond'])",
@@ -166,7 +156,6 @@ def test_options_before_m_are_passed_over(pond, command):
     assert pond.near("pond/fish.py") == ["tests/test_cli.py", "tests/test_net.py"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("command", [
     "subprocess.run(['python3', 'run.py', '-m', 'pond'])",
     "subprocess.run(['python3', '-c', 'pass', '-m', 'pond'])",
@@ -183,7 +172,6 @@ def test_an_m_that_is_not_pythons_is_not_followed_and_the_limit_is_said(pond, co
 
 # 8: an autouse fixture handed on by a package
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("handed_on", ["from .water import wet\n", "from .water import *\n", "from .more import wet\n"])
 def test_an_autouse_fixture_handed_on_by_a_package_concerns_every_test_beneath(pond, handed_on):
     pond.write("wetfix/__init__.py", handed_on)
@@ -196,7 +184,6 @@ def test_an_autouse_fixture_handed_on_by_a_package_concerns_every_test_beneath(p
 
 # 9: git is asked about this repository, whatever the caller's environment says
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_git_is_given_no_word_of_another_repository(monkeypatch):
     given = []
 
@@ -211,7 +198,6 @@ def test_git_is_given_no_word_of_another_repository(monkeypatch):
     assert given[0]["GIT_OPTIONAL_LOCKS"] == "0"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_log_is_asked_without_signatures(pond):
     pond.since("pond/fish.py")
     pond.near("--since", "abc123")
@@ -221,7 +207,6 @@ def test_the_log_is_asked_without_signatures(pond):
 
 # 10: a name that $( ) would split
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_test_file_whose_name_would_be_split_is_named(pond):
     pond.write("tests/test_two words.py", "from pond import fish\n")
     code, out, err = pond.run("--for-pytest", "pond/fish.py")
@@ -238,7 +223,6 @@ def test_without_for_pytest_nothing_is_said_of_splitting(pond):
 
 # 12: pytest's dotted and newer settings files
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("settings", [".pytest.ini", "pytest.toml", ".pytest.toml"])
 def test_every_settings_file_of_pytests_may_concern_every_test(pond, settings):
     pond.write(settings)

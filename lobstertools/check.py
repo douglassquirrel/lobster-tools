@@ -28,6 +28,7 @@ from lobstertools import (
     order,
     sizes,
 )
+from lobstertools.cleancopy import LOCAL
 
 Finding = namedtuple("Finding", "kind text")     # kind: first, problem, cannot, notice, fact
 
@@ -192,7 +193,8 @@ def run_git(repo, args):
     """(exit code, stdout bytes, first line of stderr) of `git -C REPO ARGS`."""
     if not reading(args):
         raise ValueError("session-check runs only reading git verbs, not %r" % (args[:2],))
-    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0", LC_ALL="C")
+    env = {name: value for name, value in os.environ.items() if name not in LOCAL}     # REPO, whatever the caller's hook says
+    env.update(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0", LC_ALL="C")
     try:
         done = subprocess.run(["git", "-C", repo] + list(args), check=False,
                               stdin=subprocess.DEVNULL, capture_output=True, env=env,

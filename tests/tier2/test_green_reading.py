@@ -224,7 +224,6 @@ def test_a_test_file_that_was_removed_can_be_named(den):
     assert den.toy.commits[0][1][TESTS] is None
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_removed_test_file_alone_is_refused(den):
     (den.top / TESTS).rename(den.top.parent / "gone")
     for argv in (["-m", "f", "code.py", "--", TESTS], ["--tests", "-m", "f", TESTS]):

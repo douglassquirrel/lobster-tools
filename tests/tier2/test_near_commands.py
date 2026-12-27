@@ -3,7 +3,7 @@ import pytest
 from near_helpers import COMMAND
 
 NOT_SEEN = ("near-tests: not seen: a command that reaches the change by a name put together as it runs, through a program that is "
-            "not Python, through Python code given with -c, or by reading a whole folder\n")
+            "not Python, through Python code given with -c or after a -m it cannot read, or by reading a whole folder\n")
 
 
 @pytest.fixture
@@ -15,7 +15,7 @@ def shop(pond):
 
 def test_each_command_is_said_to_load_what_changed_or_not(shop):
     shop.changed("pond/fish.py")
-    assert shop.run("--commands") == (0, "loads    cast-net\nneither  cut-reeds\n", NOT_SEEN)
+    assert shop.run("--commands") == (0, "loads    cast-net\nneither  cut-reeds\n", "near-tests: 2 commands looked at\n" + NOT_SEEN)
 
 
 def test_an_import_inside_a_function_counts(shop):
@@ -47,7 +47,7 @@ def test_a_command_that_is_not_python_is_said_to_be_unreadable_and_a_plain_file_
     shop.changed("pond/fish.py")
     code, out, err = shop.run("--commands")
     assert (code, out) == (0, "loads    cast-net\nneither  cut-reeds\nunread   drain\n")
-    assert err == "near-tests: drain is not Python, so what it loads is not known\n" + NOT_SEEN
+    assert err == "near-tests: 3 commands looked at\nnear-tests: drain is not Python, so what it loads is not known\n" + NOT_SEEN
 
 
 def test_a_command_that_is_itself_changed_loads_what_changed(shop):
@@ -69,7 +69,7 @@ def test_when_the_server_loads_nothing_of_the_change_it_says_that_its_copy_can_s
     shop.changed("pond/fish.py")
     code, out, err = shop.run("--commands", "--server", "runner", "--server", "pond/far.py")
     assert (code, out) == (0, "loads    cast-net\nneither  cut-reeds\n")
-    assert err == "near-tests: nothing the server loads has changed: its copy need not follow\n" + NOT_SEEN
+    assert err == "near-tests: 2 commands looked at\nnear-tests: nothing the server loads has changed: its copy need not follow\n" + NOT_SEEN
 
 
 def test_nothing_changed_prints_no_line(shop):

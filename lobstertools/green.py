@@ -38,7 +38,7 @@ PROG = "commit-green"
 EXIT_OK, EXIT_NOT_GREEN, EXIT_USAGE, EXIT_MISSING, EXIT_GIT = 0, 1, 2, 3, 4
 FORM = "commit-green -m TEXT FILE... -- TESTS..."
 NOTHING = "; nothing is committed"
-NO_TESTS = "name at least one file of tests (test_*.py) that is there"
+NO_TESTS = "name at least one file of tests (test_*.py, *_test.py) that is there"
 CHANGED = "%s was changed while its tests ran" + NOTHING
 NO_BRANCH = ("this project is on no branch now (a commit checked out, or a rebase under way), so the commit would be on none"
              + NOTHING)
@@ -570,7 +570,7 @@ def commit_code(project, args):
             raise Failure(EXIT_USAGE, "%s is one case of a test, and its mark is on them all: name it without the [...]" % given)
         named.append((project.path(name), only))
         if not is_test(named[-1][0]):
-            raise Failure(EXIT_USAGE, "%s is not a file of tests (test_*.py)" % named[-1][0])
+            raise Failure(EXIT_USAGE, "%s is not a file of tests (test_*.py, *_test.py)" % named[-1][0])
     code = [project.path(name) for name in args.files]
     for path in code:
         if is_test(path) and path not in [one for one, _ in named] and os.path.lexists(project.full(path)):
