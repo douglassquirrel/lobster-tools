@@ -21,6 +21,8 @@ import ast
 import pathlib
 import re
 
+import pytest
+
 PACKAGE = pathlib.Path(__file__).resolve().parents[2]
 SOURCES = (sorted((PACKAGE / "lobstertools").glob("*.py"))
            + [PACKAGE / "lobster-mail", PACKAGE / "session-check", PACKAGE / "prepare-venv", PACKAGE / "fetch-deb",
@@ -38,9 +40,20 @@ def lines(path):
 
 def test_the_source_names_no_delete():
     assert len(SOURCES) >= 18, SOURCES
-    found = ["%s:%d: %s" % (p.name, n, t.strip()) for p in SOURCES if p.name != "whole.py" for n, t in lines(p)
-             if DELETE.search(t)]
+    found = ["%s:%d: %s" % (p.name, n, t.strip()) for p in SOURCES if p.name not in ("whole.py", "kept_output.py")
+             for n, t in lines(p) if DELETE.search(t)]
     assert found == []
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_kept_output_py_removes_only_in_prune():
+    """job turn's own old output files, beyond the last twenty of a queue ("Settled" 126)."""
+    path = PACKAGE / "lobstertools" / "kept_output.py"
+    prune = next(node for node in ast.parse(path.read_text("utf-8")).body
+                 if isinstance(node, ast.FunctionDef) and node.name == "prune")
+    removes = [(number, text.strip()) for number, text in lines(path) if DELETE.search(text)]
+    assert [text for _, text in removes] == ["os.remove(entry.path)"]
+    assert all(prune.lineno <= number <= prune.end_lineno for number, _ in removes)
 
 
 def test_whole_py_removes_only_what_it_made_or_set_aside_itself():

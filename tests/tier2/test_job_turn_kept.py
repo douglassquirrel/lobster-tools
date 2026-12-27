@@ -180,14 +180,15 @@ def test_a_turn_inside_a_turn_keeps_none_of_its_own(pond, monkeypatch):
     assert outputs(pond) == []
 
 
-def test_nothing_is_removed_and_a_large_folder_is_said(pond, capfd, monkeypatch):
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_large_folder_is_said(pond, capfd, monkeypatch):
     from lobstertools import kept_output
     monkeypatch.setattr(kept_output, "MOST", 10)
     first = kept(turned(pond, "--", *python("print('0123456789' * 2)"))[2])[0]
     err = turned(pond, "--", *python("print('0123456789' * 2)"))[2]
     assert os.path.exists(first)
     assert len(outputs(pond)) == 2
-    assert "job turn: kept outputs in %s now take 0 MB; job turn removes none: move away the old ones by hand\n" % (
+    assert "job turn: kept outputs in %s now take 0 MB; job turn keeps the last 20 and removes older ones\n" % (
         pond.turns / "default" / "outputs") in err
 
 
@@ -363,3 +364,50 @@ def test_a_stuck_reader_of_both_streams_does_not_hold_job_turn_by_its_own_lines(
     assert program.stdout.read(1) == b"x"
     program.send_signal(signal.SIGTERM)
     assert program.wait(timeout=25) == 143
+
+
+def named(pond, number):
+    """A file as job turn names one, from long ago."""
+    folder = pond.turns / "default" / "outputs"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / ("20200101T0000%02dZ-pond-%04d-1.out" % (number, number))
+    path.write_text("old %d\n" % number)
+    return path
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_last_twenty_of_a_queue_are_kept(pond, capfd):
+    old = [named(pond, number) for number in range(1, 23)]
+    path = kept(turned(pond, "--", *python("print('new')"))[2])[0]
+    assert [str(one) for one in outputs(pond)] == [str(one) for one in old[3:]] + [path]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_only_files_it_made_itself_are_removed(pond, capfd):
+    old = [named(pond, number) for number in range(1, 22)]
+    folder = old[0].parent
+    (folder / "notes.txt").write_text("mine")
+    (folder / "20190101T000000Z.out").write_text("mine too")
+    (folder / "20190101T000000Z-pond-0001-1.out.bak").write_text("and mine")
+    (folder / "20190101T000000Z-pond-0002-1.out").symlink_to(folder / "notes.txt")
+    (folder / "20190101T000000Z-pond-0003-1.out").mkdir()
+    before = {one.name for one in folder.iterdir()}
+    assert turned(pond, "--", *python("pass"))[0] == 0
+    after = {one.name for one in folder.iterdir()}
+    assert before - after == {old[0].name, old[1].name}
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_file_of_a_run_still_under_way_is_not_removed(pond, capfd):
+    from lobstertools import turn
+    old = [named(pond, number) for number in range(1, 22)]
+    turns = turn.Turns(str(pond.turns), "default")
+    turns.make()
+    place = turns.enter("other", "make other", turn.UNDER)          # beside the turn, and held by this test
+    turns.start(place)
+    place.write(output=str(old[0]))
+    try:
+        assert turned(pond, "--under", "1s", "--", *python("pass"))[0] == 0
+    finally:
+        turns.leave(place, turn.ENDED)
+    assert old[0].exists() and not old[1].exists()
