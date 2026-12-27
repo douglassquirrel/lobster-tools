@@ -3,6 +3,7 @@
 import os
 import shlex
 
+import pytest
 from job_helpers import COMMAND, NOW, STUB, dead_pid
 
 HOSTILE = ["$(rm -rf /)", "`x`", "\\", '"q"', "'q'", "</script>", "café 日本", "a\nb", "-x", ""]
@@ -187,13 +188,12 @@ def test_runs_as_a_program_and_takes_a_job_added_while_one_runs(scene):
     assert out.splitlines()[-1] == "Queue default is empty: ran 3 jobs"
 
 
-def test_under_secrets_run_a_jobs_output_is_not_kept_and_that_is_said(scene, monkeypatch):
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_under_secrets_run_job_run_is_refused_before_a_job_is_taken(scene, monkeypatch):
     monkeypatch.setenv("LOBSTER_SECRETS_RUN", "1")
     scene.add("A", 3)
-    code, _, err = scene.run("run")
-    said = "under secrets run: what job 0001 prints is not kept, so that no value is written to disk\n"
-    assert code == 1
-    assert "job: " + said in err
-    assert scene.output("done", "0001") == ("job: " + said).encode()
-    assert scene.log()[-1] == "end A"
-    assert scene.read("done", "0001", "ended.json")["exit"] == 3
+    code, out, err = scene.run("run")
+    assert (code, out) == (2, "")
+    assert err == ("job: under secrets run no job is run, since what it prints would be written to disk unmasked; put secrets run "
+                   "inside the job: job add -- secrets run SET -- COMMAND, then job run\n")
+    assert scene.ids("waiting") == ["0001"] and scene.ids("running") == [] and scene.log() == []
