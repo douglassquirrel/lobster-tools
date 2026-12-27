@@ -106,7 +106,7 @@ largest program by memory, and the room free on the disk, for a task that looks 
 sends nothing.
 
 The nineteenth is **`disk`**: it says how much room the disk has, and waits until it is low or falling fast, then names the
-largest files written lately, so that a runaway file is told while there is still room. It only reads.
+largest things written lately in the temporary folders and projects, so that a runaway file is told while there is room. It only reads.
 
 ## Requirements
 
@@ -2588,12 +2588,22 @@ Disk: 164.7 GB free of 460.4 GB
 `--below` GB is free, or once more than `--falling` GB went within `--within` minutes (counted from the most that was free in that
 time, so room that came back is counted from its highest), whichever comes first; the line says which. Give at least one of the two.
 It looks every 10 seconds (`--every`), and gives up after `--timeout` seconds (2700 by default; 0 never), exit 5 with nothing on
-standard output. When it returns it prints that line first, then the five largest files written in the last 15 minutes under
-`/private/tmp`, `$TMPDIR` and the home folder, by what they take on the disk, with their time; it searches for 10 seconds at most
-and says when it was cut short. It does not look in `~/Library/Containers` or `Group Containers` (other apps' data, where macOS
-asks the person first), and a folder that never answers cannot hold the wait. macOS may still ask about your Desktop, Documents
-or Downloads the first time a program reads them. **File names can be private: they go to the screen only; do not copy them into a log or a message
-without looking.**
+standard output. `--within` must be at least twice `--every`, or a fall could not be seen.
+
+When it returns it prints that line first, then what was written in the last 15 minutes: the five largest **names**, by what they
+take on the disk, with the time of the last write. It looks **only** in `/private/tmp`, your own temporary folder (`$TMPDIR`,
+where it is one of the system's) and `~/projects`, and shows no more than two names below each, adding up what is under each:
+`~/projects/code/video-tools-code`, not the files in it. What it prints goes to whoever runs it, a session's transcript
+included, so nothing else is looked at: a runaway file elsewhere is not named. It searches for 10 seconds at most, says when it
+was cut short and how many folders it could not read, and a folder that never answers cannot hold the wait. It looks like this
+(invented):
+
+```
+Disk: 18.2 GB free of 460.4 GB: under the mark of 20 GB
+Largest written in the last 15 minutes (only the temporary folders and ~/projects are looked in, to the names shown):
+  12.4 GB  09:05Z  $TMPDIR/pytest-of-someone/pytest-12
+  3.1 GB  09:06Z  ~/projects/code/garden-tools-code
+```
 
 | Code | Meaning |
 |---|---|
@@ -2601,6 +2611,7 @@ without looking.**
 | 2 | Bad arguments |
 | 4 | The room cannot be read |
 | 5 | `wait` reached its timeout |
+| 6 | The line could not be written (the disk full where your output goes); said on standard error |
 | 130 | Stopped with Ctrl-C |
 
 ### `mac-state`: the Mac's load, swap, largest program and free disk, in one line
