@@ -3,7 +3,6 @@
 import os
 import shlex
 
-import pytest
 from job_helpers import COMMAND, NOW, STUB, dead_pid
 
 HOSTILE = ["$(rm -rf /)", "`x`", "\\", '"q"', "'q'", "</script>", "café 日本", "a\nb", "-x", ""]
@@ -188,7 +187,6 @@ def test_runs_as_a_program_and_takes_a_job_added_while_one_runs(scene):
     assert out.splitlines()[-1] == "Queue default is empty: ran 3 jobs"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_under_secrets_run_job_run_is_refused_before_a_job_is_taken(scene, monkeypatch):
     monkeypatch.setenv("LOBSTER_SECRETS_RUN", "1")
     scene.add("A", 3)

@@ -2064,9 +2064,9 @@ No value is ever printed, logged, put in an argument list or written anywhere bu
 `env.sh`. `secrets` has no network access and changes nothing outside the set's folder.
 
 Masking stands outside the command, so a tool run under `secrets run` that writes what its own command prints to disk would
-write it unmasked. `secrets run` therefore sets `LOBSTER_SECRETS_RUN=1` for the command, and these keep nothing then, saying so:
-`job run` (the job's `output` holds that line alone) and `commit-green` (nothing of pytest's output, and its report passes through
-a pipe; it passes and fails as before).
+write it unmasked. `secrets run` therefore sets `LOBSTER_SECRETS_RUN=1` for the command. Then **`job run` is refused** (exit 2)
+before any job is taken, and `commit-green` keeps nothing of pytest's output and says so (its report passes through a pipe; it
+passes and fails as before).
 
 - **To have a job's output kept, put `secrets run` inside the job**, where `secrets` masks it: `job add -- secrets run SET --
   COMMAND`, then a plain `job run`.
@@ -3504,9 +3504,9 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   package hands on, names used in helpers kept elsewhere) and less where it was wrong: a bare `"conftest.py"` or `"__init__.py"` in a
   string links to nothing. Tests named only because a file cannot be read are counted apart, and `--commands` says how many commands it
   looked at. `session-check` and `move-history` now report the repository they are run on even with `GIT_DIR` set.
-- 27 December 2026: under `secrets run`, `job run` and `commit-green` no longer write what their command prints to disk (it would
-  have been unmasked). To keep a job's output, masked, put `secrets run` inside the job: `job add -- secrets run SET -- COMMAND`,
-  then a plain `job run`. **Older files may hold values** if either command ran under `secrets run` before: the `output` of jobs
+- 27 December 2026: under `secrets run`, **`job run` is refused** and `commit-green` no longer writes what pytest prints to disk
+  (both would have been unmasked). For a job that needs keys, put `secrets run` inside the job, where its output is kept masked:
+  `job add -- secrets run SET -- COMMAND`, then a plain `job run`. **Older files may hold values** if either command ran under `secrets run` before: the `output` of jobs
   in the queue's folder (`jobs/QUEUE/done/*/output`), and `commit-green/pytest.txt` and `report.xml` in a repository's `.git`
   folder. `commit-green` empties its two at its next run; nothing empties a job's.
 

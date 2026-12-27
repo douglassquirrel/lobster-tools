@@ -392,15 +392,8 @@ def run_one(queue, ident):
             sys.stderr.write("job: job %s runs, but its start could not be recorded: %s: %s\n"
                              % (ident, error.strerror or error, error.filename))
 
-    with open(os.path.join(folder, "output"), "xb") as output, open(os.devnull, "wb") as nowhere:
-        into = output
-        if os.environ.get(UNDER_SECRETS):       # masking stands outside this program: what is written here would be unmasked
-            said = "job: under secrets run: what job %s prints is not kept, so that no value is written to disk\n" % ident
-            sys.stderr.write(said)
-            output.write(said.encode("utf-8"))
-            output.flush()
-            into = nowhere
-        result = run_job(argv, cwd, into, os.path.join(folder, JOB_LOCK), record_start)
+    with open(os.path.join(folder, "output"), "xb") as output:
+        result = run_job(argv, cwd, output, os.path.join(folder, JOB_LOCK), record_start)
         if isinstance(result, OSError):
             write_json(os.path.join(folder, "started.json"), {"started": stamp(), "pid": None})
             output.write(("job: cannot start %s in %s: %s\n"
@@ -419,6 +412,9 @@ def run_one(queue, ident):
 
 
 def run(queue, args):
+    if os.environ.get(UNDER_SECRETS):       # masking stands outside this program: a job's output would be on disk unmasked
+        raise Failure(EXIT_USAGE, "under secrets run no job is run, since what it prints would be written to disk unmasked; "
+                                  "put secrets run inside the job: job add -- secrets run SET -- COMMAND, then job run")
     queue.make()
     fd = take_runner_lock(queue)
     try:
