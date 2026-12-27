@@ -268,6 +268,30 @@ def test_the_folder_of_secret_sets_is_passed_over(desk, monkeypatch):
 
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_each_place_has_its_share_of_the_time_so_a_slow_one_cannot_hide_the_next(desk, monkeypatch):
+    slow = desk.tmp / "slow"
+    slow.mkdir()
+    for number in range(30):
+        (slow / ("d%d" % number)).mkdir()
+    desk.file("reached", size=2000000)
+    monkeypatch.setattr(desk.disk, "places", lambda: [(str(slow), "slow"), (str(desk.searched), "searched")])
+    ticks = [0.0]
+    monkeypatch.setattr(desk.disk, "monotonic", lambda: ticks[0])
+
+    def stat(path, **kwargs):
+        if str(path).startswith(str(slow) + os.sep):
+            ticks[0] += 1.0             # each folder of the slow place takes a second to look at
+            return os.stat(path, **kwargs)
+        return os.stat(path, **kwargs)
+
+    monkeypatch.setattr(desk.disk, "stat", stat)
+    desk.frees = [1]
+    out = desk.run("wait", "--below", "20")[1]
+    assert "searched/reached" in out and out.splitlines()[-1].startswith("The search was stopped")
+
+
+
 def test_nothing_written_lately_is_said_with_where_it_looked(desk):
     desk.file("old", age=3600)
     desk.frees = [1]

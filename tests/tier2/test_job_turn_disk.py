@@ -102,3 +102,32 @@ def test_a_folder_removed_while_it_waited_does_not_stop_the_command(pond, capfd,
     gone.rmdir()
     code, _, err = turned(pond, "--", "/bin/sh", "-c", "exit 3")
     assert code == 3 and "Traceback" not in err
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_folder_that_was_gone_already_keeps_nothing_and_the_command_runs(pond, capfd, monkeypatch):
+    gone = pond.scene.tmp / "gone"
+    gone.mkdir()
+    monkeypatch.chdir(gone)
+    gone.rmdir()
+    pond.by_hand()
+    code, _, err = pond.scene.run("turn", "--as", "pond", "--", "/bin/sh", "-c", "exit 3")
+    assert code == 3 and "Traceback" not in err
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_folder_removed_while_it_waited_is_still_judged_by_the_settings_above_it(pond, capfd, monkeypatch):
+    gone = pond.scene.tmp / "gone"
+    gone.mkdir()
+    monkeypatch.chdir(gone)
+    free = pond.other("filler")
+
+    def remove_and_free():
+        gone.rmdir()
+        free()
+
+    pond.at[3] = remove_and_free
+    pond.by_hand()
+    code, _, err = pond.scene.run("turn", "--as", "pond", "--", "/bin/sh", "-c", "exit 3")
+    assert code == 3 and "Traceback" not in err
+    assert "job turn: the whole output is in " in err          # the pond's lobster.conf, a folder up, says yes
