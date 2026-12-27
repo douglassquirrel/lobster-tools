@@ -5,6 +5,7 @@ import pathlib
 import subprocess
 import sys
 
+import pytest
 from secrets_helpers import HOSTILE
 
 from lobstertools import secrets
@@ -51,6 +52,22 @@ def test_no_mask_passes_the_output_as_it_is(vault, capfd):
     assert vault.run("run", "one", *vault.r, "--no-mask", "--", STUB, "leak", "ONE_A")[0] == 0
     seen = capfd.readouterr()
     assert (seen.out, seen.err) == ("out:%s\n" % VALUE, "err:%s\n" % VALUE)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_no_mask_is_refused_inside_a_job_turn_that_keeps_output(vault, capfd, monkeypatch):
+    sets(vault)
+    monkeypatch.setenv("LOBSTER_JOB_KEEPS", "yes")
+    code, out, err = vault.run("run", "one", *vault.r, "--no-mask", "--", STUB, "leak", "ONE_A")
+    assert (code, out) == (125, "") and "--no-mask" in err and "job turn" in err and VALUE not in err
+    assert capfd.readouterr() == ("", "")
+
+
+@pytest.mark.parametrize("keeps, flags", [("yes", ()), ("no", ("--no-mask",))])
+def test_inside_a_job_turn_the_command_runs_masked_or_where_nothing_is_kept(vault, capfd, monkeypatch, keeps, flags):
+    sets(vault)
+    monkeypatch.setenv("LOBSTER_JOB_KEEPS", keeps)
+    assert vault.run("run", "one", *vault.r, *flags, "--", STUB, "exit", "3")[0] == 3
 
 
 def test_keeps_each_argument_word_for_word(vault, capfd):
