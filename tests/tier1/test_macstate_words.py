@@ -44,11 +44,12 @@ def test_a_figure_that_cannot_be_read_is_said_and_the_others_are_given(changes, 
 
 
 @pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_name_cannot_break_the_line_or_the_log():
     odd = reading(program="a\tb\nc\x1b$(x) é")
     assert "a?b?c?$(x) é, 2.0 GB" in ms().line(odd)
     row = ms().log_row("2026-12-26T02:10:00Z", odd)
-    assert row.count("\t") == 6 and row.count("\n") == 1 and "a?b?c?$(x) é" in row
+    assert row.count("\t") == 7 and row.count("\n") == 1 and "a?b?c?$(x) é" in row
 
 
 @pytest.mark.xfail(strict=True, reason="waiting for the code")

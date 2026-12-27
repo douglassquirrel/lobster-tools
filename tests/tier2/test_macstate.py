@@ -93,12 +93,13 @@ def test_one_reading_is_one_line_and_the_programs_are_asked_with_fixed_arguments
         ("/opt/invented/" + "n" * 200, "n" * 80),
     ],
 )
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_name_is_the_program_files_own_and_nothing_the_program_wrote(mac, path, shown):
     mac.paths = {101: path}
     mac.says("ps-ucomm", "my-long-server-x\n")
     mac.says("ps-comm", "my-long-server-xyz: invented user pat@example.com db=secretname\n")
     code, out, err = mac.run("--log", "load.tsv", "--program-mark", "1")
-    assert code == 0 and "largest program: %s, 19.0 GB\n" % shown in out
+    assert code == 0 and "largest program: %s, 19.0 GB; disk " % shown in out
     everything = out + err + (mac.work / "load.tsv").read_text(encoding="utf-8")
     assert "example.com" not in everything and "secretname" not in everything
     assert [call for call in mac.calls() if call.startswith("ps ")] == []
@@ -204,6 +205,7 @@ def test_a_stop_from_the_keyboard_is_a_sentence(mac, monkeypatch):
     assert ran == (130, "", "mac-state: stopped.\n")
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_name_the_output_cannot_write_is_still_said(mac):
     mac.paths = {101: "/opt/invented/Größe"}
     raw = io.BytesIO()
@@ -211,7 +213,7 @@ def test_a_name_the_output_cannot_write_is_still_said(mac):
     with contextlib.redirect_stdout(out):
         code = mac.module.main(["--program-mark", "1"])
     out.flush()
-    assert code == 0 and b"largest program: Gr??e, 19.0 GB\n" in raw.getvalue()
+    assert code == 0 and b"largest program: Gr??e, 19.0 GB; disk " in raw.getvalue()
 
 
 def test_the_lines_are_sent_on_before_the_log_is_opened(mac, monkeypatch):
