@@ -363,3 +363,18 @@ def test_a_project_name_cannot_lead_the_file_out_of_its_folder(pond, capfd):
     pond.by_hand()
     assert pond.scene.run("turn", "--as", "a b/../c", "--", *python("pass"))[0] == 0
     assert len(outputs(pond)) == 1 and "-a-b-..-c-" in outputs(pond)[0].name
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_stuck_reader_of_both_streams_does_not_hold_job_turn_by_its_own_lines(pond):
+    """With 2>&1 job turn's own lines go to the reader that takes nothing: it must not wait on them for ever."""
+    script = "import sys\nfrom lobstertools import job, kept_output\nkept_output.QUIET = 0.2\nsys.exit(job.main(sys.argv[1:]))"
+    program = subprocess.Popen(
+        [sys.executable, "-c", script, "turn", "--as", "pond", "--",
+         *python("print('x' * 500000, flush=True)\nimport time\ntime.sleep(30)")], cwd=str(pond.scene.tmp),
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=dict(os.environ, PYTHONPATH=os.path.dirname(COMMAND)),
+        start_new_session=True)
+    pond.scene.runners.append(program)
+    assert program.stdout.read(1) == b"x"
+    program.send_signal(signal.SIGTERM)
+    assert program.wait(timeout=25) == 143
