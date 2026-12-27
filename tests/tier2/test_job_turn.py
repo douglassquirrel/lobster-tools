@@ -28,6 +28,7 @@ class Pond:
         (scene.tmp / "lobster.conf").write_text("KEEP_OUTPUT=yes\n", encoding="utf-8")
         monkeypatch.setenv("HOME", str(self.home))
         monkeypatch.setenv("LOBSTER_TURNS_DIR", str(self.turns))
+        monkeypatch.setenv("LOBSTER_DISK_LOW_GB", "0")     # so that no test depends on how full this disk is
         for name in ("LOBSTER_JOB_TURN", "LOBSTER_TURN_AT_MOST", "LOBSTER_TURN_UNDER", "LOBSTER_JOB_KEEPS", "LOBSTER_SECRETS_RUN"):
             monkeypatch.delenv(name, raising=False)
         self.clock, self.at = 0.0, {}
