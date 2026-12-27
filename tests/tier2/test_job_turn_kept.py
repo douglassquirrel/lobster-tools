@@ -4,6 +4,7 @@ import re
 import signal
 import subprocess
 import sys
+import time
 
 import pytest
 from job_helpers import COMMAND
@@ -44,7 +45,7 @@ def kept(err):
 def started(pond, code, **how):
     """`job turn` as a program of its own, running CODE."""
     program = subprocess.Popen([sys.executable, COMMAND, "turn", "--as", "pond", "--", *python(code)],
-                               cwd=str(pond.scene.tmp), stdout=subprocess.PIPE, **how)
+                               cwd=str(pond.scene.tmp), stdout=subprocess.PIPE, start_new_session=True, **how)
     pond.scene.runners.append(program)
     return program
 
@@ -180,3 +181,131 @@ def test_nothing_is_removed_and_a_large_folder_is_said(pond, capfd, monkeypatch)
     assert len(outputs(pond)) == 2
     assert "job turn: kept outputs in %s now take 0 MB; job turn removes none: move away the old ones by hand\n" % (
         pond.turns / "default" / "outputs") in err
+
+
+# gardener's reading of a6caf0e: seven points
+
+def says(err):
+    return [line for line in err.splitlines() if line.startswith("job turn: ")]
+
+
+def test_under_secrets_run_nothing_is_kept(pond, capfd, monkeypatch):
+    monkeypatch.setenv("LOBSTER_SECRETS_RUN", "1")
+    code, _, err = turned(pond, "--", *python(BOTH))
+    assert code == 3
+    assert err == "job turn: under secrets run: nothing is kept, so that no value is written to disk\n"
+    assert outputs(pond) == [] and "output" not in pond.record()[0]
+
+
+def test_an_inner_no_output_under_a_keeping_turn_is_refused(pond, monkeypatch):
+    monkeypatch.setenv("LOBSTER_JOB_TURN", str(pond.turns / "default"))
+    monkeypatch.setenv("LOBSTER_JOB_KEEPS", "yes")
+    code, _, err = turned(pond, "--no-output", "--", *python("pass"))
+    assert code == 2
+    assert err == ("job: --no-output: the job turn this one is inside keeps all that is printed; give --no-output to that one\n")
+    assert outputs(pond) == []
+
+
+@pytest.mark.parametrize("flags", [(), ("--no-output",)])
+def test_an_outer_no_output_holds_for_a_turn_inside_it_in_another_queue(pond, monkeypatch, flags):
+    monkeypatch.setenv("LOBSTER_JOB_KEEPS", "no")
+    code, _, err = turned(pond, *flags, "--", *python("pass"))
+    assert code == 0 and outputs(pond) == []
+    assert says(err)
+
+
+@pytest.mark.parametrize(("flags", "keeps"), [((), "yes"), (("--no-output",), "no")])
+def test_the_command_is_told_whether_its_output_is_kept(pond, capfd, flags, keeps):
+    assert turned(pond, *flags, "--", *python("import os\nprint(os.environ.get('LOBSTER_JOB_KEEPS'))"))[0] == 0
+    assert capfd.readouterr().out == keeps + "\n"
+
+
+def test_a_project_can_switch_keeping_off_in_its_lobster_conf(pond, capfd):
+    (pond.scene.tmp / "lobster.conf").write_text("SELF=pond\nKEEP_OUTPUT=no\n", encoding="utf-8")
+    code, _, err = turned(pond, "--", *python(BOTH))
+    assert code == 3
+    assert err == "job turn: lobster.conf says KEEP_OUTPUT=no: nothing is kept\n"
+    assert outputs(pond) == []
+
+
+def test_after_a_failed_write_the_part_is_named_and_recorded(pond, capfd, monkeypatch):
+    from lobstertools import kept_output
+    writes = []
+
+    def fills(fd, data):
+        writes.append(data)
+        if len(writes) > 1:
+            raise OSError(28, "No space left on device")
+        os.write(fd, data)
+
+    monkeypatch.setattr(kept_output, "keep", fills)
+    code, _, err = turned(pond, "--", *python("print('a', flush=True)\nimport time\ntime.sleep(0.3)\nprint('b')"))
+    assert code == 0
+    path = str(outputs(pond)[0])
+    assert "job turn: the output is kept only up to here, in %s: No space left on device; the command runs on\n" % path in err
+    assert pond.record()[0]["output"] == path and pond.record()[0]["output_part"] is True
+
+
+def test_one_run_keeps_no_more_than_the_limit(pond, capfd, monkeypatch):
+    from lobstertools import kept_output
+    monkeypatch.setattr(kept_output, "LIMIT", 10)
+    code, _, err = turned(pond, "--", *python("print('0123456789' * 3)"))
+    assert code == 0
+    path = str(outputs(pond)[0])
+    assert outputs(pond)[0].read_bytes() == b"0123456789"
+    assert "job turn: kept only the first 0 MB, in %s\n" % path in err
+    assert capfd.readouterr().out == "0123456789" * 3 + "\n"
+    assert pond.record()[0]["output_part"] is True
+
+
+def with_a_changed(pond, change, code):
+    """`job turn` as a program, with one of kept_output's limits CHANGEd so that a test need not wait for the real one."""
+    script = "import sys\nfrom lobstertools import job, kept_output\nkept_output.%s\nsys.exit(job.main(sys.argv[1:]))" % change
+    program = subprocess.Popen(
+        [sys.executable, "-c", script, "turn", "--as", "pond", "--", *python(code)], cwd=str(pond.scene.tmp),
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(os.environ, PYTHONPATH=os.path.dirname(COMMAND)),
+        start_new_session=True)
+    pond.scene.runners.append(program)
+    return program
+
+
+def test_past_the_limit_with_the_caller_gone_the_command_is_ended_by_its_pipe(pond):
+    # 40 MB at most, never without end: a test run against code with no limit keeps all of it (27 December: one filled the disk)
+    program = with_a_changed(pond, "LIMIT = 100000", "import sys\nfor _ in range(20000):\n    sys.stdout.write('y\\n' * 1000)\n")
+    assert program.stdout.readline() == b"y\n"
+    program.stdout.close()
+    assert program.wait(timeout=30) != 0
+
+
+def test_a_reader_of_both_streams_that_goes_leaves_the_exit_code(pond):
+    program = started(pond, "import sys\nfor n in range(20000):\n    print(n)\nsys.exit(3)\n", stderr=subprocess.STDOUT)
+    program.stdout.readline()
+    program.stdout.close()
+    assert program.wait(timeout=30) == 3
+
+
+def test_a_slow_reader_still_gets_the_end(pond, monkeypatch):
+    """The command ends while the caller takes nothing for longer than a pipe's quiet: nothing is lost."""
+    program = started(pond, "print('x' * 200000)\nprint('LAST')\n", stderr=subprocess.PIPE)
+    time.sleep(2)
+    said = program.stdout.read()
+    err = program.stderr.read().decode()
+    assert said.endswith(b"LAST\n")
+    assert kept(err)[1].endswith(b"LAST\n")
+
+
+def test_a_reader_that_takes_nothing_does_not_hold_job_turn_after_a_stop(pond):
+    program = with_a_changed(pond, "QUIET = 0.2", "print('x' * 500000, flush=True)\nimport time\ntime.sleep(30)")
+    assert program.stdout.read(1) == b"x"
+    program.send_signal(signal.SIGTERM)
+    assert program.wait(timeout=20) == 143
+
+
+def test_the_path_is_known_while_the_run_goes_on_and_the_name_says_whose_it_is(pond):
+    program = started(pond, "import time\nprint('up', flush=True)\ntime.sleep(30)\n", stderr=subprocess.PIPE)
+    assert program.stdout.readline() == b"up\n"
+    place = pond.places()[0]
+    assert place["output"] == str(outputs(pond)[0])
+    assert "-pond-" in outputs(pond)[0].name
+    program.send_signal(signal.SIGTERM)
+    program.wait(timeout=20)
