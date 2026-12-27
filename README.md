@@ -2068,6 +2068,13 @@ write it unmasked. `secrets run` therefore sets `LOBSTER_SECRETS_RUN=1` for the 
 `job run` (the job's `output` holds that line alone) and `commit-green` (nothing of pytest's output, and its report passes through
 a pipe; it passes and fails as before).
 
+- **To have a job's output kept, put `secrets run` inside the job**, where `secrets` masks it: `job add -- secrets run SET --
+  COMMAND`, then a plain `job run`.
+- **Who hands a key on to another program by name hands on `LOBSTER_SECRETS_RUN` too**, or that program writes as if there
+  were no keys.
+- `running.py` (below, for other projects' code) writes a program's output to temporary files of your account while it runs,
+  unmasked, under `secrets run` too.
+
 - **`init`** makes the folder (700) and `env.sh` (600), with `export NAME=''` for each name. It
   refuses a set that exists (exit 4) and never writes over a file. The root must already exist; if
   it does not, it says so with the `mkdir -m 700` line to make it.
@@ -3498,7 +3505,10 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
   string links to nothing. Tests named only because a file cannot be read are counted apart, and `--commands` says how many commands it
   looked at. `session-check` and `move-history` now report the repository they are run on even with `GIT_DIR` set.
 - 27 December 2026: under `secrets run`, `job run` and `commit-green` no longer write what their command prints to disk (it would
-  have been unmasked). Read a job's output by running it outside `secrets run`, or put `secrets run` inside the job.
+  have been unmasked). To keep a job's output, masked, put `secrets run` inside the job: `job add -- secrets run SET -- COMMAND`,
+  then a plain `job run`. **Older files may hold values** if either command ran under `secrets run` before: the `output` of jobs
+  in the queue's folder (`jobs/QUEUE/done/*/output`), and `commit-green/pytest.txt` and `report.xml` in a repository's `.git`
+  folder. `commit-green` empties its two at its next run; nothing empties a job's.
 
 
 ## Contributing

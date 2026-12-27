@@ -55,6 +55,7 @@ done = running.run(["server-copy", "film", "server:jobs/17"], time=70, after=run
 - **A program that itself uses `run`** must be given more `time` than it gives. What has a session of its own is not seen from outside: "still runs in its group" is all that can be known.
 - What the program writes goes to files, so none that is left ends for want of a reader. They lie in the folder for temporary files, readable by your account alone (set `tempfile.tempdir` or `TMPDIR` where that may
   not be), and are removed at the end; those of a program that was left are yours to remove, and all stay when your command is killed outright.
+  **Nothing in them is masked:** under `secrets run` a program that prints a key puts it in these files.
 - It works in the main thread alone, and says so in another. It does not show what the program writes while it runs.
 
 **`terminal.py`** is for tests: a command at a real terminal, stopped as a person stops it, so that the system decides who hears of it. `with Terminal(argv) as window:`, then `ctrl_c()` (the command and all in its
