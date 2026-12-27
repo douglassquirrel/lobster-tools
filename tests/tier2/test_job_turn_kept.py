@@ -495,3 +495,48 @@ def test_the_help_says_that_older_files_are_removed(pond):
     code, out, _ = pond.scene.run("turn", "--help")
     said = " ".join(out.split())
     assert code == 0 and "none is removed" not in said and "older ones are removed" in said
+
+
+# Keep only where a project asks for it (gardener's third turn; product-manager's yes, 27 December 16:23Z)
+
+WANTING = "job turn: nothing is kept: no lobster.conf here says KEEP_OUTPUT=yes\n"
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("conf", [None, "", "SELF=pond\nKIND=code\n"])
+def test_a_project_that_does_not_ask_has_nothing_kept_and_is_told_how(pond, capfd, conf):
+    path = pond.scene.tmp / "lobster.conf"
+    path.unlink() if conf is None else path.write_text(conf, encoding="utf-8")
+    code, _, err = turned(pond, "--", *python(BOTH))
+    assert (code, err) == (3, WANTING)
+    assert outputs(pond) == [] and "output" not in pond.record()[0]
+    assert capfd.readouterr() == ("out0\nout1\nout2\n", "err0\nerr1\nerr2\n")
+
+
+def test_a_line_in_a_folder_above_asks_for_every_folder_under_it(pond, capfd, monkeypatch):
+    below = pond.scene.tmp / "a" / "b"
+    below.mkdir(parents=True)
+    (pond.scene.tmp / "a" / "lobster.conf").write_text("SELF=pond\n", encoding="utf-8")
+    monkeypatch.chdir(below)
+    assert kept(turned(pond, "--", *python("print('a')"))[2])[1] == b"a\n"
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_command_of_a_project_that_does_not_ask_is_not_marked_so_a_turn_inside_it_may_keep(pond, capfd):
+    (pond.scene.tmp / "lobster.conf").write_text("", encoding="utf-8")
+    assert turned(pond, "--", *python("import os\nprint(os.environ.get('LOBSTER_JOB_KEEPS'))"))[0] == 0
+    assert capfd.readouterr().out == "None\n"
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_inside_a_keeping_turn_a_folder_that_says_nothing_goes_along_without_a_word(pond, monkeypatch):
+    monkeypatch.setenv("LOBSTER_JOB_KEEPS", "yes")
+    (pond.scene.tmp / "lobster.conf").write_text("", encoding="utf-8")
+    code, _, err = turned(pond, "--", *python("pass"))
+    assert (code, err) == (0, "") and outputs(pond) == []
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_help_says_what_a_project_writes_to_have_output_kept(pond):
+    code, out, _ = pond.scene.run("turn", "--help")
+    assert code == 0 and "KEEP_OUTPUT=yes" in out

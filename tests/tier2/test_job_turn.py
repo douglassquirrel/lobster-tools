@@ -24,6 +24,8 @@ class Pond:
         self.turns = scene.tmp / "turns"
         self.home = scene.tmp / "home"
         self.home.mkdir()
+        # a project that asks for job turn's output to be kept (test_job_turn_kept.py has the ones that do not)
+        (scene.tmp / "lobster.conf").write_text("KEEP_OUTPUT=yes\n", encoding="utf-8")
         monkeypatch.setenv("HOME", str(self.home))
         monkeypatch.setenv("LOBSTER_TURNS_DIR", str(self.turns))
         for name in ("LOBSTER_JOB_TURN", "LOBSTER_TURN_AT_MOST", "LOBSTER_TURN_UNDER", "LOBSTER_JOB_KEEPS", "LOBSTER_SECRETS_RUN"):
