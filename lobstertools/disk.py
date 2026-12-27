@@ -18,6 +18,7 @@ from lobstertools.shown import safe_name
 PROG = "disk"
 EXIT_OK, EXIT_USAGE, EXIT_CANNOT, EXIT_TIMEOUT = 0, 2, 4, 5    # as battery's
 GB = 1024 ** 3
+LOW_GB = 20             # job turn and session-check say the disk is getting full under this, unless DISK_LOW_GB is set
 LATELY = 15 * 60        # seconds: a file written within this may be what is filling the disk
 MOST_FILES = 5
 SEARCH = 10             # seconds the search for those files is given
@@ -55,6 +56,19 @@ def look():
 
 def gb(size):
     return "%.1f GB" % (size / GB)
+
+
+def mark_of(text):
+    """TEXT, a setting of DISK_LOW_GB, as a number of GB from 0 up, or None."""
+    try:
+        value = number(text)
+    except ValueError:
+        return None
+    return value if value >= 0 else None
+
+
+def is_low(found, mark):
+    return found.free < mark * GB
 
 
 def line(found):

@@ -17,7 +17,7 @@ import sys
 import time
 from datetime import datetime
 
-from lobstertools import config, durations, job, kept_output
+from lobstertools import config, disk, durations, job, kept_output
 from lobstertools.cleancopy import LOCAL, CannotCopy, CleanCopy
 from lobstertools.each import Stop
 from lobstertools.kept_output import KEEPS
@@ -359,6 +359,7 @@ def take_turn(args, command):
             say(text)
     if inside:
         say("inside a turn already: running at once")
+        say_if_disk_low(settings)
         with stops_passed_on() as stop:
             return run(argv, turns, stop, clean)
     if args.under and how == TURN:
@@ -376,6 +377,7 @@ def take_turn(args, command):
                 say("stopped while waiting: the place is given up, the command not run")
                 return 128 + stop.signum
             state = ENDED
+            say_if_disk_low(settings)
             kept, told = keeping(args.no_output, turns, place.number, project)
             if kept:
                 with contextlib.suppress(OSError), turns.books():
@@ -387,6 +389,21 @@ def take_turn(args, command):
                     kept.report()
         finally:
             turns.leave(place, state)
+
+
+def say_if_disk_low(settings):
+    """One line when the disk of the working folder has little room left. It only says so: the command begins all the same."""
+    text = settings.get("DISK_LOW_GB", str(disk.LOW_GB))
+    mark = disk.mark_of(text)
+    if mark is None:
+        say("DISK_LOW_GB: %r is not a number of GB; %d is used" % (text, disk.LOW_GB))
+        mark = disk.LOW_GB
+    found = disk.room(os.getcwd())
+    if found is None:
+        say("the free room of the disk is not known: the command begins all the same")
+    elif disk.is_low(found, mark):
+        say("only %s free on the disk of this folder, under %g GB: the command begins all the same"
+            % (disk.gb(found.free), mark))
 
 
 def keeping(no_output, turns, number, project):
