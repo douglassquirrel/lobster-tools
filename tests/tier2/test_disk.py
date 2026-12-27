@@ -159,7 +159,6 @@ def test_a_wrong_argument_is_refused_before_the_disk_is_asked(desk, argv):
     assert (code, out) == (2, "") and err and desk.looks == 0
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_time_to_look_back_over_too_short_to_see_a_fall_is_refused(desk):
     code, out, err = desk.run("wait", "--falling", "1", "--within", "1", "--every", "60")
     assert (code, out) == (2, "") and "--within must be at least twice --every" in err and desk.looks == 0
@@ -170,7 +169,6 @@ def test_a_time_to_look_back_over_too_short_to_see_a_fall_is_refused(desk):
 ONLY = "(only the temporary folders and ~/projects are looked in, to the names shown)"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_line_comes_before_the_search_for_the_cause(desk, monkeypatch):
     said = []
 
@@ -184,7 +182,6 @@ def test_the_line_comes_before_the_search_for_the_cause(desk, monkeypatch):
     assert said and said[0].startswith("Disk: 1.0 GB free")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_places_it_looks_in_are_the_temporary_folders_and_the_projects_and_no_more(desk, monkeypatch):
     home = desk.tmp / "home"
     (home / "projects").mkdir(parents=True)
@@ -198,7 +195,6 @@ def test_the_places_it_looks_in_are_the_temporary_folders_and_the_projects_and_n
     assert [shown for _, shown in desk.real_places()] == ["/private/tmp", "~/projects"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_name_is_shown_no_deeper_than_two_levels_and_what_is_under_it_is_added_up(desk):
     for number in range(3):
         desk.file(os.path.join("group", "project", "private names", "film %d" % number), size=4000000)
@@ -212,7 +208,6 @@ def test_a_name_is_shown_no_deeper_than_two_levels_and_what_is_under_it_is_added
     assert "film" not in out and "private names" not in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_five_largest_names_are_given(desk):
     for number in range(1, 8):
         desk.file("new%d" % number, size=number * 2000000)
@@ -222,7 +217,6 @@ def test_the_five_largest_names_are_given(desk):
     assert [line.split("searched/")[-1] for line in lines[2:]] == ["new7", "new6", "new5", "new4", "new3"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_sparse_file_counts_for_what_it_takes_on_the_disk(desk):
     desk.file("sparse", size=3 * GB, data=False)
     desk.file("real", size=2000000)
@@ -230,7 +224,6 @@ def test_a_sparse_file_counts_for_what_it_takes_on_the_disk(desk):
     assert desk.run("wait", "--below", "20")[1].splitlines()[2].endswith("searched/real")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_that_vanishes_does_no_harm_and_a_folder_that_cannot_be_read_is_counted(desk, monkeypatch):
     desk.file("here", size=2000000)
     desk.file("gone", size=9000000)
@@ -253,7 +246,6 @@ def test_a_file_that_vanishes_does_no_harm_and_a_folder_that_cannot_be_read_is_c
     assert out.splitlines()[-1] == "Folders that could not be read: 1."
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_links_are_not_followed_and_names_are_made_printable(desk):
     outside = desk.tmp / "outside"
     outside.mkdir()
@@ -265,7 +257,6 @@ def test_links_are_not_followed_and_names_are_made_printable(desk):
     assert "elsewhere" not in out and "bad??name" in out and len(out.splitlines()) == 3
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_nothing_written_lately_is_said_with_where_it_looked(desk):
     desk.file("old", age=3600)
     desk.frees = [1]
@@ -284,7 +275,6 @@ def test_a_search_that_takes_too_long_says_so_and_the_wait_still_ends(desk, monk
     assert out.splitlines()[-1] == "The search was stopped after 10 seconds: there may be others."
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_folder_that_never_answers_does_not_hold_the_wait(desk, monkeypatch):
     desk.file("a-found", size=2000000)
     desk.file(os.path.join("z", "stuck"), size=2000000)
@@ -317,7 +307,6 @@ def test_it_writes_nothing(desk):
 
 # a clock that goes back
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_clock_set_back_makes_it_look_at_once(desk, monkeypatch):
     slept = []
 
@@ -332,7 +321,6 @@ def test_a_clock_set_back_makes_it_look_at_once(desk, monkeypatch):
     assert len(slept) == 1 and desk.looks == 2
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_fall_is_not_counted_across_a_clock_set_back(desk, monkeypatch):
     slept = []
 
@@ -354,7 +342,6 @@ class Full(io.StringIO):
 
 
 @pytest.mark.parametrize("argv", [["status"], ["wait", "--below", "20"]])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_line_that_cannot_be_written_is_said_on_standard_error_with_its_own_code(desk, argv):
     desk.frees = [1]
     err = io.StringIO()
@@ -363,7 +350,6 @@ def test_a_line_that_cannot_be_written_is_said_on_standard_error_with_its_own_co
     assert code == 6 and err.getvalue().startswith("disk: the line could not be written")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_ctrl_c_during_the_search_is_exit_130_with_no_traceback(desk, monkeypatch):
     def stop(*_args):
         raise KeyboardInterrupt
@@ -377,7 +363,6 @@ def test_ctrl_c_during_the_search_is_exit_130_with_no_traceback(desk, monkeypatc
     assert code == 130 and out.startswith("Disk: 1.0 GB") and "Traceback" not in err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_name_the_output_cannot_write_gets_a_question_mark(desk):
     desk.file("Gr\xf6\xdfe", size=2000000)
     desk.frees = [1]
@@ -389,7 +374,6 @@ def test_a_name_the_output_cannot_write_gets_a_question_mark(desk):
     assert code == 0 and b"searched/Gr??e" in raw.getvalue()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_disk_that_says_it_has_no_size_is_not_known(tmp_path, monkeypatch):
     disk = importlib.import_module("lobstertools.disk")
     monkeypatch.setattr(disk.shutil, "disk_usage", lambda _path: collections.namedtuple("U", "total used free")(0, 0, 0))

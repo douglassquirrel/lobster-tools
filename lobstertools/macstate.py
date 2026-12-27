@@ -21,7 +21,7 @@ from datetime import timezone
 from . import disk
 from .mail import clock
 from .once import Parser
-from .shown import safe_name
+from .shown import put, safe_name
 
 PROG = "mac-state"
 EXIT_OK, EXIT_UNKNOWN, EXIT_LOG, EXIT_STOPPED = 0, 1, 3, 130
@@ -408,13 +408,6 @@ def main(argv=None):
         return EXIT_UNKNOWN
 
 
-def put(text: str) -> None:
-    """Print, with a ? for each letter the output's encoding cannot write."""
-    try:
-        print(text)
-    except UnicodeEncodeError:
-        encoding = sys.stdout.encoding or "ascii"
-        print(text.encode(encoding, "replace").decode(encoding))
 
 
 def report(args) -> int:

@@ -28,3 +28,6 @@
 #TURNS_DIR=~/.lobster-tools/turns
 #TURN_AT_MOST=60m
 #TURN_UNDER=5m
+#
+# job turn and session-check say when the disk has less than this many GB free (20 unless set).
+#DISK_LOW_GB=20

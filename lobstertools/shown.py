@@ -1,7 +1,10 @@
 """What fits in what a session is shown of a start hook's output.
 
 Claude Code shows 10,000 characters; of a longer output only the first 2,000 and the name of a file with the rest (tried,
-25 December 2026). Sizes here are bytes of UTF-8, never fewer than the characters."""
+25 December 2026). Sizes here are bytes of UTF-8, never fewer than the characters. Also: names made fit to print, and a line
+printed whatever the output's encoding."""
+import sys
+
 ROOM = 9500                 # a margin is left for a line printed after the rest is made
 LEAST_HANDOVER = 2000       # the lists of mail are shortened until a handover has at least this
 FEWER = (None, 20, 8, 3)    # how many messages of each list to show: all, or, when that is too long, the next
@@ -47,3 +50,12 @@ def few(lines, most, more):
 def safe_name(name):
     """NAME with each character that is not printable made a question mark."""
     return "".join(char if char.isprintable() else "?" for char in name)
+
+
+def put(text):
+    """Print TEXT, with a ? for each letter the output's encoding cannot write."""
+    try:
+        print(text)
+    except UnicodeEncodeError:
+        encoding = sys.stdout.encoding or "ascii"
+        print(text.encode(encoding, "replace").decode(encoding))

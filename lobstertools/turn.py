@@ -396,7 +396,7 @@ def say_if_disk_low(settings):
     mark, wrong = disk.low_mark(settings.conf)
     if wrong:
         say(wrong)
-    found = disk.room(os.getcwd())
+    found = disk.room(".")      # not os.getcwd(): the folder may have gone while it waited
     if found is None:
         say("the free room of the disk is not known: the command begins all the same")
     elif disk.is_low(found, mark):

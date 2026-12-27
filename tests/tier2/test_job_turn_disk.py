@@ -41,7 +41,6 @@ def low(free, mark=20):
     return "job turn: only %s GB free on the disk of this folder, under %s GB: the command begins all the same\n" % (free, mark)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_under_20_gb_it_is_said_and_the_command_runs_with_its_own_code(pond, capfd, monkeypatch):
     monkeypatch.chdir(pond.scene.tmp)
     pond.free = 19.9
@@ -70,7 +69,6 @@ def test_the_mark_is_the_setting_where_there_is_one(pond, capfd):
 
 
 @pytest.mark.parametrize("setting", ["lots", "-1", "nan"])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_setting_that_is_no_number_of_gb_is_said_and_20_is_used(pond, capfd, monkeypatch, setting):
     monkeypatch.setenv("LOBSTER_DISK_LOW_GB", setting)
     pond.free = 19
@@ -97,7 +95,6 @@ def test_a_wrong_setting_in_the_file_is_named_as_the_file_names_it(pond, capfd):
     assert "job turn: DISK_LOW_GB: 'lots' is not a number of GB; 20 is used\n" in turned(pond, *command())[2]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_folder_removed_while_it_waited_does_not_stop_the_command(pond, capfd, monkeypatch):
     gone = pond.scene.tmp / "gone"
     gone.mkdir()
