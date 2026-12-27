@@ -102,7 +102,11 @@ The seventeenth is **`near-tests`**: it names the test files that a change conce
 memory, for a quick run before the whole suite has its turn; and with `--commands`, which commands can load what changed. It only reads.
 
 The eighteenth is **`mac-state`**: it reads the Mac once and says in one line the load over 15 minutes, the swap in use and the
-largest program by memory, for a task that looks at the Mac on a timer. It stops, restarts and sends nothing.
+largest program by memory, and the room free on the disk, for a task that looks at the Mac on a timer. It stops, restarts and
+sends nothing.
+
+The nineteenth is **`disk`**: it says how much room the disk has, and waits until it is low or falling fast, then names the
+largest files written lately, so that a runaway file is told while there is still room. It only reads.
 
 ## Requirements
 
@@ -957,6 +961,8 @@ folder, at the start only).
   where git does not ignore them; `backlog/.locks/` not empty, looked at only where the project
   keeps tickets (it has `backlog/config.yml`). Removing either is the person's to allow.
 - **`_to_delete/`**: how many things, their total size, and the one put there last.
+- **The disk**, at the start only: the room free on the project's disk, as a fact. Under 20 GB (or `DISK_LOW_GB` in
+  `~/.lobster-tools.conf`) it is told as well; a room that cannot be asked is "not known" (exit 3), never taken for enough.
 - **The diary**: `DIARY.md`'s length in lines beside the length the last handover gave (its
   `Diary-Lines:` header from `handover --diary`, failing that "N lines" within a few words after
   "DIARY.md" in its text). A diary shorter than that is the first line printed, unless `move-history`
@@ -1947,6 +1953,9 @@ where.
   - A program the command leaves running with the output still open does not hold `job turn`: after a second of quiet (ten
     seconds if it never stops writing) it says so and ends, and what that program writes afterwards goes nowhere (writing to it
     may end that program). A reader that takes nothing for ten seconds after the command ended is given up on.
+- **A disk getting full:** before the command starts, one line says when the disk of the folder it runs in has less than 20 GB
+  free (`DISK_LOW_GB` in `~/.lobster-tools.conf`, or `LOBSTER_DISK_LOW_GB`), or that the room is not known. It only says it:
+  the command starts all the same, and ends with its own exit code.
 - **The wait** says how many are before it, who has the turn, since when and with what command, and says so
   again when that changes. It looks once a second. **`job list --turns`** shows the same from anywhere.
 - **A place lasts as long as its program.** It is a locked file, and the system drops the lock when the program
@@ -2559,43 +2568,79 @@ heat wait: error: --at-or-above must be a whole number from 0 to 4 (0 nominal, 1
 | 5 | `wait`: the timeout passed and the level asked for was not reached |
 | 130 | Stopped with Ctrl-C |
 
-### `mac-state`: the Mac's load, swap and largest program, in one line
+### `disk`: say how much room the disk has, and wait until it is low
 
 ```
-mac-state [--load-mark N] [--program-mark GB] [--log FILE] [--json] [--dry-run]
+disk status [--json]
+disk wait [--below GB] [--falling GB --within MINUTES] [--timeout SECONDS] [--every SECONDS]
+disk --help
+```
+
+For the disk that holds the home folder. GB means 1024³ bytes. It only reads: it writes no file, needs none, and deletes, moves and
+stops nothing, so it works on a disk that is already full.
+
+```
+$ disk status
+Disk: 164.7 GB free of 460.4 GB
+```
+
+`--json` gives `{"free_gb": …, "total_gb": …}`. **`disk wait`**, made to be run as a background command, returns once less than
+`--below` GB is free, or once more than `--falling` GB went within `--within` minutes (counted from the most that was free in that
+time, so room that came back is counted from its highest), whichever comes first; the line says which. Give at least one of the two.
+It looks every 10 seconds (`--every`), and gives up after `--timeout` seconds (2700 by default; 0 never), exit 5 with nothing on
+standard output. When it returns it prints that line first, then the five largest files written in the last 15 minutes under
+`/private/tmp`, `$TMPDIR` and the home folder, by what they take on the disk, with their time; it searches for 10 seconds at most
+and says when it was cut short. **File names can be private: they go to the screen only; do not copy them into a log or a message
+without looking.**
+
+| Code | Meaning |
+|---|---|
+| 0 | `status` printed the room, or `wait` met a condition |
+| 2 | Bad arguments |
+| 4 | The room cannot be read |
+| 5 | `wait` reached its timeout |
+| 130 | Stopped with Ctrl-C |
+
+### `mac-state`: the Mac's load, swap, largest program and free disk, in one line
+
+```
+mac-state [--load-mark N] [--program-mark GB] [--disk-mark GB] [--log FILE] [--json] [--dry-run]
 mac-state --help
 ```
 
-For a Mac. It reads once and ends; it stops, restarts and sends nothing. The line has three figures:
+For a Mac. It reads once and ends; it stops, restarts and sends nothing. The line has four figures:
 
 - the load average over 15 minutes, and the number of cores;
 - the swap in use, and its total;
 - the largest program by memory, by its name alone, with its size. The size is `top`'s MEM, macOS's physical footprint, which takes
   in the compressed part. Processes of the same name are not added together. No argument, path or title of a program is shown: the
   name is the last part of the program file's own path as macOS holds it, at most 80 characters, so nothing a program writes over its
-  own name can appear. Where macOS gives no path, it is the short name, 16 letters. macOS's own process 0 is `kernel_task`.
+  own name can appear. Where macOS gives no path, it is the short name, 16 letters. macOS's own process 0 is `kernel_task`;
+- the room free on the disk that holds the home folder, and its size.
 
 GB means 1024³ bytes. A figure that cannot be read is said to be unknown, a sentence on standard error says why, and the other
 figures are still given.
 
-`--load-mark N` and `--program-mark GB` have **no default**. When a figure, as the line shows it, is over its mark (not at it), a
-second line beginning `TELL SQUIRREL:` says which mark and by how much. A mark whose figure cannot be read gets that line too,
+`--load-mark N`, `--program-mark GB` and `--disk-mark GB` have **no default**. When the load or the program, as the line shows it,
+is over its mark, or the free room is under `--disk-mark` (not at it), a second line beginning `TELL SQUIRREL:` says which mark and
+by how much. A mark whose figure cannot be read gets that line too,
 saying that it could not be checked. **Pass the line on whatever the exit code:** it can come with 1 and with 3. `top` writes a
 size of 10 GB or more in whole GB, so a program that large may be shown, and compared, up to 1 GB low.
 
 `--log FILE` adds one tab-separated line to FILE: the time in UTC, the load, the cores, swap used and total in GB, the program's
-name, its GB; an unknown figure is the word `unknown`. There is no heading row. `--dry-run` reads and prints, and adds nothing.
-`--json` gives one line: `load_15_min`, `cores`, `swap_used_gb`, `swap_total_gb`, `largest_program`, `largest_program_gb` (numbers,
-or null when unknown) and `tell` (the second line, or null).
+name, its GB, the disk's free GB (the last column, added 27 December 2026: older rows have seven columns, newer eight); an unknown
+figure is the word `unknown`. There is no heading row. `--dry-run` reads and prints, and adds nothing.
+`--json` gives one line: `load_15_min`, `cores`, `swap_used_gb`, `swap_total_gb`, `largest_program`, `largest_program_gb`,
+`disk_free_gb`, `disk_total_gb` (numbers, or null when unknown) and `tell` (the second line, or null).
 
 It runs `/usr/bin/top`, `/usr/sbin/sysctl` and, only where macOS gives no path, `/bin/ps`, with fixed arguments, each given 60
 seconds: up to three minutes in all, so a task that calls it must allow for that.
 
-From a Mac (26 December 2026):
+From a Mac (27 December 2026):
 
 ```
 $ mac-state
-load 4.22 (15 min average) on 8 cores; swap 4.4 GB used of 5.0 GB; largest program: com.apple.Virtualization.VirtualMachine, 2.0 GB
+load 9.58 (15 min average) on 8 cores; swap 7.2 GB used of 8.0 GB; largest program: com.apple.Virtualization.VirtualMachine, 1.9 GB; disk 164.7 GB free of 460.4 GB
 ```
 
 | Code | Meaning |
@@ -3378,6 +3423,9 @@ Older notes, to 15 December 2026: [NOTES-FOR-USERS-TO-2026-12-15.md](NOTES-FOR-U
 - 27 December 2026: **`job turn` can keep all that its command prints**, for a project that asks with `KEEP_OUTPUT=yes` in its
   `lobster.conf`: in `outputs/` in the queue's folder, with a last line saying where. Without the line nothing is kept, and
   `job turn` says so in one line. The newest 20 files of a queue stay; older ones are removed once they are a day old.
+- 27 December 2026: a nineteenth command, `disk` (see "`disk`"). `job turn` says one line when the disk has under 20 GB free,
+  `session-check start` says the free room and tells of it under that mark, and `mac-state` gives it, with `--disk-mark GB`.
+  **`mac-state --log` rows have an eighth column**, the free GB; older rows keep seven.
 
 
 ## Contributing
