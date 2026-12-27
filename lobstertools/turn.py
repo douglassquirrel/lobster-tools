@@ -310,22 +310,23 @@ def project_of(folder):
     return os.path.basename(folder) or folder
 
 
-def switched_off(folder):
-    """Why the nearest lobster.conf that speaks of KEEP_OUTPUT, or cannot be read, has nothing kept; None when none does."""
+def keep_setting(folder):
+    """What the nearest lobster.conf that speaks of KEEP_OUTPUT asks, as (keep, why not). Output is kept only where one says
+    yes. WHY NOT is given when one says no or another word, or cannot be read; (False, None) when none speaks of it."""
     for path in confs(folder):
         try:
             value = read_settings(path).get("KEEP_OUTPUT")
         except FileNotFoundError:
             continue
         except (OSError, ValueError, config.ConfigError) as error:
-            return "%s cannot be read (%s), so nothing is kept" % (path, error)
+            return False, "%s cannot be read (%s), so nothing is kept" % (path, error)
         if value == "yes":
-            return None
+            return True, None
         if value == "no":
-            return "lobster.conf says KEEP_OUTPUT=no: nothing is kept"
+            return False, "lobster.conf says KEEP_OUTPUT=no: nothing is kept"
         if value is not None:
-            return "lobster.conf says KEEP_OUTPUT=%r, which is neither yes nor no: nothing is kept" % value
-    return None
+            return False, "lobster.conf says KEEP_OUTPUT=%r, which is neither yes nor no: nothing is kept" % value
+    return False, None
 
 
 # The run
@@ -339,7 +340,7 @@ def take_turn(args, command):
     how = UNDER if args.under and args.under <= under else TURN
     inside = os.environ.get(INSIDE) == turns.path
     if os.environ.get(KEEPS) == "yes":          # what is asked here could not be done: the outer turn keeps it all
-        off = None if args.no_output else switched_off(os.getcwd())
+        off = None if args.no_output else keep_setting(os.getcwd())[1]
         if args.no_output or off:
             asked = "--no-output:" if args.no_output else "this folder asks that nothing is kept (%s), but" % off
             raise job.Failure(job.EXIT_USAGE, "%s the job turn this one is inside keeps all that is printed; "
@@ -400,10 +401,14 @@ def keeping(no_output, turns, number, project):
     if os.environ.get(KEEPS) == "no":
         say("the job turn this one is inside keeps nothing: nothing is kept")
         return None, chosen
-    off = switched_off(os.getcwd())
+    keep, off = keep_setting(os.getcwd())
     if off:
         say(off)
         return None, chosen
+    if not keep:
+        if os.environ.get(KEEPS) != "yes":      # inside a turn that keeps, that one has it all: nothing to say
+            say("nothing is kept: no lobster.conf here says KEEP_OUTPUT=yes")
+        return None, {}
     if kept_output.at_terminal():
         say("at a terminal: the command has it as it is, and nothing is kept")
         return None, {}

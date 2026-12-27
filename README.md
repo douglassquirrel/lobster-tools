@@ -1913,23 +1913,26 @@ job turn -- .venv/bin/pytest
 ```
 
 It takes a place in a queue that all projects share, waits until those before it have ended, runs the
-command **in this session** (its folder, environment and input, never through a shell; what it prints is passed on and kept, below) and ends
-with **the command's exit code**. A command that fails does not stop the queue. What `job turn` says itself
-goes to standard error, each line beginning `job turn: `; its last line says where the run's output is.
+command **in this session** (its folder, environment and input, never through a shell; what it prints is passed on, and
+kept where the project asks, below) and ends with **the command's exit code**. A command that fails does not stop the queue.
+What `job turn` says itself goes to standard error, each line beginning `job turn: `; where output is kept, its last line says
+where.
 
-- **All that the command prints is kept** on this Mac's disk, both streams, one file a run in the queue's folder
-  (`~/.lobster-tools/turns/default/outputs/`), closed to other accounts (file 600, folder 700) from the moment it is made. So an
-  output that was cut short (`| tail -5`) can be read without running again. The file's name carries the time, the project, the
-  place's number and the process. **Put no secret in what a command prints**, or keep nothing (below). A backup of your home
-  folder takes these files along.
-  - What you are given is as before, as it comes; both streams to one place (`2>&1`) keep their order. The command now writes to
-    a pipe, so a program that looks for a terminal sees none, and a command whose caller stops reading (`| head -1`) runs to its
-    end instead of being stopped by the closed pipe. `job turn`'s own last line is one more line of stderr, so
-    `2>&1 | tail -1` shows it in place of the command's last line.
-  - **To keep nothing:** `--no-output`, or a line `KEEP_OUTPUT=no` in the project's `lobster.conf` (the nearest one from the
-    folder you are in; `yes` or `no`, and anything else, or a file that cannot be read, keeps nothing). A turn inside such a
-    turn keeps nothing either. A turn **inside** one that keeps cannot keep less, so `--no-output` there, or started in a folder
-    whose `lobster.conf` switches keeping off, is refused (exit 2) and the command is not run: give `--no-output` to the outer one.
+- **A project that asks has all its command prints kept** on this Mac's disk, both streams, one file a run in the queue's
+  folder (`~/.lobster-tools/turns/default/outputs/`), closed to other accounts (file 600, folder 700) from the moment it is
+  made. So an output that was cut short (`| tail -5`) can be read without running again. It asks with a line `KEEP_OUTPUT=yes`
+  in its `lobster.conf` (the nearest one that speaks of `KEEP_OUTPUT`, from the folder you are in upwards); without it nothing
+  is kept, and a line says so. The file's name carries the time, the project, the place's number and the process. **Put no
+  secret in what such a command prints.** A backup of your home folder takes these files along.
+  - What you are given is as before, as it comes; both streams to one place (`2>&1`) keep their order. Where output is kept,
+    the command writes to a pipe, so a program that looks for a terminal sees none, and a command whose caller stops reading
+    (`| head -1`) runs to its end instead of being stopped by the closed pipe. `job turn`'s own last line is one more line of
+    stderr, so `2>&1 | tail -1` shows it in place of the command's last line.
+  - **To keep nothing in a project that asks:** `--no-output` for one run, or `KEEP_OUTPUT=no` (any word but `yes`, or a file
+    that cannot be read, keeps nothing too). A turn inside such a turn keeps nothing either. A turn **inside** one that keeps
+    cannot keep less, so `--no-output` there, or started in a folder whose `lobster.conf` says other than `yes`, is refused
+    (exit 2) and the command is not run: give `--no-output` to the outer one. A folder that says nothing goes along with the
+    outer turn.
   - **Under `secrets run`:** `secrets run … -- job turn …` keeps nothing. `job turn -- secrets run …` keeps what `secrets` has
     already masked, so `--no-mask` is refused there (exit 125). A value under 8 characters is never masked, so it is kept.
   - **Nothing is kept** at a terminal (the command has the terminal as before), for a `job turn` inside a turn (the outer one has
@@ -3372,9 +3375,9 @@ Older notes, to 15 December 2026: [NOTES-FOR-USERS-TO-2026-12-15.md](NOTES-FOR-U
 - 27 December 2026: `session-check context` (with and without `--measures`) passes over a reply `claude`
   wrote itself. Before, a session left idle after one gave "Cannot tell" (exit 3) until its next real
   reply; now it gives the figure and time of the reply before it.
-- 27 December 2026: **`job turn` now keeps all that its command prints**, in `outputs/` in the queue's folder, and ends by saying
-  where. A command that prints anything private needs `--no-output`, or `KEEP_OUTPUT=no` in the project's `lobster.conf`.
-  The newest 20 files of a queue stay; older ones are removed once they are a day old.
+- 27 December 2026: **`job turn` can keep all that its command prints**, for a project that asks with `KEEP_OUTPUT=yes` in its
+  `lobster.conf`: in `outputs/` in the queue's folder, with a last line saying where. Without the line nothing is kept, and
+  `job turn` says so in one line. The newest 20 files of a queue stay; older ones are removed once they are a day old.
 
 
 ## Contributing
