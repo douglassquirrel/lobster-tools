@@ -69,11 +69,12 @@ def test_the_mark_is_the_setting_where_there_is_one(pond, capfd):
 
 
 @pytest.mark.parametrize("setting", ["lots", "-1", "nan"])
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_setting_that_is_no_number_of_gb_is_said_and_20_is_used(pond, capfd, monkeypatch, setting):
     monkeypatch.setenv("LOBSTER_DISK_LOW_GB", setting)
     pond.free = 19
     code, _, err = turned(pond, *command())
-    assert code == 3 and "job turn: DISK_LOW_GB: %r is not a number of GB; 20 is used\n" % setting in err
+    assert code == 3 and "job turn: LOBSTER_DISK_LOW_GB: %r is not a number of GB; 20 is used\n" % setting in err
     assert low("19.0") in err
 
 
@@ -88,3 +89,18 @@ def test_a_dry_run_asks_nothing(pond):
     pond.free = 1
     assert "GB free" not in turned(pond, "--dry-run", *command())[2]
     assert pond.asked == []
+
+
+def test_a_wrong_setting_in_the_file_is_named_as_the_file_names_it(pond, capfd):
+    (pond.home / ".lobster-tools.conf").write_text("DISK_LOW_GB=lots\n", encoding="utf-8")
+    assert "job turn: DISK_LOW_GB: 'lots' is not a number of GB; 20 is used\n" in turned(pond, *command())[2]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_folder_removed_while_it_waited_does_not_stop_the_command(pond, capfd, monkeypatch):
+    gone = pond.scene.tmp / "gone"
+    gone.mkdir()
+    monkeypatch.chdir(gone)
+    gone.rmdir()
+    code, _, err = turned(pond, "--", "/bin/sh", "-c", "exit 3")
+    assert code == 3 and "Traceback" not in err
