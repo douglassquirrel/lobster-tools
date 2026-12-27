@@ -257,7 +257,6 @@ def test_links_are_not_followed_and_names_are_made_printable(desk):
     assert "elsewhere" not in out and "bad??name" in out and len(out.splitlines()) == 3
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_folder_of_secret_sets_is_passed_over(desk, monkeypatch):
     monkeypatch.setenv("HOME", str(desk.searched))
     monkeypatch.setattr(desk.disk, "places", lambda: [(str(desk.searched / "projects"), "~/projects")])

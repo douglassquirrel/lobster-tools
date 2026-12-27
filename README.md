@@ -2594,7 +2594,7 @@ When it returns it prints that line first, then what was written in the last 15 
 take on the disk, with the time of the last write. It looks **only** in `/private/tmp`, your own temporary folder (`$TMPDIR`,
 where it is one of the system's) and `~/projects`, and shows no more than two names below each, adding up what is under each:
 `~/projects/code/video-tools-code`, not the files in it. What it prints goes to whoever runs it, a session's transcript
-included, so nothing else is looked at: a runaway file elsewhere is not named. It searches for 10 seconds at most, says when it
+included, so nothing else is looked at (nor `~/projects/secrets`): a runaway file elsewhere is not named. It searches for 10 seconds at most, says when it
 was cut short and how many folders it could not read, and a folder that never answers cannot hold the wait. It looks like this
 (invented):
 

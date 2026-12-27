@@ -161,7 +161,9 @@ def top(names):
 
 def largest(roots, since, seconds, names=None):
     """(what was written since SINCE under ROOTS, as `top` gives it; whether it stopped for want of time; how many folders
-    could not be read). Links are not followed and no other disk is entered. NAMES, where given, fills as it goes."""
+    could not be read). Links are not followed, no other disk is entered, and the folder of secret sets is passed over: a
+    set's name is nobody else's to read. NAMES, where given, fills as it goes."""
+    passed = os.path.join(os.path.expanduser("~"), "projects", "secrets")
     deadline = monotonic() + seconds
     names, seen, unread = {} if names is None else names, set(), 0
     for root, shown in roots:
@@ -189,7 +191,7 @@ def largest(roots, since, seconds, names=None):
                     continue
                 if about.st_dev != device or (about.st_dev, about.st_ino) in seen:
                     continue
-                if entry.is_dir(follow_symlinks=False):
+                if entry.is_dir(follow_symlinks=False) and entry.path != passed:
                     seen.add((about.st_dev, about.st_ino))
                     folders.append(entry.path)
                 elif entry.is_file(follow_symlinks=False) and about.st_mtime >= since:
