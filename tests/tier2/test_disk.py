@@ -16,7 +16,6 @@ import pytest
 
 COMMAND = pathlib.Path(__file__).resolve().parents[2] / "disk"
 GB = 1024 ** 3
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
 
 
 class Desk:

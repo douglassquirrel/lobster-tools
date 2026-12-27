@@ -27,7 +27,7 @@ SOURCES = (sorted((PACKAGE / "lobstertools").glob("*.py"))
               PACKAGE / "request", PACKAGE / "job", PACKAGE / "wait-for-file", PACKAGE / "secrets",
               PACKAGE / "each", PACKAGE / "script-guard", PACKAGE / "battery", PACKAGE / "move-history",
               PACKAGE / "keep-warm", PACKAGE / "heat", PACKAGE / "diary", PACKAGE / "commit-green",
-              PACKAGE / "near-tests", PACKAGE / "mac-state"])
+              PACKAGE / "near-tests", PACKAGE / "mac-state", PACKAGE / "disk"])
 DELETE = re.compile(r"os\.remove\b|os\.unlink\b|shutil\.rmtree\b|\.unlink\(|\brmdir\b")
 RUNS = re.compile(r"\bsubprocess\b|\bos\.system\b|\bos\.popen\b|\bos\.exec|\bos\.spawn")
 

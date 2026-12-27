@@ -20,6 +20,7 @@ from datetime import timezone
 
 from .mail import clock
 from .once import Parser
+from .shown import safe_name
 
 PROG = "mac-state"
 EXIT_OK, EXIT_UNKNOWN, EXIT_LOG, EXIT_STOPPED = 0, 1, 3, 130
@@ -85,11 +86,6 @@ def parse_swap(text: str) -> tuple[int, int] | None:
     if total is None or used is None:
         return None
     return used, total
-
-
-def safe_name(name: str) -> str:
-    """The name with each character that is not printable made a question mark."""
-    return "".join(char if char.isprintable() else "?" for char in name)
 
 
 def optional_name(name: str | None) -> str | None:

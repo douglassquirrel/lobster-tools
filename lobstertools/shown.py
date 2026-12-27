@@ -42,3 +42,8 @@ def few(lines, most, more):
         return lines
     left = len(lines) - most
     return [cut_line(line) for line in lines[:most]] + (["... and %d more: %s" % (left, more)] if left > 0 else [])
+
+
+def safe_name(name):
+    """NAME with each character that is not printable made a question mark."""
+    return "".join(char if char.isprintable() else "?" for char in name)
