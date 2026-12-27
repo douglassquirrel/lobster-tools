@@ -176,3 +176,30 @@ def test_a_stop_puts_the_marks_back_too(den):
     assert (code, den.toy.commits, den.read(TESTS)) == (143, [], WAITS)
     assert err == "commit-green: stopped; nothing is committed\ncommit-green: as they were again: tests/test_x.py\n"
     assert signal.getsignal(signal.SIGTERM) == before
+
+
+def kept_files(den):
+    """What commit-green's own folder holds, apart from its lock and its note of what it is about."""
+    folder = den.top / ".git" / "commit-green"
+    return {path.name: path.read_bytes() for path in folder.iterdir() if path.is_file() and path.name not in ("lock", "at-work")}
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_under_secrets_run_what_pytest_prints_and_reports_is_not_kept(den, monkeypatch):
+    monkeypatch.setenv("LOBSTER_SECRETS_RUN", "1")
+    code, out, err = den.run("-m", "f gives two", "code.py", "--", TESTS)
+    assert code == 0, err
+    assert den.toy.commits[-1][0] == "f gives two"
+    assert "commit-green: under secrets run: what pytest prints is not kept, so that no value is written to disk\n" in err
+    assert kept_files(den) == {"pytest.txt": b"under secrets run: what pytest printed was not kept\n"}
+    assert not [path for path in (den.top / ".git" / "commit-green").iterdir() if path.name.endswith(".xml")
+                and path.is_file()]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_under_secrets_run_a_red_test_is_still_red(den, monkeypatch):
+    monkeypatch.setenv("LOBSTER_SECRETS_RUN", "1")
+    den.write("code.py", "def f():\n    return 3\n")
+    den.toy.ends = [1]
+    refused(den, "-m", "f", "code.py", "--", TESTS)
+    assert kept_files(den) == {"pytest.txt": b"under secrets run: what pytest printed was not kept\n"}

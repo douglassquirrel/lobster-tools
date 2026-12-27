@@ -1,5 +1,6 @@
 """job run: the queue's jobs run one at a time, in order (Request 29 from bernstein; PLAN.md
 "Settled" 64-69). The jobs are the stand-in tests/stubs/jobstub."""
+import pytest  # noqa: I001  (commit-green: for the marks)
 import os
 import shlex
 
@@ -185,3 +186,16 @@ def test_runs_as_a_program_and_takes_a_job_added_while_one_runs(scene):
     assert [line.split()[0] + " " + line.split()[1] for line in scene.log()] == [
         "start A", "end A", "start B", "end B", "start C", "end C"]
     assert out.splitlines()[-1] == "Queue default is empty: ran 3 jobs"
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_under_secrets_run_a_jobs_output_is_not_kept_and_that_is_said(scene, monkeypatch):
+    monkeypatch.setenv("LOBSTER_SECRETS_RUN", "1")
+    scene.add("A", 3)
+    code, out, err = scene.run("run")
+    said = "under secrets run: what job 0001 prints is not kept, so that no value is written to disk\n"
+    assert code == 1
+    assert "job: " + said in err
+    assert scene.output("done", "0001") == ("job: " + said).encode()
+    assert scene.log()[-1] == "end A"
+    assert scene.read("done", "0001", "ended.json")["exit"] == 3
