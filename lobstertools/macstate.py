@@ -1,4 +1,4 @@
-"""Read the Mac once: the 15-minute load and cores, the swap in use, the largest program.
+"""Read the Mac once: the 15-minute load and cores, the swap in use, the largest program, the disk's free room.
 
 Memory is `top`'s MEM, macOS's physical footprint, which takes in the compressed part; its
 CMPRS column is not used, since for a virtual machine it can exceed the footprint.
@@ -18,6 +18,7 @@ import sys
 from dataclasses import dataclass
 from datetime import timezone
 
+from . import disk
 from .mail import clock
 from .once import Parser
 from .shown import safe_name
@@ -49,6 +50,8 @@ class Reading:
     swap_total: int | None
     program: str | None
     program_bytes: int | None
+    disk_free: int | None = None
+    disk_total: int | None = None
 
 
 def parse_size(text: str) -> int | None:
@@ -126,8 +129,14 @@ def program_text(reading: Reading) -> str:
     return f"largest program: {name}, {gb(reading.program_bytes):.1f} GB"
 
 
+def disk_text(reading: Reading) -> str:
+    if reading.disk_free is None or reading.disk_total is None:
+        return "disk unknown"
+    return f"disk {gb(reading.disk_free):.1f} GB free of {gb(reading.disk_total):.1f} GB"
+
+
 def line(reading: Reading) -> str:
-    return "; ".join([load_text(reading), swap_text(reading), program_text(reading)])
+    return "; ".join([load_text(reading), swap_text(reading), program_text(reading), disk_text(reading)])
 
 
 def load_clause(reading: Reading, mark: float | None) -> str | None:
@@ -154,8 +163,17 @@ def program_clause(reading: Reading, mark: float | None) -> str | None:
             f"over the program mark of {mark:g} GB")
 
 
+def disk_clause(reading: Reading, mark: float | None) -> str | None:
+    if reading.disk_free is None or mark is None:
+        return None
+    shown = gb(reading.disk_free)
+    if shown >= mark:
+        return None
+    return f"the disk has {shown:.1f} GB free, {mark - shown:.2f} GB under the disk mark of {mark:g} GB"
+
+
 def unchecked_clauses(reading: Reading, load_mark: float | None,
-                      program_mark: float | None) -> list[str]:
+                      program_mark: float | None, disk_mark: float | None = None) -> list[str]:
     """A clause for each mark given whose figure could not be read, so it could not be checked."""
     clauses = []
     if load_mark is not None and reading.load is None:
@@ -163,13 +181,17 @@ def unchecked_clauses(reading: Reading, load_mark: float | None,
     if program_mark is not None and reading.program_bytes is None:
         clauses.append(f"the program mark of {program_mark:g} GB "
                        "(the largest program is unknown)")
+    if disk_mark is not None and reading.disk_free is None:
+        clauses.append(f"the disk mark of {disk_mark:g} GB (the free room is unknown)")
     return clauses
 
 
-def tell(reading: Reading, load_mark: float | None, program_mark: float | None) -> str | None:
-    clauses = [load_clause(reading, load_mark), program_clause(reading, program_mark)]
+def tell(reading: Reading, load_mark: float | None, program_mark: float | None,
+         disk_mark: float | None = None) -> str | None:
+    clauses = [load_clause(reading, load_mark), program_clause(reading, program_mark),
+               disk_clause(reading, disk_mark)]
     passed = [clause for clause in clauses if clause is not None]
-    unchecked = unchecked_clauses(reading, load_mark, program_mark)
+    unchecked = unchecked_clauses(reading, load_mark, program_mark, disk_mark)
     parts = []
     if passed:
         parts.append("a mark is passed: " + "; ".join(passed))
@@ -189,6 +211,7 @@ def log_row(when: str, reading: Reading) -> str:
         word(optional_gb(reading.swap_total), "{:.1f}"),
         word(optional_name(reading.program), "{}"),
         word(optional_gb(reading.program_bytes), "{:.1f}"),
+        word(optional_gb(reading.disk_free), "{:.1f}"),
     ]
     return "\t".join(columns) + "\n"
 
@@ -201,6 +224,8 @@ def as_dict(reading: Reading, said: str | None) -> dict[str, object]:
         "swap_total_gb": optional_gb(reading.swap_total),
         "largest_program": optional_name(reading.program),
         "largest_program_gb": optional_gb(reading.program_bytes),
+        "disk_free_gb": optional_gb(reading.disk_free),
+        "disk_total_gb": optional_gb(reading.disk_total),
         "tell": said,
     }
 
@@ -290,6 +315,11 @@ def read_mac() -> tuple[Reading, list[str]]:
         reading.swap_used, reading.swap_total = swap
     except Unread as why:
         problems.append("the swap could not be read: %s" % why)
+    found = disk.room(os.path.expanduser("~"))
+    if found is None:
+        problems.append("the free room of the disk could not be read")
+    else:
+        reading.disk_free, reading.disk_total = found.free, found.total
     return reading, problems
 
 
@@ -301,15 +331,17 @@ def parse(argv):
     parser = Parser(
         prog=PROG, formatter_class=argparse.RawDescriptionHelpFormatter,
         description="Read the Mac once and print one line: the load over 15 minutes and the cores, "
-                    "the swap in\nuse and its total, and the largest program by memory, by name "
-                    "only. It stops, restarts and\nsends nothing. Exit 0, also past a mark; 1 when "
-                    "a figure is unknown; 2 for a wrong argument;\n3 when the log could not be "
-                    "written. For a Mac.\nThe two marks have no default: with none given it "
-                    "tells nobody.")
+                    "the swap in\nuse and its total, the largest program by memory, by name "
+                    "only, and the room free on the\ndisk of the home folder. It stops, restarts and "
+                    "sends nothing. Exit 0, also past a mark;\n1 when a figure is unknown; 2 for a wrong "
+                    "argument; 3 when the log could not be written.\nFor a Mac. The three marks have "
+                    "no default: with none given it tells nobody.")
     parser.add_argument("--load-mark", metavar="N",
                         help="a second line, TELL SQUIRREL, when the load is over N")
     parser.add_argument("--program-mark", metavar="GB",
                         help="the same when the largest program holds more than GB")
+    parser.add_argument("--disk-mark", metavar="GB",
+                        help="the same when less than GB is free on the disk")
     parser.add_argument("--log", metavar="FILE",
                         help="add the figures to FILE as one tab-separated line, time in UTC")
     parser.add_argument("--json", action="store_true",
@@ -317,7 +349,7 @@ def parse(argv):
     parser.add_argument("--dry-run", action="store_true",
                         help="read and print, and add nothing to the log")
     args = parser.parse_args(argv)
-    for name in ("load_mark", "program_mark"):
+    for name in ("load_mark", "program_mark", "disk_mark"):
         text = getattr(args, name)
         if text is None:
             continue
@@ -387,7 +419,7 @@ def put(text: str) -> None:
 
 def report(args) -> int:
     reading, problems = read_mac()
-    said = tell(reading, args.load_mark, args.program_mark)
+    said = tell(reading, args.load_mark, args.program_mark, args.disk_mark)
     if args.json:
         put(json.dumps(as_dict(reading, said)))
     else:
