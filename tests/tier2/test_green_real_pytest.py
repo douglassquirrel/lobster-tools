@@ -1,4 +1,5 @@
 """The stand-in pytest of commit-green's tests, held to the real one: the same file gives the same cases."""
+import io
 import os
 import pathlib
 import subprocess
@@ -29,3 +30,25 @@ def test_the_stand_in_reports_as_the_real_one_does(tmp_path, monkeypatch, text):
     code, _ = toy.pytest([o.replace("%s/real", str(top / "toy")) for o in options], top)
     assert code == real.returncode
     assert sorted(green.cases_of(str(top / "toy.xml"))) == sorted(green.cases_of(str(top / "real.xml")))
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_real_pytest_writes_its_report_into_the_pipe_and_to_no_file(tmp_path, monkeypatch, fails):
+    """The pipe is handed on to a real program, and what a test prints reaches no file."""
+    from lobstertools import green
+    top = pathlib.Path(os.path.realpath(tmp_path))
+    (top / "tests").mkdir()
+    (top / "tests" / "test_x.py").write_text(
+        'def test_x():\n    print("".join(["invented-", "value"]))\n    assert %s\n' % (not fails))
+    (top / ".venv" / "bin").mkdir(parents=True)
+    (top / ".venv" / "bin" / "pytest").symlink_to(os.path.join(os.path.dirname(sys.executable), "pytest"))
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+    monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
+    with green.report_pipe() as (writing, given), open(os.devnull, "wb") as nowhere:
+        argv = [str(top / ".venv" / "bin" / "pytest"), *green.PYTEST, "--junitxml=/dev/fd/%d" % writing, "tests/test_x.py"]
+        code, _ = green.start(argv, str(top), nowhere, (writing,))
+        report = given()
+    assert code == int(fails)
+    assert [(case.function, case.outcome) for case in green.cases_of(io.BytesIO(report))] == [
+        ("test_x", green.FAILED if fails else green.PASSED)]
+    assert not [path for path in top.rglob("*") if path.is_file() and b"invented-value" in path.read_bytes()]

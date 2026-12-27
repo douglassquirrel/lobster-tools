@@ -14,8 +14,10 @@ NOW = "2026-10-10T10:00:00+01:00"
 
 @pytest.fixture(autouse=True)
 def the_usual_claude_folder(monkeypatch):
-    """The suite may itself be run by a second account's session: no test reads that account's folder."""
+    """The suite may itself be run by a second account's session: no test reads that account's folder. Nor does it behave
+    as under `secrets run` because whoever started the suite did."""
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    monkeypatch.delenv("LOBSTER_SECRETS_RUN", raising=False)
 
 
 @pytest.fixture

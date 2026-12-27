@@ -2,6 +2,7 @@
 import json
 import os
 import signal
+import threading
 
 import pytest
 from green_helpers import MARK, Den
@@ -201,3 +202,58 @@ def test_under_secrets_run_a_red_test_is_still_red(den, monkeypatch):
     den.toy.ends = [1]
     refused(den, "-m", "f", "code.py", "--", TESTS)
     assert kept_files(den) == {"pytest.txt": b"under secrets run: what pytest printed was not kept\n"}
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_under_secrets_run_an_older_report_is_emptied(den, monkeypatch):
+    monkeypatch.setenv("LOBSTER_SECRETS_RUN", "1")
+    folder = den.top / ".git" / "commit-green"
+    folder.mkdir()
+    (folder / "report.xml").write_text("a value an older run left here: invented-value-4711\n")
+    code, _, err = den.run("-m", "f gives two", "code.py", "--", TESTS)
+    assert code == 0, err
+    assert not [path.name for path in folder.iterdir() if path.is_file() and b"invented-value-4711" in path.read_bytes()]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("how", ["failing", "skipped", "ends"])
+def test_under_secrets_run_a_refusal_says_how_to_see_why_and_names_no_empty_file(den, monkeypatch, how):
+    monkeypatch.setenv("LOBSTER_SECRETS_RUN", "1")
+    if how == "ends":
+        den.toy.ends = [3]
+    else:
+        setattr(den.toy, how, {"test_new"})
+    err = refused(den, "-m", "f", "code.py", "--", TESTS)
+    assert "what pytest printed is not kept under secrets run: pytest itself, typed under the same secrets run, shows it" in err
+    assert "pytest.txt" not in err
+    assert how != "failing" or "tests/test_x.py: test_new" in err
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_stop_as_the_reading_thread_starts_leaves_no_thread_behind(monkeypatch):
+    from lobstertools import green
+    started, writing = [], []
+    pipe = os.pipe
+
+    def noted_pipe():
+        ends = pipe()
+        writing.append(ends[1])
+        return ends
+
+    class StoppedAsItStarts(threading.Thread):
+        def start(self):
+            super().start()
+            started.append(self)
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(green.os, "pipe", noted_pipe)
+    monkeypatch.setattr(green.threading, "Thread", StoppedAsItStarts)
+    try:
+        with pytest.raises(KeyboardInterrupt), green.report_pipe():
+            pass
+        started[0].join(timeout=2)
+        assert not started[0].is_alive()
+    finally:
+        if started and started[0].is_alive():       # so that a failing run of this test ends all the same
+            os.close(writing[0])
+            started[0].join(timeout=5)
