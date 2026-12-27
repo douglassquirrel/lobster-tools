@@ -212,7 +212,7 @@ def test_an_inner_no_output_under_a_keeping_turn_is_refused(pond, monkeypatch):
     monkeypatch.setenv("LOBSTER_JOB_KEEPS", "yes")
     code, _, err = turned(pond, "--no-output", "--", *python("pass"))
     assert code == 2
-    assert err == ("job: --no-output: the job turn this one is inside keeps all that is printed; give --no-output to that one\n")
+    assert err == ("job turn: --no-output: the job turn this one is inside keeps all that is printed; give --no-output to that one\n")
     assert outputs(pond) == []
 
 
