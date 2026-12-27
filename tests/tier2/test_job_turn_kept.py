@@ -1,4 +1,9 @@
-"""model-manager-tools' Request 80: job turn keeps the whole output of what it ran."""
+"""model-manager-tools' Request 80: job turn keeps the whole output of what it ran.
+
+Every writer here has an end of its own (a fixed number of lines), and what a test starts is killed with its group when it
+ends. A test run can be stopped from outside, so the first matters most: on 27 December 2026 a writer without end, run
+against code with no limit, outlived its stopped run and wrote 177 GB."""
+import contextlib
 import os
 import re
 import signal
@@ -21,7 +26,10 @@ def python(code, *args):
 
 @pytest.fixture
 def pond(scene, monkeypatch):
-    return Pond(scene, monkeypatch)
+    yield Pond(scene, monkeypatch)
+    for program in scene.runners:       # however the test ended: no writer outlives it. Each was started in a group of its own.
+        with contextlib.suppress(OSError):
+            os.killpg(program.pid, signal.SIGKILL)
 
 
 def turned(pond, *argv):
