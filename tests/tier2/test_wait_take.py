@@ -369,7 +369,8 @@ def test_every_line_of_its_own_begins_with_the_runs_word(pond):
     assert "Only lines that begin [%s] are this command's own" % word in out
     assert forged in out.replace("\r", "")
     own = [text for text in out.splitlines()
-           if text.lstrip().startswith(("==", "-- ", "[cut here", "Mail has arrived")) or "left in new/" in text]
+           if not text.startswith("[%s] " % word)
+           and (text.lstrip().startswith(("==", "-- ", "[cut here", "Mail has arrived")) or "left in new/" in text)]
     assert sorted(own) == sorted(forged.splitlines())
     marked = [text for text in out.splitlines() if text.startswith("[%s] " % word)]
     assert any("claimed:" in text for text in marked) and any("cut here" in text for text in marked)
