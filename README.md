@@ -1930,7 +1930,7 @@ Sent SIGTERM to job 0006 (process group 84193): sleep 30; its runner records how
 |------|---------|
 | 0 | Done: added, listed, cancelled; `run` ran the queue to its end (with `--go-on` jobs that failed counted); `wait` has something to report |
 | 1 | `run`: a job failed or was interrupted, and the queue stopped; `cancel --running`: the signal could not be sent; a file or folder of the queue could not be read or written |
-| 2 | Bad arguments: no command after `--`, or no `--`; a queue name that could leave its folder; an id that is not a number; a negative `--timeout` |
+| 2 | Bad arguments: no command after `--`, or no `--`; a queue name that could leave its folder; an id that is not a number; a negative `--timeout`. `run` under `secrets run`: refused before a job is taken, with the lines that put `secrets run` inside the job |
 | 3 | Not now: another `run` holds the queue; a job is still running with no runner; `cancel` of a job running (without `--running`), already ended or already cancelled; `cancel --running` of one that has ended with no runner, of which it is not known whether it runs, or whose process number was not recorded |
 | 4 | `cancel`: no job with that number in the queue; `wait`: no such queue |
 | 5 | `wait`: nothing ended before the timeout |

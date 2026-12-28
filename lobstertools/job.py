@@ -155,13 +155,17 @@ class Queue:
     def runner_active(self):
         return locked(os.path.join(self.path, "runner.lock"))
 
-    def runner_line(self):
-        line = "%s run" % shlex.quote(COMMAND)
+    def line(self, verb):
+        """`job VERB` for this queue, to be typed as it stands."""
+        line = "%s %s" % (shlex.quote(COMMAND), verb)
         if self.name != DEFAULT_QUEUE:
             line += " --queue %s" % self.name
         if self.top != os.path.abspath("jobs"):
             line += " --dir %s" % shlex.quote(self.top)
         return line
+
+    def runner_line(self):
+        return self.line("run")
 
 
 def check_command(args, command):
@@ -413,8 +417,10 @@ def run_one(queue, ident):
 
 def run(queue, args):
     if os.environ.get(UNDER_SECRETS):       # masking stands outside this program: a job's output would be on disk unmasked
+        secrets = shlex.quote(os.path.join(os.path.dirname(COMMAND), "secrets"))
         raise Failure(EXIT_USAGE, "under secrets run no job is run, since what it prints would be written to disk unmasked; "
-                                  "put secrets run inside the job: job add -- secrets run SET -- COMMAND, then job run")
+                                  "put secrets run inside the job: %s -- %s run SET -- COMMAND, then %s"
+                                  % (queue.line("add"), secrets, queue.runner_line()))
     queue.make()
     fd = take_runner_lock(queue)
     try:
