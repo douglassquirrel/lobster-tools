@@ -94,8 +94,9 @@ def test_beats_write_nothing_but_the_heartbeat(run, root, mail_for_b, fake_time)
     assert code == 5, err
     after = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
     heartbeat = box.relative_to(root) / "duty" / "heartbeat"
-    assert set(after) == set(before)
-    assert {k: v for k, v in after.items() if k != heartbeat} == \
+    mark = box.relative_to(root) / "duty" / "watch"     # written once as the watch starts, not by a beat
+    assert set(after) == set(before) | {mark}
+    assert {k: v for k, v in after.items() if k not in (heartbeat, mark)} == \
            {k: v for k, v in before.items() if k != heartbeat}
     assert after[heartbeat] == b"2026-10-10T09:30:00Z\n"   # the last look, at 30 minutes, beats too
     assert every_file(root) == before_messages
