@@ -181,7 +181,6 @@ def test_a_shortened_flag_is_refused(scene):
     assert code == 2 and scene.calls() == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_very_long_line_of_pips_is_cut(scene):
     scene.mark("pip-fails", "ERROR: no such version (from versions: %s)\nERROR: No matching distribution\n" % ("1.0, " * 2000))
     code, _, err = run(*packages_only(scene))

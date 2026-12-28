@@ -1547,6 +1547,7 @@ with `claude --bg`, runs the hook as the documentation says.
 ```
 prepare-venv --project DIR --venv DIR [--model DIR] [--conf FILE] [--set KEY=VALUE]...
              [--tmpdir DIR] [--dry-run]
+prepare-venv --requirements FILE --venv DIR [--dry-run]
 prepare-venv --help
 ```
 
@@ -1561,7 +1562,8 @@ commands then run under, so it cannot use that venv. In order:
 3. **The venv.** When `DIR/bin/python` is missing, `python3 -m venv --system-site-packages DIR`
    (the `python3` on `PATH`); an existing venv is reused.
 4. **The packages.** The venv's python runs `import a, b, …` for the names in `IMPORTS`; only when
-   that fails, `python -m pip install -r REQUIREMENTS`, and the import check again. So a second run
+   that fails, pip installs `REQUIREMENTS` (nothing younger than seven days: below), and the import check again. A venv
+   that was there already and whose pip does not answer was left half-made: exit 3, with the line that moves it away. So a second run
    runs only the import check and says nothing.
 5. **The config**, when the project names a `MODEL_SETTING` or `--set` is given: `SETTING=<model folder>` is written into
    `--conf` when the file is missing, has no such line, or names another folder; every other line is
@@ -1599,39 +1601,49 @@ Do not `eval` a dry run's output.
 | `MODEL_FILES` | optional | Plain file names the model folder must hold (`model.onnx voices.npz`); calls for `--model` |
 | `MODEL_SETTING` | optional | The config key that names the model folder (`SPEECH_MODEL_DIR`); calls for `--model` and `--conf` |
 | `MODEL_HELP` | optional | Where the project says how to get the model, used in its messages (default: `the project's README`) |
+| `ALLOW_YOUNGER` | optional | Versions installed though younger than seven days, each with its reason: `name==version reason; name==version reason` |
 
 A key it does not know is refused, so a misspelling is caught. A project with packages but no model
 needs only the three required keys, and is run without `--model` or `--conf`; `--model` or `--conf`
 given to a project that names no model or setting is refused.
 
-An example, for an invented project in a scratch folder `$S` (from the Tier 3 check below; pip kept
-off the network with `PIP_NO_INDEX=1`, the one package a wheel made by hand):
+**Nothing younger than seven days** (since 28 December 2026; a package taken over by a thief is as a rule found and
+withdrawn within days). What `prepare-venv` installs, and what that draws in, the build requirements of a source
+package included, must have been on the index for seven days: pip's own `--uploaded-prior-to`. pip has it from 26.0, so
+a venv with an older one first gets exactly `pip==26.0.1` (the last for Python 3.9). So that nothing goes round the
+rule, pip runs `--isolated`, with `https://pypi.org/simple` as the only index and every pip config file switched off
+(a mirror or a proxy set in `pip.conf` or a `PIP_…` variable is not used; `HTTPS_PROXY` still is), and the requirements
+file may hold only `name[extras] versions ; markers` lines (`--hash` allowed) and `-r`/`-c` files of such lines. A URL,
+a path, `-e`, another index, `--find-links` or a `$` is refused, exit 2, before anything is made. Packages already there,
+the system's among them, are not looked at, and nothing is checked for a venv whose imports already work.
+
+An exception is named with its version and a reason in `prepare-venv.conf`, entries parted by `;`
+(`ALLOW_YOUNGER=ruff==9.9 a security fix; wheel==1.0 needed today`): each is installed first, with `--no-deps` and no
+date, and one line says which. What an exception itself needs is still held to the date.
+
+**The one line for a project's own `.venv`**, with no project file needed:
 
 ```
-$ cat "$S/demo tools/prepare-venv.conf"
-ENV_PREFIX=DEMO_TOOLS
-REQUIREMENTS=requirements-linux.txt
-IMPORTS=json lobster_demo_pkg
-MODEL_FILES=model.onnx voices.npz
-MODEL_SETTING=SPEECH_MODEL_DIR
-MODEL_HELP=the README's "Speech model"
-$ prepare-venv --project "$S/demo tools" --venv "$S/venvs/demo's venv" --model "$S/models/kokoro" --conf "$S/conf/demo-tools.conf"
-prepare-venv: made the venv at $S/venvs/demo's venv
-prepare-venv: installed the packages in $S/demo tools/requirements-linux.txt into $S/venvs/demo's venv
-prepare-venv: wrote $S/conf/demo-tools.conf
-prepare-venv: the model folder $S/models/kokoro does not exist; get the model as the README's "Speech model" says
-export DEMO_TOOLS_PYTHON='$S/venvs/demo'"'"'s venv/bin/python'
-export DEMO_TOOLS_CONF=$S/conf/demo-tools.conf
-export PYTHONDONTWRITEBYTECODE=1
-[exit 3]
-$ (the model put in place, and the same command again)
-export DEMO_TOOLS_PYTHON='$S/venvs/demo'"'"'s venv/bin/python'
-export DEMO_TOOLS_CONF=$S/conf/demo-tools.conf
-export PYTHONDONTWRITEBYTECODE=1
+/usr/bin/python3 ~/projects/code/lobster-tools-code/lobster-tools/prepare-venv --requirements requirements-dev.txt --venv .venv
+```
+
+It makes a plain venv (no system packages; it may lie in the checkout) with the python that runs it, and installs the
+file by the same rule, `ALLOW_YOUNGER` read from a `prepare-venv.conf` beside the file when there is one. It is the same
+to run again. From the check of 28 December 2026 (`$S` a scratch folder; the newest `boto3-stubs` was five days old, and
+1.45.5 was taken):
+
+```
+$ /usr/bin/python3 prepare-venv --requirements "$S/claw/requirements-dev.txt" --venv "$S/claw/.venv"
+prepare-venv: made the venv at $S/claw/.venv
+prepare-venv: updated pip in the venv to 26.0.1, which can tell how old a package is
+prepare-venv: installed the packages in $S/claw/requirements-dev.txt into $S/claw/.venv
 [exit 0]
-$ prepare-venv --project "$S/demo tools" --venv "$S/demo tools/.venv-linux" --model "$S/models/kokoro" --conf "$S/conf/demo-tools.conf"
-prepare-venv: --venv $S/demo tools/.venv-linux is inside the checkout $S/demo tools; make the venv outside it (in a connected checkout it would shadow the project's own .venv)
-[exit 2]
+$ (a venv made with --without-pip, as one whose making failed half-way)
+prepare-venv: the venv at $S/half was left half-made: its pip does not answer; its last lines:
+  $S/half/bin/python: No module named pip
+Move it away and run again:
+  mv $S/half $S/half.half-made
+[exit 3]
 ```
 
 **How a session runs it.** In the Linux virtual machine, a project's own wrapper or set-up step runs
@@ -1642,7 +1654,7 @@ checkout; then the project's commands find their python in `<PREFIX>_PYTHON`.
 | Code | Meaning |
 |------|---------|
 | 0 | Done: the export lines are on standard output (with `--dry-run`, after the `Would …` lines) |
-| 2 | Refused before anything ran: the venv inside the checkout; no `prepare-venv.conf`, or one that cannot be read or used; the requirements file missing; `--model` or `--conf` missing where the file calls for them, or given where it does not; `--model` holding a line break; a malformed `--set`, one with a line break, one for the model setting, or `--set` without `--conf`; `--tmpdir` inside the checkout; `--project` or `--venv` missing |
+| 2 | Refused before anything ran: a requirements line whose age cannot be told (above); `--project` and `--requirements` both or neither, or a project flag with `--requirements`; a shortened flag; the venv inside the checkout; no `prepare-venv.conf`, or one that cannot be read or used; the requirements file missing; `--model` or `--conf` missing where the file calls for them, or given where it does not; `--model` holding a line break; a malformed `--set`, one with a line break, one for the model setting, or `--set` without `--conf`; `--tmpdir` inside the checkout; `--venv` missing |
 | 3 | Something failed while doing it: no `python3` on `PATH`; `venv` or `pip` exited non-zero (its last five lines are shown; the venv is kept, so the next run installs again); the packages installed but the import still fails; the config cannot be read, used or written; `--tmpdir` cannot be made or written; the model folder or a model file missing (this one alone still prints the export lines, the venv and config being good) |
 
 ### `fetch-deb`: a program from Debian packages, without root
@@ -3501,3 +3513,7 @@ It took this suite from 96 to 35 seconds.
 - 28 December 2026: `keep-warm` on a Claude account other than the first no longer stops (exit 5) when the first
   account's week is used up. It has no stop at 100% there at all, and says so in a line: watch that account's figure
   another way.
+- 28 December 2026: `prepare-venv` installs nothing that has been on the index for less than seven days, and only from
+  pypi.org with pip's config files off; a requirements file with a URL, a path or an index line is now refused. An
+  exception goes in `ALLOW_YOUNGER`. A venv left half-made is now said, with the line that moves it away. New:
+  `--requirements FILE --venv DIR`, the one line for a project's own `.venv`. Shortened flags are refused.

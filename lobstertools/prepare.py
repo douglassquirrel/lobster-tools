@@ -16,21 +16,53 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 from collections import namedtuple
 
-from lobstertools import config
+from lobstertools import config, shown
 
 PROG = "prepare-venv"
 EXIT_OK, EXIT_USAGE, EXIT_FAILED = 0, 2, 3
 PROJECT_FILE = "prepare-venv.conf"
-KEYS = ("ENV_PREFIX", "REQUIREMENTS", "IMPORTS", "MODEL_FILES", "MODEL_SETTING", "MODEL_HELP")
+KEYS = ("ENV_PREFIX", "REQUIREMENTS", "IMPORTS", "MODEL_FILES", "MODEL_SETTING", "MODEL_HELP", "ALLOW_YOUNGER")
 REQUIRED = ("ENV_PREFIX", "REQUIREMENTS", "IMPORTS")
 DEFAULT_HELP = "the project's README"
+LINE_AT_MOST = 300      # pip can list every version there is on one line
 
-Project = namedtuple("Project", "prefix requirements imports model_files model_setting model_help")
+# Nothing younger than DAYS is installed (gardener's Request 115): pip does that from 26.0, and 26.1 dropped Python 3.9,
+# so an older pip is first brought to exactly PIP_PIN. The one index, and no pip config file, so nothing goes round it.
+DAYS = 7
+PIP_KNOWS = (26, 0)
+PIP_PIN = "pip==26.0.1"
+INDEX = "https://pypi.org/simple"
+PIP_INSTALL = ["-m", "pip", "--isolated", "install", "--index-url", INDEX]
+
+Project = namedtuple("Project", "prefix requirements imports model_files model_setting model_help younger",
+                     defaults=((),))
 
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 PREFIX = re.compile(r"[A-Z][A-Z0-9_]*\Z")
+EXACT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9.+!_-]+\Z")
+YOUNGER = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9.+!_-]+)\s+(\S.*)\Z")
+STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\Z")
+COMMENT = re.compile(r"(^|\s+)#.*$")
+FILE_LINE = re.compile(r"(?:-[rc]\s*|--(?:requirement|constraint)(?:\s*=\s*|\s+))([^\s=-]\S*)\Z")
+VERSION = r"(?:===|==|!=|~=|>=|<=|>|<)\s*[A-Za-z0-9.*+!_-]+"
+NAME_LINE = re.compile(
+    r"([A-Za-z0-9][A-Za-z0-9._-]*)"                     # the name
+    r"(?:\s*\[[A-Za-z0-9._,\s-]*\])?"                   # extras
+    r"(?:\s*%s(?:\s*,\s*%s)*)?"                         # versions
+    r"(?:\s*;(?:(?!\s-)[^@;])*)?"                       # markers, which end where an option would begin
+    r"(?:\s+--hash[= ][a-z0-9]+:[0-9a-fA-F]+)*\Z" % (VERSION, VERSION))
+ARCHIVES = (".whl", ".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz", ".tar.xz", ".txz", ".tar.lz", ".tar.lzma")
+
+
+def now():
+    return time.time()
+
+
+def this_python():
+    return sys.executable
 
 
 class ProjectError(Exception):
@@ -80,7 +112,67 @@ def parse_project(text, home):
         raise ProjectError("MODEL_SETTING must be letters, figures and _, starting with a letter "
                            "or _: %r" % setting)
     return Project(prefix, requirements, imports, model_files, setting,
-                   settings.get("MODEL_HELP") or DEFAULT_HELP)
+                   settings.get("MODEL_HELP") or DEFAULT_HELP, parse_younger(settings.get("ALLOW_YOUNGER") or ""))
+
+
+def parse_younger(text):
+    """ALLOW_YOUNGER's entries, "name==version the reason" parted by ";", as (pin, reason) pairs."""
+    found = []
+    for entry in (part.strip() for part in text.split(";")):
+        if not entry:
+            continue
+        match = YOUNGER.match(entry)
+        if match is None:
+            raise ProjectError("ALLOW_YOUNGER must be name==version and then the reason, entries parted by ';': %r"
+                               % entry)
+        found.append((match.group(1), match.group(2)))
+    return tuple(found)
+
+
+def joined_lines(text):
+    """(number, line) of a requirements file as pip reads it: a line ending in a backslash goes on with the next."""
+    held, first = "", None
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.endswith("\\") and not COMMENT.match(line):
+            held, first = held + line[:-1], first or number
+            continue
+        yield first or number, held + line
+        held, first = "", None
+    if first:
+        yield first, held
+
+
+def files_named(path, number, line):
+    """What one requirements line may be, for its age to be known: nothing, a file of further lines (returned), or a
+    name with versions and markers; anything else is refused."""
+    line = COMMENT.sub("", line).strip()
+    if not line:
+        return []
+    if "://" not in line and "$" not in line:
+        further = FILE_LINE.match(line)
+        if further:
+            return [os.path.join(os.path.dirname(path), further.group(1))]
+        named = NAME_LINE.match(line)
+        if named and not named.group(1).lower().endswith(ARCHIVES):
+            return []
+    raise Failure("cannot tell the age of what line %d of %s installs: %r. prepare-venv takes only name[extras] "
+                  "versions ; markers lines, and -r and -c files of such lines" % (number, path, line), EXIT_USAGE)
+
+
+def vet_requirements(path, seen=None):
+    """Refuse a requirements file that could install something pip's date filter does not look at."""
+    seen = set() if seen is None else seen
+    if os.path.realpath(path) in seen:
+        return
+    seen.add(os.path.realpath(path))
+    try:
+        with open(path, encoding="utf-8-sig") as handle:
+            text = handle.read()
+    except (OSError, ValueError) as error:
+        raise Failure("cannot read the requirements file %s: %s" % (path, error), EXIT_USAGE) from None
+    for number, line in joined_lines(text):
+        for further in files_named(path, number, line):
+            vet_requirements(further, seen)
 
 
 def import_line(names):
@@ -148,25 +240,39 @@ class Failure(Exception):
         self.code = code
 
 
+def allowed_install(rest):
+    """Whether rest, what follows PIP_INSTALL, is one of the three things installed: the pinned pip, exact versions the
+    project excepts from the rule, or a requirements file under the date."""
+    if rest == [PIP_PIN]:
+        return True
+    if rest[:1] == ["--no-deps"]:
+        return len(rest) > 1 and all(EXACT.match(pin) for pin in rest[1:])
+    return len(rest) == 4 and rest[0] == "--uploaded-prior-to" and bool(STAMP.match(rest[1])) and rest[2] == "-r"
+
+
 def allowed(argv):
-    """Whether argv is one of the three programs prepare-venv may run."""
-    argv = list(argv)
-    return ((len(argv) == 5 and argv[1:4] == ["-m", "venv", "--system-site-packages"])
-            or (len(argv) == 6 and argv[1:5] == ["-m", "pip", "install", "-r"])
-            or (len(argv) == 3 and argv[1] == "-c" and argv[2].startswith("import ")
-                and all(is_module_name(name.strip())
-                        for name in argv[2][len("import "):].split(","))))
+    """Whether argv is one of the programs prepare-venv may run."""
+    rest = list(argv)[1:]
+    if rest[:2] == ["-m", "venv"]:
+        flags = rest[2:-1]
+        return len(rest) > 2 and flags in ([], ["--system-site-packages"]) and not rest[-1].startswith("-")
+    if rest[:len(PIP_INSTALL)] == PIP_INSTALL:
+        return allowed_install(rest[len(PIP_INSTALL):])
+    if rest == ["-m", "pip", "--version"]:
+        return True
+    return (len(rest) == 2 and rest[0] == "-c" and rest[1].startswith("import ")
+            and all(is_module_name(name.strip()) for name in rest[1][len("import "):].split(",")))
 
 
 def run_program(argv):
-    """(exit code, its output and errors together) of one of the three programs, given as an
-    argument list, never a shell line."""
+    """(exit code, its output and errors together) of one of the programs, given as an argument list, never a shell
+    line, with every pip config file switched off."""
     if not allowed(argv):
-        raise ValueError("prepare-venv runs only python3 -m venv, pip install -r and the import "
+        raise ValueError("prepare-venv runs only python3 -m venv, its own pip lines and the import "
                          "check, not %r" % (argv,))
     try:
         done = subprocess.run(list(argv), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, check=False)
+                              stderr=subprocess.STDOUT, check=False, env=dict(os.environ, PIP_CONFIG_FILE=os.devnull))
     except OSError as error:
         return 127, str(error)
     return done.returncode, done.stdout.decode("utf-8", "replace")
@@ -177,7 +283,7 @@ def progress(text):
 
 
 def last_lines(output):
-    return "".join("  %s\n" % line for line in output.strip().splitlines()[-5:])
+    return "".join("  %s\n" % shown.cut_line(line, LINE_AT_MOST) for line in output.strip().splitlines()[-5:])
 
 
 def run_or_fail(argv, advice):
@@ -241,26 +347,71 @@ def check_flags(project, path, model, conf, sets=()):
                       % path, EXIT_USAGE)
 
 
-def ensure_venv(venv, dry):
-    """The venv's python, made now with the python3 on PATH when DIR/bin/python is missing;
-    (its python, whether it is new)."""
+def has_python(venv):
+    return os.path.isfile(os.path.join(venv, "bin", "python"))
+
+
+def ensure_venv(venv, dry, python3, system=True):
+    """The venv's python, made now with python3 when DIR/bin/python is missing; (its python, whether it is new).
+    SYSTEM: whether it sees the machine's own packages."""
     python = os.path.join(venv, "bin", "python")
-    if os.path.isfile(python):
+    if has_python(venv):
         return python, False
-    python3 = shutil.which("python3")
     if python3 is None:
         raise Failure("no python3 on PATH to make the venv with; install Python 3 or put it on "
                       "PATH")
     if dry:
         print("Would make the venv at %s" % venv)
         return python, True
-    run_or_fail([python3, "-m", "venv", "--system-site-packages", venv],
+    run_or_fail([python3, "-m", "venv", *(["--system-site-packages"] if system else []), venv],
                 "Fix that (the venv module and pip must work on this machine) and run again")
     progress("made the venv at %s" % venv)
     return python, True
 
 
-def ensure_packages(python, venv, requirements, imports, dry, fresh):
+def pip_version(python, venv):
+    """The (major, minor) of the venv's pip. A venv whose making failed half-way has bin/python and no pip that
+    answers, which nothing here can mend: it is moved away by hand."""
+    code, output = run_program([python, "-m", "pip", "--version"])
+    if code != 0:
+        raise Failure("the venv at %s was left half-made: its pip does not answer; its last lines:\n%sMove it away and "
+                      "run again:\n  mv %s %s" % (venv, last_lines(output), shlex.quote(venv),
+                                                   shlex.quote(venv + ".half-made")))
+    found = re.search(r"^pip (\d+)\.(\d+)", output, re.MULTILINE)
+    if found is None:
+        raise Failure("cannot tell the version of pip in %s, so nothing was installed; its last lines:\n%s"
+                      % (venv, last_lines(output).rstrip("\n")))
+    return int(found.group(1)), int(found.group(2))
+
+
+def exceptions(younger):
+    return "; ".join("%s (%s)" % entry for entry in younger)
+
+
+def install(python, venv, requirements, younger):
+    """The requirements into the venv, nothing younger than DAYS but the exceptions YOUNGER names."""
+    pip = [python, *PIP_INSTALL]
+    if pip_version(python, venv) < PIP_KNOWS:
+        run_or_fail(pip + [PIP_PIN], "Fix that (the network, or a Python older than 3.9 in the venv) and run again; "
+                    "the venv is kept")
+        progress("updated pip in the venv to %s, which can tell how old a package is" % PIP_PIN.partition("==")[2])
+    kept = ("Fix that (the network, a package's build needs, or a version younger than seven days: see ALLOW_YOUNGER) "
+            "and run again; the venv is kept")
+    if younger:
+        run_or_fail(pip + ["--no-deps", *(pin for pin, _ in younger)], kept)
+        progress("installed without the seven-day rule, as %s allows: %s" % (PROJECT_FILE, exceptions(younger)))
+    cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now() - DAYS * 86400))
+    run_or_fail(pip + ["--uploaded-prior-to", cutoff, "-r", requirements], kept)
+    progress("installed the packages in %s into %s" % (requirements, venv))
+
+
+def would_install(venv, requirements, younger):
+    print("Would install the packages in %s into %s" % (requirements, venv))
+    if younger:
+        print("Would install without the seven-day rule, as %s allows: %s" % (PROJECT_FILE, exceptions(younger)))
+
+
+def ensure_packages(python, venv, requirements, imports, younger, dry, fresh):
     """Install the requirements when the venv cannot import the modules, and check again after.
     A venv a dry run has not made cannot be asked, and would need them."""
     line = import_line(imports)
@@ -269,12 +420,10 @@ def ensure_packages(python, venv, requirements, imports, dry, fresh):
         if code == 0:
             return
     if dry:
-        print("Would install the packages in %s into %s" % (requirements, venv))
+        would_install(venv, requirements, younger)
         return
-    run_or_fail([python, "-m", "pip", "install", "-r", requirements],
-                "Fix that (the network, or a package's build needs) and run again; the venv is "
-                "kept")
-    progress("installed the packages in %s into %s" % (requirements, venv))
+    vet_requirements(requirements)
+    install(python, venv, requirements, younger)
     code, output = run_program([python, "-c", line])
     if code != 0:
         raise Failure("the packages in %s are installed in %s, but `%s` still fails; its last "
@@ -343,17 +492,22 @@ def ensure_tmpdir(tmpdir, dry):
 
 def parse(argv):
     parser = argparse.ArgumentParser(
-        prog=PROG,
+        prog=PROG, allow_abbrev=False,
         description="Prepare a project's venv for the Linux device shell, outside its checkout: make "
                     "or reuse the venv, install the project's packages when they do not import, "
                     "write the model folder into the project's config, check the model's files, "
                     "and print the export lines for eval. The project's own details are in "
-                    "prepare-venv.conf in its checkout (README, \"prepare-venv\").")
-    parser.add_argument("--project", required=True, metavar="DIR",
+                    "prepare-venv.conf in its checkout (README, \"prepare-venv\"). Nothing younger than "
+                    "seven days is installed. With --requirements instead of --project: a plain venv and "
+                    "that file's packages, by the same rule.")
+    parser.add_argument("--project", metavar="DIR",
                         help="the project's checkout: where its prepare-venv.conf is, and what "
                              "the venv must not be inside")
+    parser.add_argument("--requirements", metavar="FILE",
+                        help="instead of --project: a requirements file, installed into a plain venv made by the "
+                             "python that runs this (ALLOW_YOUNGER from a prepare-venv.conf beside it)")
     parser.add_argument("--venv", required=True, metavar="DIR",
-                        help="the venv to make or reuse, outside the checkout")
+                        help="the venv to make or reuse (with --project, outside the checkout)")
     parser.add_argument("--model", metavar="DIR",
                         help="the model folder, when prepare-venv.conf names model files or a "
                              "model setting")
@@ -372,7 +526,44 @@ def parse(argv):
     return parser.parse_args(argv)
 
 
+def read_younger(folder):
+    """ALLOW_YOUNGER of the prepare-venv.conf in folder, none when there is no file."""
+    path = os.path.join(folder, PROJECT_FILE)
+    if not os.path.exists(path):
+        return ()
+    try:
+        with open(path, encoding="utf-8") as handle:
+            settings = config.parse_conf(handle.read(), os.path.expanduser("~"))
+        return parse_younger(settings.get("ALLOW_YOUNGER") or "")
+    except (OSError, ValueError, config.ConfigError, ProjectError) as error:
+        raise Failure("%s cannot be used: %s" % (path, error), EXIT_USAGE) from None
+
+
+def prepare_requirements(args):
+    """The claw's one line: a plain venv made by the python that runs this, its requirements installed by the same
+    rule. No project file is needed, and the venv may lie in the checkout."""
+    for flag, given in (("--model", args.model), ("--conf", args.conf), ("--set", args.sets or None),
+                        ("--tmpdir", args.tmpdir)):
+        if given is not None:
+            raise Failure("%s does not go with --requirements" % flag, EXIT_USAGE)
+    requirements, venv = os.path.abspath(args.requirements), os.path.abspath(args.venv)
+    if not os.path.isfile(requirements):
+        raise Failure("the requirements file %s does not exist" % requirements, EXIT_USAGE)
+    younger = read_younger(os.path.dirname(requirements))
+    vet_requirements(requirements)
+    python, _ = ensure_venv(venv, args.dry_run, this_python(), system=False)
+    if args.dry_run:
+        would_install(venv, requirements, younger)
+    else:
+        install(python, venv, requirements, younger)
+    return EXIT_OK
+
+
 def prepare(args):
+    if (args.project is None) == (args.requirements is None):
+        raise Failure("give --project or --requirements, one of the two", EXIT_USAGE)
+    if args.requirements is not None:
+        return prepare_requirements(args)
     checkout, venv = os.path.abspath(args.project), os.path.abspath(args.venv)
     model = os.path.abspath(args.model) if args.model is not None else None
     conf = os.path.abspath(args.conf) if args.conf is not None else None
@@ -394,8 +585,10 @@ def prepare(args):
     if not os.path.isfile(requirements):
         raise Failure("the requirements file %s, named by REQUIREMENTS in %s, does not exist"
                       % (requirements, PROJECT_FILE), EXIT_USAGE)
-    python, fresh = ensure_venv(venv, args.dry_run)
-    ensure_packages(python, venv, requirements, project.imports, args.dry_run, fresh)
+    if not has_python(venv):
+        vet_requirements(requirements)      # refused before anything is made
+    python, fresh = ensure_venv(venv, args.dry_run, shutil.which("python3"))
+    ensure_packages(python, venv, requirements, project.imports, project.younger, args.dry_run, fresh)
     pairs = ([(project.model_setting, model)] if project.model_setting else []) + sets
     if pairs:
         ensure_conf(conf, pairs, args.dry_run)
