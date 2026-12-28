@@ -2,6 +2,7 @@
 and prints each message whole, and claims one only once it is out."""
 import json
 import os
+import pathlib
 import subprocess
 import sys
 
@@ -10,8 +11,6 @@ from conftest import HOSTILE, NOW, every_file, files_in
 from job_helpers import COMMAND
 
 from lobstertools import shown
-
-waiting = pytest.mark.xfail(strict=True, reason="waiting for the code")
 
 
 @pytest.fixture
@@ -47,9 +46,11 @@ def md(*ids):
     return sorted(i + ".md" for i in ids)
 
 
-@waiting
-def test_take_claims_and_prints_each_message_whole_the_oldest_first(pond, root):
-    first, second = pond.send("Zed, sent first"), pond.send("Second")
+def test_take_claims_and_prints_each_message_whole_the_oldest_first(pond, root, monkeypatch):
+    monkeypatch.setenv("LOBSTER_MAIL_NOW", "2026-10-10T09:59:00+01:00")
+    first = pond.send("Zed, sent first")
+    monkeypatch.setenv("LOBSTER_MAIL_NOW", NOW)
+    second = pond.send("Second")
     before = every_file(root)
     code, out, err = pond.take()
     assert (code, err) == (0, "")
@@ -64,7 +65,6 @@ def test_take_claims_and_prints_each_message_whole_the_oldest_first(pond, root):
     assert every_file(root) == before
 
 
-@waiting
 def test_a_message_is_claimed_only_after_it_has_been_printed(pond, monkeypatch):
     pond.send("One", body="the first body\n"), pond.send("Two", body="the second body\n")
     real, printed = os.rename, []
@@ -80,14 +80,13 @@ def test_a_message_is_claimed_only_after_it_has_been_printed(pond, monkeypatch):
     assert "the second body" in printed[1]
 
 
-@waiting
 def test_output_that_cannot_be_written_claims_nothing(pond, root, tmp_path):
     first = pond.send("One")
     read_end, write_end = os.pipe()
     os.close(read_end)
     env = dict(os.environ, HOME=str(tmp_path / "home"), LOBSTER_MAIL_NOW=NOW)
     try:
-        done = subprocess.run([sys.executable, str(COMMAND.parent / "lobster-mail"), "wait", "--take", "--root",
+        done = subprocess.run([sys.executable, str(pathlib.Path(COMMAND).parent / "lobster-mail"), "wait", "--take", "--root",
                                str(root), "--as", "b", "--session", "mac"], check=False, stdout=write_end,
                               stderr=subprocess.PIPE, env=env, timeout=30)
     finally:
@@ -98,7 +97,6 @@ def test_output_that_cannot_be_written_claims_nothing(pond, root, tmp_path):
     assert pond.box("new") == md(first) and pond.box("open") == []
 
 
-@waiting
 def test_this_mailboxs_own_handover_is_listed_and_left(pond):
     own = pond.send("Handover", sender="b")
     other = pond.send("Request")
@@ -108,7 +106,6 @@ def test_this_mailboxs_own_handover_is_listed_and_left(pond):
     assert own in out and "left in new/ for the next session" in out
 
 
-@waiting
 def test_only_the_own_handover_claims_nothing_and_says_not_to_wait_again(pond):
     own = pond.send("Handover", sender="b")
     code, out, _ = pond.take()
@@ -116,7 +113,6 @@ def test_only_the_own_handover_claims_nothing_and_says_not_to_wait_again(pond):
     assert "do not claim it, and do not wait again" in out and "is claimed" not in out
 
 
-@waiting
 def test_with_from_only_that_senders_mail_is_claimed(pond):
     other = pond.send("Not for now", sender="c")
     wanted = pond.send("Wanted")
@@ -126,7 +122,6 @@ def test_with_from_only_that_senders_mail_is_claimed(pond):
     assert "1 other message is waiting, not from a; left unclaimed" in out
 
 
-@waiting
 @pytest.mark.parametrize("then_taken", [True, False])
 def test_a_duty_gone_while_waiting_claims_nothing(pond, then_taken):
     sent = []
@@ -144,7 +139,6 @@ def test_a_duty_gone_while_waiting_claims_nothing(pond, then_taken):
     assert pond.box("new") == md(*sent) and pond.box("open") == [] and "the first" not in out
 
 
-@waiting
 def test_a_very_long_message_is_cut_and_left_in_new_with_its_path(pond, root):
     body = "".join("line %d of a long one\n" % n for n in range(1000))
     long_one, short = pond.send("Long", body=body), pond.send("Short", body="short body\n")
@@ -158,7 +152,6 @@ def test_a_very_long_message_is_cut_and_left_in_new_with_its_path(pond, root):
     assert "-- claimed: %s" % long_one not in out
 
 
-@waiting
 def test_a_message_claimed_by_another_meanwhile_is_said_and_the_rest_are_claimed(pond, root, monkeypatch):
     first, second = pond.send("One"), pond.send("Two")
     real = os.rename
@@ -175,7 +168,6 @@ def test_a_message_claimed_by_another_meanwhile_is_said_and_the_rest_are_claimed
     assert "-- claimed: %s is in open/" % second in out
 
 
-@waiting
 def test_a_body_that_does_not_match_its_hash_is_claimed_and_said(pond, root):
     first = pond.send("One", body="as sent\n")
     path = root / "b" / "new" / (first + ".md")
@@ -185,7 +177,6 @@ def test_a_body_that_does_not_match_its_hash_is_claimed_and_said(pond, root):
     assert "altered" in out and pond.box("open") == md(first)
 
 
-@waiting
 def test_a_file_put_there_by_hand_is_printed_and_claimed(pond, root):
     (root / "b" / "new" / "note.md").write_bytes(b"From: me\n\nJust a note.")
     code, out, _ = pond.take()
@@ -193,7 +184,6 @@ def test_a_file_put_there_by_hand_is_printed_and_claimed(pond, root):
     assert pond.box("open") == ["note.md"]
 
 
-@waiting
 def test_a_gathering_claims_all_that_came_in_its_time(pond):
     ids = []
     pond.at(5, lambda: ids.append(pond.send("First")))
@@ -203,7 +193,6 @@ def test_a_gathering_claims_all_that_came_in_its_time(pond):
     assert pond.box("open") == md(*ids) and len(ids) == 2
 
 
-@waiting
 def test_an_urgent_message_ends_the_gathering_and_is_claimed(pond):
     ids = []
     pond.at(5, lambda: ids.append(pond.send("Now", "--urgent")))
@@ -212,7 +201,6 @@ def test_an_urgent_message_ends_the_gathering_and_is_claimed(pond):
     assert "URGENT: Now" in out
 
 
-@waiting
 def test_at_eager_pace_it_says_to_report_at_once(pond):
     assert pond.run("pace", "eager")[0] == 0
     pond.send("One")
@@ -220,7 +208,6 @@ def test_at_eager_pace_it_says_to_report_at_once(pond):
     assert "is claimed: report it at once, even in the middle of a task" in out
 
 
-@waiting
 def test_take_with_json_is_refused_and_nothing_is_taken(pond, root):
     first = pond.send("One")
     code, out, err = pond.take("--json")
@@ -236,7 +223,6 @@ def test_a_shortened_take_is_refused(pond):
 
 # done with several ids
 
-@waiting
 def test_done_closes_several_one_line_each(pond):
     first, second = pond.send("One"), pond.send("Two")
     assert pond.run("ack", first)[0] == 0
@@ -246,7 +232,6 @@ def test_done_closes_several_one_line_each(pond):
     assert pond.box("done") == md(first, second)
 
 
-@waiting
 def test_done_names_a_wrong_id_and_closes_the_others(pond):
     first, second = pond.send("One"), pond.send("Two")
     code, out, err = pond.run("done", first, "no-such-thing", second)
@@ -256,7 +241,6 @@ def test_done_names_a_wrong_id_and_closes_the_others(pond):
     assert pond.box("done") == md(first, second)
 
 
-@waiting
 def test_done_takes_an_id_given_twice_once(pond):
     first = pond.send("One")
     assert pond.run("done", first, first) == (0, "Done %s: new/ -> done/\n  %s\n" % (
@@ -268,7 +252,6 @@ def pond_path(pond, id_):
     return next(entry["path"] for entry in json.loads(out) if entry["id"] == id_)
 
 
-@waiting
 def test_done_dry_run_with_several_moves_nothing(pond):
     first, second = pond.send("One"), pond.send("Two")
     code, out, _ = pond.run("done", first, second, "--dry-run")
@@ -277,7 +260,6 @@ def test_done_dry_run_with_several_moves_nothing(pond):
     assert pond.box("new") == md(first, second) and pond.box("done") == []
 
 
-@waiting
 def test_done_json_with_several_is_a_list(pond):
     first = pond.send("One")
     code, out, err = pond.run("done", first, "no-such-thing", "--json")
@@ -288,7 +270,6 @@ def test_done_json_with_several_is_a_list(pond):
     assert result[1]["code"] == 3 and "no message" in result[1]["error"]
 
 
-@waiting
 def test_done_goes_on_after_a_move_that_fails(pond, monkeypatch):
     first, second = pond.send("One"), pond.send("Two")
     real = os.rename
