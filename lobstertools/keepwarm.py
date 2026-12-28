@@ -166,6 +166,8 @@ def decide(scan, now):
 
 
 READINGS = os.path.join(".bernstein", "usage-readings.jsonl")
+OTHER_ACCOUNT = ("keep-warm: CLAUDE_CONFIG_DIR is %s, not the first Claude account's folder, and the allowance readings are "
+                 "that account's alone: no stop at 100%% here.")
 Reading = collections.namedtuple("Reading", "time time_at weekly resets resets_at")
 
 
@@ -176,6 +178,16 @@ def readings_path(home):
     except config.ConfigError:
         conf = {}
     return conf.get("USAGE_READINGS") or os.path.join(home, READINGS)
+
+
+def not_the_first_account(env, home):
+    """The line to say when this session is on an account other than the first, else None. The readings file holds the
+    first account's figures alone (bernstein-tools' README) and its lines name no account, so another account's week is
+    not known here and is not judged by them."""
+    folder = config.claude_folder(env, home)
+    if os.path.realpath(folder) == os.path.realpath(os.path.join(home, ".claude")):
+        return None
+    return OTHER_ACCOUNT % folder
 
 
 def as_reading(line):
@@ -294,14 +306,16 @@ def readings_words(path, reading, why, at):
         PROG, path, when, reading.weekly, reading.resets, end)
 
 
-def dry_run(path, scan, readings, found):
+def dry_run(path, scan, other, readings):
+    """OTHER is the line for another account than the first, whose readings file is then not opened."""
     moment = now()
     real = scan.last_real if scan.last_real is not None else scan.last_request
     print("%s: transcript %s" % (PROG, path))
     print("%s: last request %s (%s)" % (PROG, stamp(scan.last_request), ago(scan.last_request, moment)))
     print("%s: last real turn %s (%s)" % (PROG, stamp(real), ago(real, moment)))
-    print(readings_words(readings, found[0], found[1], moment))
-    print("%s: %s" % (PROG, would(judge(scan, found[0], moment))))
+    reading, why = (None, None) if other else newest_reading(readings)
+    print(other or readings_words(readings, reading, why, moment))
+    print("%s: %s" % (PROG, would(judge(scan, reading, moment))))
     return EXIT_OK
 
 
@@ -320,6 +334,8 @@ exit 5  the weekly allowance is used up: the newest reading in the readings file
         ~/.lobster-tools.conf, default ~/.bernstein/usage-readings.jsonl) shows weekly 100 or more and its
         week not over; prints a line to tell Squirrel, and do not start it again until the week resets.
         No file, an empty or an unreadable one, or no reading that parses: it carries on as before.
+        The first Claude account only, since the readings are its own: where CLAUDE_CONFIG_DIR names
+        another folder than ~/.claude there is no exit 5, and a first line says so.
 
 A real turn is one a person or a peer began, or a wake in which the session made a tool call other than
 starting keep-warm again (a Bash call running this program by its own path).
@@ -347,11 +363,14 @@ def main(argv=None):
         look()
         if scan.last_request is None:
             raise CannotRead("the transcript holds no request yet")
-        readings = readings_path(home)
+        other = not_the_first_account(os.environ, home)
+        readings = None if other else readings_path(home)
         if args.dry_run:
-            return dry_run(path, scan, readings, newest_reading(readings))
+            return dry_run(path, scan, other, readings)
+        if other:
+            print(other, flush=True)
         while True:
-            reading = newest_reading(readings)[0]
+            reading = None if other else newest_reading(readings)[0]
             verdict = judge(scan, reading, now())
             if verdict == "used":
                 print("\n".join(used_lines(reading.time, reading.resets)))

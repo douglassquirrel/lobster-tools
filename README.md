@@ -3027,6 +3027,11 @@ has ended is ignored. No file, an empty one, an unreadable one, or none that par
 It reads only the end of the file, a block at a time, and never writes it. The reading is up to two hours old, so
 a few wasted wakes past 100% can happen; it does not use `conduct usage`'s estimate of now.
 
+**On any account but the first there is no exit 5** (since 28 December 2026). The readings are the first account's
+alone and their lines name no account, so where `CLAUDE_CONFIG_DIR` names another folder than `~/.claude`,
+`keep-warm` does not open the file and says so in a first line: `keep-warm: CLAUDE_CONFIG_DIR is FOLDER, not the
+first Claude account's folder, and the allowance readings are that account's alone: no stop at 100% here.`
+
 **Stop it before the handover.** The app does not archive a session that has a command still running.
 `lobster-mail start` prints, at every start, resume and clear, a step 5 saying to run `keep-warm` in the
 background unless it already is. `conduct` and podium can tell it from work by the running program's
@@ -3492,3 +3497,6 @@ instead: `tests/tier2/git_in_process.py` does so for `git`, and only the tests m
 It took this suite from 96 to 35 seconds.
 - 28 December 2026: `lobster-mail wait --take` claims what it wakes for and prints each message whole, so a session
   wakes with its mail in hand; without `--take`, `wait` is as before. `lobster-mail done` takes several ids in one call.
+- 28 December 2026: `keep-warm` on a Claude account other than the first no longer stops (exit 5) when the first
+  account's week is used up. It has no stop at 100% there at all, and says so in a line: watch that account's figure
+  another way.

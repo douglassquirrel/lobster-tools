@@ -495,7 +495,6 @@ def no_bar(folder):
             "that account's alone: no stop at 100%% here." % folder)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_on_another_account_the_first_ones_full_week_does_not_stop_it(desk, monkeypatch):
     folder = other_account(desk, monkeypatch)
     desk.time = 20
@@ -507,7 +506,6 @@ def test_on_another_account_the_first_ones_full_week_does_not_stop_it(desk, monk
     assert "used up" not in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_dry_run_on_another_account_says_the_readings_are_not_its_own(desk, monkeypatch):
     folder = other_account(desk, monkeypatch)
     desk.time = 10 * MIN
