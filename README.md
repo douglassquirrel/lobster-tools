@@ -723,7 +723,8 @@ lobster-mail --help; lobster-mail <verb> --help
   prints it; nothing new: exit 5 with the duty kept, so a script or a scheduled check-in tells
   mail from none by the exit code alone. What both say to do next follows the pace: at eager,
   report mail at once and check in again after the next step; at relaxed, check again at the end
-  of the next turn; at normal, as shown here.
+  of the next turn; at normal, as shown here. A `checkin` is also a newer watch: typed between two steps while the
+  session's own `wait --take` runs, it ends that one (exit 3), so start the watch again after it.
   ```
   $ ./lobster-mail checkin --as video-tools --session device
   Duty for video-tools taken by device at 2026-10-11T17:55:55Z
