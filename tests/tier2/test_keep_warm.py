@@ -477,3 +477,49 @@ def test_dry_run_says_when_the_file_cannot_be_read(desk):
 def test_help_names_exit_5_and_the_setting(desk):
     out = desk.run("--help")[1]
     assert "exit 5" in out and "USAGE_READINGS" in out and "not used" not in out
+
+
+# gardener's Request 112, the first fault: the readings file is the first account's alone
+
+def other_account(desk, monkeypatch, name=".claude-second"):
+    """This session on another account, its transcript in that account's folder."""
+    folder = desk.home / name
+    desk.path = folder / "projects" / "-invented-garden" / (ID + ".jsonl")
+    desk.transcript(human(0), reply(10))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(folder))
+    return folder
+
+
+def no_bar(folder):
+    return ("keep-warm: CLAUDE_CONFIG_DIR is %s, not the first Claude account's folder, and the allowance readings are "
+            "that account's alone: no stop at 100%% here." % folder)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_on_another_account_the_first_ones_full_week_does_not_stop_it(desk, monkeypatch):
+    folder = other_account(desk, monkeypatch)
+    desk.time = 20
+    readings(desk, reading(0, 100))
+    code, out, err = desk.run()
+    assert (code, err) == (0, "") and desk.sleeps
+    lines = out.splitlines()
+    assert lines[0] == no_bar(folder) and lines[1].startswith("Keep-warm: quiet 50 minutes.")
+    assert "used up" not in out
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_dry_run_on_another_account_says_the_readings_are_not_its_own(desk, monkeypatch):
+    folder = other_account(desk, monkeypatch)
+    desk.time = 10 * MIN
+    readings(desk, reading(0, 100))
+    out = desk.run("--dry-run")[1]
+    assert no_bar(folder) in out and "would wait" in out and "weekly" not in out
+
+
+@pytest.mark.parametrize("name", [".claude", ".claude/"])
+def test_the_variable_naming_the_first_accounts_folder_changes_nothing(desk, monkeypatch, name):
+    desk.transcript(human(0), reply(10))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(desk.home) + "/" + name)
+    desk.time = 20
+    readings(desk, reading(0, 100))
+    assert desk.run() == (5, USED, "")
