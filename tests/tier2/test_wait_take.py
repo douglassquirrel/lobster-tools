@@ -286,7 +286,6 @@ def test_done_goes_on_after_a_move_that_fails(pond, monkeypatch):
     assert pond.box("new") == md(first) and pond.box("done") == md(second)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_when_nothing_was_left_to_claim_it_still_says_to_wait_again(pond, monkeypatch):
     pond.send("One")
     real = os.rename

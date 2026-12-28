@@ -1426,7 +1426,9 @@ def report_taken(args, box, found, level, others):
         print((TAKEN_EAGER if level == "eager" else TAKEN) % box.name)
     elif left:
         print((ARRIVED_EAGER if level == "eager" else ARRIVED) % (box.name, "wait"))
-    elif own and len(own) == len(found):
+    elif len(own) < len(found):
+        print("Nothing was claimed by this run; see above, then wait again.")
+    else:
         print(OWN_HANDOVER % "wait")
     return code
 
