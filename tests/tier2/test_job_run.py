@@ -3,7 +3,6 @@
 import os
 import shlex
 
-import pytest
 from job_helpers import COMMAND, NOW, STUB, dead_pid
 
 HOSTILE = ["$(rm -rf /)", "`x`", "\\", '"q"', "'q'", "</script>", "café 日本", "a\nb", "-x", ""]
