@@ -21,6 +21,8 @@ import ast
 import pathlib
 import re
 
+import pytest
+
 PACKAGE = pathlib.Path(__file__).resolve().parents[2]
 SOURCES = (sorted((PACKAGE / "lobstertools").glob("*.py"))
            + [PACKAGE / "lobster-mail", PACKAGE / "session-check", PACKAGE / "prepare-venv", PACKAGE / "fetch-deb",
@@ -183,26 +185,42 @@ def test_run_git_keeps_to_the_reading_verbs():
                                  "rev-list", "count-objects", "cat-file")       # "Settled" 98
 
 
+PIP = ["/v/bin/python", "-m", "pip", "--isolated", "install", "--index-url", "https://pypi.org/simple"]
 ALLOWED = [["/usr/bin/python3", "-m", "venv", "--system-site-packages", "/v"],
-           ["/v/bin/python", "-m", "pip", "install", "-r", "/p/requirements.txt"],
+           ["/usr/bin/python3", "-m", "venv", "/v"],
+           ["/v/bin/python", "-m", "pip", "--version"],
+           [*PIP, "pip==26.0.1"],
+           [*PIP, "--no-deps", "numpy==2.9.1", "wheel==1.0"],
+           [*PIP, "--uploaded-prior-to", "2026-12-21T07:30:00Z", "-r", "/p/requirements.txt"],
            ["/v/bin/python", "-c", "import numpy, PIL.Image"]]
 REFUSED = [["rm", "-rf", "/"],
            ["/v/bin/python", "-c", "print(1)"],
            ["/v/bin/python", "-c", "import os; os.system('x')"],
            ["/v/bin/python", "-m", "pip", "uninstall", "-y", "numpy"],
            ["/v/bin/python", "-m", "pip", "install", "numpy"],
-           ["/v/bin/python", "-m", "pip", "install", "-r", "/p/r.txt", "--extra"],
+           ["/v/bin/python", "-m", "pip", "install", "-r", "/p/r.txt"],
+           [*PIP, "-r", "/p/r.txt"],
+           [*PIP, "--uploaded-prior-to", "2026-12-21T07:30:00Z", "-r", "/p/r.txt", "--extra"],
+           [*PIP, "--uploaded-prior-to", "tomorrow", "-r", "/p/r.txt"],
+           [*PIP, "numpy"],
+           [*PIP, "pip==26.3"],
+           [*PIP, "--no-deps"],
+           [*PIP, "--no-deps", "numpy"],
+           [*PIP, "--no-deps", "--index-url==1"],
+           ["/v/bin/python", "-m", "pip", "--isolated", "install", "--index-url", "https://example.org/simple", "pip==26.0.1"],
            ["/usr/bin/python3", "-m", "venv", "--clear", "/v"],
            ["/usr/bin/python3", "-m", "venv", "--system-site-packages", "/v", "/w"],
            ["/v/bin/python", "script.py"]]
 
 
-def test_run_program_takes_only_the_three_argument_lists():
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_run_program_takes_only_its_own_argument_lists():
     from lobstertools import prepare
-    assert [prepare.allowed(argv) for argv in ALLOWED] == [True, True, True]
+    assert [prepare.allowed(argv) for argv in ALLOWED] == [True] * len(ALLOWED)
     assert [prepare.allowed(argv) for argv in REFUSED] == [False] * len(REFUSED)
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_run_program_refuses_anything_else_before_running_it():
     from lobstertools import prepare
     for argv in REFUSED:
