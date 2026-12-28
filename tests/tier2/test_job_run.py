@@ -3,6 +3,7 @@
 import os
 import shlex
 
+import pytest
 from job_helpers import COMMAND, NOW, STUB, dead_pid
 
 HOSTILE = ["$(rm -rf /)", "`x`", "\\", '"q"', "'q'", "</script>", "café 日本", "a\nb", "-x", ""]
@@ -195,3 +196,15 @@ def test_under_secrets_run_job_run_is_refused_before_a_job_is_taken(scene, monke
     assert err == ("job: under secrets run no job is run, since what it prints would be written to disk unmasked; put secrets run "
                    "inside the job: job add -- secrets run SET -- COMMAND, then job run\n")
     assert scene.ids("waiting") == ["0001"] and scene.ids("running") == [] and scene.log() == []
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_refusal_under_secrets_run_gives_lines_that_run_as_they_stand(scene, monkeypatch):
+    monkeypatch.setenv("LOBSTER_SECRETS_RUN", "1")
+    top = str(scene.tmp / "my jobs")
+    code, out, err = scene.run("run", "--queue", "gpu", "--dir", top)
+    assert (code, out) == (2, "")
+    job, secrets = shlex.quote(COMMAND), shlex.quote(os.path.join(os.path.dirname(COMMAND), "secrets"))
+    where = "--queue gpu --dir %s" % shlex.quote(top)
+    assert err.endswith("put secrets run inside the job: %s add %s -- %s run SET -- COMMAND, then %s run %s\n"
+                        % (job, where, secrets, job, where))
