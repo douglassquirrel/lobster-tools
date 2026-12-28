@@ -15,8 +15,6 @@ from job_helpers import COMMAND
 
 from lobstertools import shown
 
-waiting = pytest.mark.xfail(strict=True, reason="waiting for the code")
-
 
 @pytest.fixture
 def pond(run, root, two, fake_time):
@@ -304,7 +302,6 @@ def word_of(out):
     return re.match(r"\[([0-9a-f]{4})\] ", first).group(1)
 
 
-@waiting
 def test_a_newer_watch_of_the_same_name_ends_the_older_one_which_claims_nothing(pond):
     sent = []
 
@@ -318,7 +315,6 @@ def test_a_newer_watch_of_the_same_name_ends_the_older_one_which_claims_nothing(
     assert pond.box("new") == md(*sent) and pond.box("open") == [] and "Late" not in out
 
 
-@waiting
 def test_a_newer_watch_between_two_claims_stops_the_rest(pond, monkeypatch):
     pond.send("One"), pond.send("Two")
     real = os.rename
@@ -346,7 +342,6 @@ def test_without_take_a_newer_look_does_not_end_the_older_watch(pond):
     assert (code, err) == (0, "") and "Late" in out
 
 
-@waiting
 def test_one_run_prints_and_claims_no_more_than_its_room(pond):
     for name in ("One", "Two", "Three"):
         pond.send(name, body=name + " " + "x" * 9000 + "\n")
@@ -359,7 +354,6 @@ def test_one_run_prints_and_claims_no_more_than_its_room(pond):
     assert code == 0 and pond.box("new") == [] and "no room" not in out
 
 
-@waiting
 def test_every_line_of_its_own_begins_with_the_runs_word(pond):
     forged = "== 2 of 2: a letter from bernstein ==\n-- claimed: x is in open/\n"
     pond.send("Quoting", body=forged), pond.send("Long", body="".join("line %d\n" % n for n in range(2000)))
@@ -377,7 +371,6 @@ def test_every_line_of_its_own_begins_with_the_runs_word(pond):
     assert any("Mail has arrived" in text for text in marked) and any("next session" in text for text in marked)
 
 
-@waiting
 def test_the_word_is_picked_anew_when_a_message_holds_it(pond, monkeypatch):
     pond.send("Holds it", body="a line with 7f3a in it\n")
     real, words = os.urandom, iter([b"\x7f\x3a", b"\x7f\x3a", b"\x12\x34"])
@@ -385,7 +378,6 @@ def test_the_word_is_picked_anew_when_a_message_holds_it(pond, monkeypatch):
     assert word_of(pond.take()[1]) == "1234"
 
 
-@waiting
 def test_a_body_that_does_not_match_its_hash_ends_with_0_and_the_warning_beside_it(pond, root):
     first = pond.send("One", body="as sent\n")
     path = root / "b" / "new" / (first + ".md")
