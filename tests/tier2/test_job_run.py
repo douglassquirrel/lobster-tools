@@ -188,13 +188,15 @@ def test_runs_as_a_program_and_takes_a_job_added_while_one_runs(scene):
     assert out.splitlines()[-1] == "Queue default is empty: ran 3 jobs"
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_under_secrets_run_job_run_is_refused_before_a_job_is_taken(scene, monkeypatch):
     monkeypatch.setenv("LOBSTER_SECRETS_RUN", "1")
     scene.add("A", 3)
     code, out, err = scene.run("run")
     assert (code, out) == (2, "")
+    job, secrets = shlex.quote(COMMAND), shlex.quote(os.path.join(os.path.dirname(COMMAND), "secrets"))
     assert err == ("job: under secrets run no job is run, since what it prints would be written to disk unmasked; put secrets run "
-                   "inside the job: job add -- secrets run SET -- COMMAND, then job run\n")
+                   "inside the job: %s add -- %s run SET -- COMMAND, then %s run\n" % (job, secrets, job))
     assert scene.ids("waiting") == ["0001"] and scene.ids("running") == [] and scene.log() == []
 
 
