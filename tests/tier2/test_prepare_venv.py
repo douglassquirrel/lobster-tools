@@ -96,7 +96,7 @@ class Scene:
         return [self.python, "-m", "pip", "--isolated", "install", "--index-url", "https://pypi.org/simple",
                 "--uploaded-prior-to", CUTOFF, "-r", str(self.project / requirements)]
 
-    def installing(self, upgrade=True, requirements="requirements-linux.txt"):
+    def installing(self, upgrade=False, requirements="requirements-linux.txt"):
         """The calls between the two import checks: pip asked its version, brought up to date, then told to install."""
         newer = [[self.python, "-m", "pip", "--isolated", "install", "--index-url", "https://pypi.org/simple",
                   "pip==26.0.1"]] if upgrade else []
@@ -110,6 +110,7 @@ class Scene:
 def scene(tmp_path, monkeypatch):
     monkeypatch.setattr(prepare, "now", lambda: NOW, raising=False)
     s = Scene(tmp_path)
+    s.mark("pip-version", "26.0.1")     # an up-to-date pip: the age tests start from an old one
     bin_ = tmp_path / "bin"
     bin_.mkdir()
     os.symlink(str(STUB), str(bin_ / "python3"))
@@ -138,7 +139,6 @@ def lines(text):
 
 # The first run and the second.
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_first_run_makes_the_venv_installs_writes_the_config_and_prints_the_lines(scene):
     scene.model_in_place()
     code, out, err = run(*scene.flags())
@@ -147,7 +147,6 @@ def test_the_first_run_makes_the_venv_installs_writes_the_config_and_prints_the_
                              scene.import_call()]
     assert lines(err) == [
         "prepare-venv: made the venv at %s" % scene.venv,
-        "prepare-venv: updated pip in the venv to 26.0.1, which can tell how old a package is",
         "prepare-venv: installed the packages in %s into %s"
         % (scene.project / "requirements-linux.txt", scene.venv),
         "prepare-venv: wrote %s" % scene.conf]
@@ -165,7 +164,6 @@ def test_the_second_run_runs_only_the_import_check_and_says_nothing(scene):
     assert scene.conf.stat().st_mtime_ns == before
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_venv_made_by_hand_is_reused_and_only_installed_into(scene):
     scene.model_in_place()
     (scene.venv / "bin").mkdir(parents=True)
@@ -175,7 +173,6 @@ def test_a_venv_made_by_hand_is_reused_and_only_installed_into(scene):
     assert scene.calls() == [scene.import_call(), *scene.installing(), scene.import_call()]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_project_with_packages_only_needs_no_model_and_no_config(scene):
     (scene.project / "prepare-venv.conf").write_text(PACKAGES_ONLY, encoding="utf-8")
     (scene.project / "requirements.txt").write_text("numpy\n", encoding="utf-8")
@@ -314,7 +311,7 @@ def test_each_missing_model_file_is_named_after_the_venv_and_the_config_are_done
     assert (code, lines(out)) == (3, scene.exports())
     assert lines(err)[-1] == ("prepare-venv: the model folder %s has no model.onnx; get it as the "
                               "README's \"Speech model\" says" % scene.model)
-    assert len(scene.calls()) == 4
+    assert len(scene.calls()) == 5
     assert scene.conf.read_text(encoding="utf-8") == "SPEECH_MODEL_DIR=%s\n" % scene.model
 
 
@@ -468,7 +465,6 @@ def test_a_failed_venv_is_reported_with_its_last_lines(scene):
     assert not scene.conf.exists()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_failed_install_is_reported_and_the_venv_is_kept(scene):
     scene.mark("pip-fails", "ERROR: Could not find a version that satisfies kokoro-onnx\n")
     code, out, err = run(*scene.flags())
@@ -478,14 +474,14 @@ def test_a_failed_install_is_reported_and_the_venv_is_kept(scene):
         "failed (exit 1); its last lines:"
         % (scene.python, CUTOFF, scene.project / "requirements-linux.txt"),
         "  ERROR: Could not find a version that satisfies kokoro-onnx",
-        "Fix that (the network, a package's build needs, or a version younger than seven days: see ALLOW_YOUNGER) and "
-        "run again; the venv is kept"]
+        ("Fix that (the network, a package's build needs, or a version younger than seven days: see ALLOW_YOUNGER) and "
+         "run again; the venv is kept")]
     assert os.path.islink(scene.python)
     (scene.stub / "pip-fails").unlink()
     (scene.stub / "calls").unlink()
     scene.model_in_place()
     assert run(*scene.flags())[0] == 0
-    assert scene.calls() == [scene.import_call(), *scene.installing(upgrade=False), scene.import_call()]
+    assert scene.calls() == [scene.import_call(), *scene.installing(), scene.import_call()]
 
 
 def test_packages_that_install_but_do_not_import_are_reported(scene):
@@ -509,9 +505,10 @@ def test_no_python3_on_path_is_reported(scene, monkeypatch):
 
 # Paths a shell would split, and text that must stay data.
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_hostile_paths_are_handed_over_as_they_are_and_quoted_in_the_lines(tmp_path, monkeypatch):
     s = Scene(tmp_path, name="proj " + HOSTILE)
+    s.mark("pip-version", "26.0.1")
+    monkeypatch.setattr(prepare, "now", lambda: NOW)
     s.venv = tmp_path / ("venv " + HOSTILE)
     s.model = tmp_path / ("model " + HOSTILE)
     s.conf = tmp_path / ("conf " + HOSTILE) / "c.conf"
@@ -569,7 +566,6 @@ def test_as_a_program_a_refusal_is_words_and_exit_2_never_a_traceback(scene):
     assert done.stderr.startswith("prepare-venv: --venv ")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_venv_python_that_cannot_be_started_is_reported_not_a_traceback(scene):
     (scene.venv / "bin").mkdir(parents=True)
     (scene.venv / "bin" / "python").write_text("not a program\n", encoding="utf-8")

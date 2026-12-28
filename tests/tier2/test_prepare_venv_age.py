@@ -22,6 +22,12 @@ def clock(monkeypatch, tmp_path):
     monkeypatch.setattr(prepare, "this_python", lambda: str(tmp_path / "bin" / "python3"), raising=False)
 
 
+@pytest.fixture(autouse=True)
+def old_pip(scene):
+    """These tests start where a venv does: with a pip that knows no dates."""
+    scene.mark("pip-version", "21.2.4")
+
+
 def pip(scene, *rest):
     return [scene.python, "-m", "pip", "--isolated", "install", "--index-url", INDEX, *rest]
 
@@ -44,7 +50,6 @@ def installs(scene):
     return [call for call in scene.calls() if "install" in call]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_old_pip_is_first_brought_to_the_one_that_knows_dates_then_installs_with_the_date(scene):
     flags = packages_only(scene)
     code, _, err = run(*flags)
@@ -55,7 +60,6 @@ def test_an_old_pip_is_first_brought_to_the_one_that_knows_dates_then_installs_w
 
 
 @pytest.mark.parametrize("have", ["26.0", "26.0.1", "27.1"])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_pip_that_knows_dates_is_left_as_it_is(scene, have):
     scene.mark("pip-version", have)
     flags = packages_only(scene)
@@ -63,14 +67,12 @@ def test_a_pip_that_knows_dates_is_left_as_it_is(scene, have):
     assert installs(scene) == [dated(scene, "requirements.txt")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_pip_whose_version_cannot_be_told_installs_nothing(scene):
     scene.mark("pip-version", "unknowable")
     code, _, err = run(*packages_only(scene))
     assert code == 3 and "cannot tell the version of pip" in err and installs(scene) == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_exception_is_installed_first_without_the_date_and_named_in_a_line(scene):
     flags = packages_only(scene, extra="ALLOW_YOUNGER=numpy==2.9.1 a fix for a crash; wheel==1.0 needed today\n")
     code, _, err = run(*flags)
@@ -93,7 +95,6 @@ def test_an_exception_needs_a_version_and_a_reason(scene, entry):
     "--index-url https://example.org/simple", "--extra-index-url=https://example.org", "-i https://example.org",
     "--find-links wheels", "-f wheels", "--pre", "${NAME}", "numpy; rm -rf /$HOME", "numpy --config-settings a=b",
     "numpy\\\n @ https://example.org/x.whl", "-r https://example.org/r.txt"])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_line_whose_age_cannot_be_told_is_refused_before_anything_is_made(scene, line):
     code, out, err = run(*packages_only(scene, "numpy\n%s\n" % line))
     assert (code, out) == (2, "") and "cannot tell the age" in err and "line 2 of" in err
@@ -107,7 +108,6 @@ def test_plain_lines_with_versions_extras_markers_hashes_and_comments_are_taken(
     assert code == 0, err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_file_the_requirements_name_is_read_the_same_way(scene):
     (scene.project / "more.txt").write_text("-c limits.txt\nwheel\n", encoding="utf-8")
     (scene.project / "limits.txt").write_text("--find-links here\n", encoding="utf-8")
@@ -120,7 +120,6 @@ def test_a_requirements_file_that_names_itself_is_read_once(scene):
     assert code == 0, err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_venv_left_half_made_is_said_with_the_line_that_moves_it_away(scene):
     scene.mark("venv-half", "ensurepip is not available\n")
     flags = packages_only(scene)
@@ -141,7 +140,6 @@ def one_line(scene, *more):
     return ["--requirements", str(scene.project / "requirements-dev.txt"), "--venv", str(scene.venv), *more]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_one_line_makes_a_plain_venv_with_the_running_python_and_installs_by_the_same_rule(scene):
     (scene.project / "prepare-venv.conf").unlink()
     code, out, err = run(*one_line(scene))
@@ -150,7 +148,6 @@ def test_the_one_line_makes_a_plain_venv_with_the_running_python_and_installs_by
     assert installs(scene) == [pip(scene, "pip==26.0.1"), dated(scene, "requirements-dev.txt")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_one_line_reads_the_exceptions_beside_the_requirements_file(scene):
     (scene.project / "prepare-venv.conf").write_text("ALLOW_YOUNGER=ruff==9.9 a fix\n", encoding="utf-8")
     code, _, err = run(*one_line(scene))
@@ -159,13 +156,11 @@ def test_the_one_line_reads_the_exceptions_beside_the_requirements_file(scene):
 
 
 @pytest.mark.parametrize("flag", [["--model", "m"], ["--conf", "c"], ["--set", "A=1"], ["--tmpdir", "t"]])
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_one_line_refuses_the_projects_flags(scene, flag):
     code, _, err = run(*one_line(scene, *flag))
     assert code == 2 and "%s does not go with --requirements" % flag[0] in err and scene.calls() == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_neither_project_nor_requirements_and_both_are_refused(scene):
     for flags in (["--venv", str(scene.venv)], ["--venv", str(scene.venv), "--project", str(scene.project),
                                                 "--requirements", "r.txt"]):
@@ -173,7 +168,6 @@ def test_neither_project_nor_requirements_and_both_are_refused(scene):
         assert code == 2 and "--project or --requirements" in err and scene.calls() == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_one_lines_dry_run_says_and_runs_nothing(scene):
     code, out, err = run(*one_line(scene, "--dry-run"))
     assert (code, err) == (0, "") and scene.calls() == [] and not scene.venv.exists()
@@ -182,7 +176,6 @@ def test_the_one_lines_dry_run_says_and_runs_nothing(scene):
                                 % (scene.project / "requirements-dev.txt", scene.venv)]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_shortened_flag_is_refused(scene):
     code, _, _ = run(*packages_only(scene), "--dry")
     assert code == 2 and scene.calls() == []

@@ -50,7 +50,7 @@ def test_refuses_a_key_it_does_not_know_so_a_misspelling_is_caught():
         parse_project("ENV_PREFIX=P\nREQUIREMENTS=r.txt\nIMPORTS=numpy\nMODEL_FILE=m.onnx\n", HOME)
     assert str(caught.value) == ("it has a key prepare-venv does not know: MODEL_FILE (the keys are "
                                  "ENV_PREFIX, REQUIREMENTS, IMPORTS, MODEL_FILES, MODEL_SETTING, "
-                                 "MODEL_HELP)")
+                                 "MODEL_HELP, ALLOW_YOUNGER)")
 
 
 def test_refuses_a_line_that_is_not_key_value():
