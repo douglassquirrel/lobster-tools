@@ -9,7 +9,7 @@ import pytest
 from conftest import HOSTILE, NOW, every_file, files_in
 from job_helpers import COMMAND
 
-from lobstertools import message, shown
+from lobstertools import shown
 
 waiting = pytest.mark.xfail(strict=True, reason="waiting for the code")
 
@@ -22,9 +22,9 @@ def pond(run, root, two, fake_time):
     class Pond:
         minute = property(lambda self: fake_time["t"] / 60)
 
-        def send(self, subject, *flags, sender="a", to="b", body=HOSTILE.decode("utf-8")):
+        def send(self, subject, *flags, sender="a", to="b", body=None):
             code, out, err = run("send", "--root", str(root), "--as", sender, "--to", to, "--subject", subject,
-                                 *flags, "-", stdin=body)
+                                 *flags, "-", stdin=body or HOSTILE.decode("utf-8"))
             assert code == 0, err
             return out.split()[1]
 
@@ -88,8 +88,8 @@ def test_output_that_cannot_be_written_claims_nothing(pond, root, tmp_path):
     env = dict(os.environ, HOME=str(tmp_path / "home"), LOBSTER_MAIL_NOW=NOW)
     try:
         done = subprocess.run([sys.executable, str(COMMAND.parent / "lobster-mail"), "wait", "--take", "--root",
-                               str(root), "--as", "b", "--session", "mac"], stdout=write_end, stderr=subprocess.PIPE,
-                              env=env, timeout=30)
+                               str(root), "--as", "b", "--session", "mac"], check=False, stdout=write_end,
+                              stderr=subprocess.PIPE, env=env, timeout=30)
     finally:
         os.close(write_end)
     err = done.stderr.decode("utf-8")
@@ -265,7 +265,7 @@ def test_done_takes_an_id_given_twice_once(pond):
 
 def pond_path(pond, id_):
     _, out, _ = pond.run("list", "--done", "--json")
-    return [entry["path"] for entry in json.loads(out) if entry["id"] == id_][0]
+    return next(entry["path"] for entry in json.loads(out) if entry["id"] == id_)
 
 
 @waiting
