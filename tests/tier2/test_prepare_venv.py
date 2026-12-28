@@ -1,6 +1,7 @@
 """prepare-venv against an invented project and the stand-in python3 in tests/stubs/ (Request 01
 from training-video-tools; PLAN.md "`prepare-venv`"). The stand-in records every call and fakes
 `-m venv`, the import check and `-m pip install`; no real venv, no pip, no network."""
+import calendar
 import contextlib
 import hashlib
 import io
@@ -19,6 +20,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 STUB = HERE.parent / "stubs" / "python3"
 COMMAND = HERE.parents[1] / "prepare-venv"
 IMPORT = "import cairo, numpy, kokoro_onnx"
+CUTOFF = "2026-12-21T07:30:00Z"          # seven days before the clock these tests are given
+NOW = calendar.timegm((2026, 12, 28, 7, 30, 0))
 PROJECT_FILE = ("# an invented tools project\n"
                 "ENV_PREFIX=DEMO_TOOLS\n"
                 "REQUIREMENTS=requirements-linux.txt\n"
@@ -90,7 +93,14 @@ class Scene:
         return [self.python, "-c", line]
 
     def pip_call(self, requirements="requirements-linux.txt"):
-        return [self.python, "-m", "pip", "install", "-r", str(self.project / requirements)]
+        return [self.python, "-m", "pip", "--isolated", "install", "--index-url", "https://pypi.org/simple",
+                "--uploaded-prior-to", CUTOFF, "-r", str(self.project / requirements)]
+
+    def installing(self, upgrade=True, requirements="requirements-linux.txt"):
+        """The calls between the two import checks: pip asked its version, brought up to date, then told to install."""
+        newer = [[self.python, "-m", "pip", "--isolated", "install", "--index-url", "https://pypi.org/simple",
+                  "pip==26.0.1"]] if upgrade else []
+        return [[self.python, "-m", "pip", "--version"], *newer, self.pip_call(requirements)]
 
     def exports(self, conf=True, prefix="DEMO_TOOLS"):
         return prepare.export_lines(prefix, self.python, str(self.conf) if conf else None)
@@ -98,6 +108,7 @@ class Scene:
 
 @pytest.fixture
 def scene(tmp_path, monkeypatch):
+    monkeypatch.setattr(prepare, "now", lambda: NOW, raising=False)
     s = Scene(tmp_path)
     bin_ = tmp_path / "bin"
     bin_.mkdir()
@@ -127,14 +138,16 @@ def lines(text):
 
 # The first run and the second.
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_first_run_makes_the_venv_installs_writes_the_config_and_prints_the_lines(scene):
     scene.model_in_place()
     code, out, err = run(*scene.flags())
     assert (code, lines(out)) == (0, scene.exports())
-    assert scene.calls() == [scene.venv_call(), scene.import_call(), scene.pip_call(),
+    assert scene.calls() == [scene.venv_call(), scene.import_call(), *scene.installing(),
                              scene.import_call()]
     assert lines(err) == [
         "prepare-venv: made the venv at %s" % scene.venv,
+        "prepare-venv: updated pip in the venv to 26.0.1, which can tell how old a package is",
         "prepare-venv: installed the packages in %s into %s"
         % (scene.project / "requirements-linux.txt", scene.venv),
         "prepare-venv: wrote %s" % scene.conf]
@@ -152,22 +165,24 @@ def test_the_second_run_runs_only_the_import_check_and_says_nothing(scene):
     assert scene.conf.stat().st_mtime_ns == before
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_venv_made_by_hand_is_reused_and_only_installed_into(scene):
     scene.model_in_place()
     (scene.venv / "bin").mkdir(parents=True)
     os.symlink(str(STUB), scene.python)
     code, out, _ = run(*scene.flags())
     assert (code, lines(out)) == (0, scene.exports())
-    assert scene.calls() == [scene.import_call(), scene.pip_call(), scene.import_call()]
+    assert scene.calls() == [scene.import_call(), *scene.installing(), scene.import_call()]
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_project_with_packages_only_needs_no_model_and_no_config(scene):
     (scene.project / "prepare-venv.conf").write_text(PACKAGES_ONLY, encoding="utf-8")
     (scene.project / "requirements.txt").write_text("numpy\n", encoding="utf-8")
     code, out, err = run(*scene.flags(model=False, conf=False))
     assert (code, lines(out)) == (0, scene.exports(conf=False, prefix="PLAIN"))
     assert scene.calls() == [scene.venv_call(), scene.import_call("import numpy"),
-                             scene.pip_call("requirements.txt"), scene.import_call("import numpy")]
+                             *scene.installing(requirements="requirements.txt"), scene.import_call("import numpy")]
     assert "wrote" not in err
 
 
@@ -453,13 +468,15 @@ def test_a_failed_venv_is_reported_with_its_last_lines(scene):
     assert not scene.conf.exists()
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_failed_install_is_reported_and_the_venv_is_kept(scene):
     scene.mark("pip-fails", "ERROR: Could not find a version that satisfies kokoro-onnx\n")
     code, out, err = run(*scene.flags())
     assert (code, out) == (3, "")
     assert lines(err)[1:] == [
-        "prepare-venv: %s -m pip install -r %s failed (exit 1); its last lines:"
-        % (scene.python, scene.project / "requirements-linux.txt"),
+        "prepare-venv: %s -m pip --isolated install --index-url https://pypi.org/simple --uploaded-prior-to %s -r %s "
+        "failed (exit 1); its last lines:"
+        % (scene.python, CUTOFF, scene.project / "requirements-linux.txt"),
         "  ERROR: Could not find a version that satisfies kokoro-onnx",
         "Fix that (the network, or a package's build needs) and run again; the venv is kept"]
     assert os.path.islink(scene.python)
@@ -467,7 +484,7 @@ def test_a_failed_install_is_reported_and_the_venv_is_kept(scene):
     (scene.stub / "calls").unlink()
     scene.model_in_place()
     assert run(*scene.flags())[0] == 0
-    assert scene.calls() == [scene.import_call(), scene.pip_call(), scene.import_call()]
+    assert scene.calls() == [scene.import_call(), *scene.installing(upgrade=False), scene.import_call()]
 
 
 def test_packages_that_install_but_do_not_import_are_reported(scene):
@@ -491,6 +508,7 @@ def test_no_python3_on_path_is_reported(scene, monkeypatch):
 
 # Paths a shell would split, and text that must stay data.
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_hostile_paths_are_handed_over_as_they_are_and_quoted_in_the_lines(tmp_path, monkeypatch):
     s = Scene(tmp_path, name="proj " + HOSTILE)
     s.venv = tmp_path / ("venv " + HOSTILE)
@@ -505,7 +523,7 @@ def test_hostile_paths_are_handed_over_as_they_are_and_quoted_in_the_lines(tmp_p
     s.model_in_place()
     code, out, err = run(*s.flags())
     assert code == 0, err
-    assert s.calls() == [s.venv_call(), s.import_call(), s.pip_call(), s.import_call()]
+    assert s.calls() == [s.venv_call(), s.import_call(), *s.installing(), s.import_call()]
     exported = [shlex.split(line) for line in lines(out)]
     assert exported == [["export", "DEMO_TOOLS_PYTHON=" + s.python],
                         ["export", "DEMO_TOOLS_CONF=" + str(s.conf)],
@@ -550,13 +568,14 @@ def test_as_a_program_a_refusal_is_words_and_exit_2_never_a_traceback(scene):
     assert done.stderr.startswith("prepare-venv: --venv ")
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_venv_python_that_cannot_be_started_is_reported_not_a_traceback(scene):
     (scene.venv / "bin").mkdir(parents=True)
     (scene.venv / "bin" / "python").write_text("not a program\n", encoding="utf-8")
     code, out, err = run(*scene.flags())
     assert (code, out) == (3, "")
-    assert lines(err)[0] == ("prepare-venv: %s -m pip install -r %s failed (exit 127); its last "
-                             "lines:" % (scene.python, scene.project / "requirements-linux.txt"))
+    assert lines(err)[0] == ("prepare-venv: the venv at %s was left half-made: its pip does not answer; its last "
+                             "lines:" % scene.venv)
     assert "Permission denied" in lines(err)[1]
 
 

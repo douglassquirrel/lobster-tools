@@ -1,12 +1,15 @@
 #!/bin/sh
 # Stand-in for python3, and for a venv's bin/python, in prepare-venv's tests (tests/tier2/
-# test_prepare_venv.py). Linked onto a test's PATH as python3; never written by a test.
+# test_prepare_venv.py, test_prepare_venv_age.py). Linked onto a test's PATH as python3; never written by a test.
 # The test's folder is $PYSTUB_DIR: each call is appended to its `calls` (the program's path,
-# then each argument, each ended by a NUL, the call ended by "--end--" and a NUL), and these
-# files there change what it does:
+# then each argument, each ended by a NUL, the call ended by "--end--" and a NUL), PIP_CONFIG_FILE of each
+# pip call to `config-files`, and these files there change what it does:
 #   venv-fails    `-m venv DIR` prints the file to stderr and exits 1
+#   venv-half     `-m venv DIR` makes bin/python, then prints the file to stderr and exits 1
 #   importable    `-c CODE` exits 0 (else it says no module and exits 1)
-#   pip-fails     `-m pip ...` prints the file to stderr and exits 1
+#   pip-broken    `-m pip --version` says there is no pip and exits 1
+#   pip-version   the version `-m pip --version` says (else 21.2.4); written by an upgrade
+#   pip-fails     `-m pip ... install` of requirements or exceptions prints the file to stderr and exits 1
 #   pip-useless   `-m pip install` succeeds without making the imports work
 # `-m venv DIR` makes DIR/bin and links $PYSTUB_FILE (this file) in as DIR/bin/python.
 d=$PYSTUB_DIR
@@ -14,8 +17,9 @@ printf '%s\0' "$0" "$@" "--end--" >> "$d/calls"
 if [ "$1" = "-m" ] && [ "$2" = "venv" ]; then
     if [ -f "$d/venv-fails" ]; then cat "$d/venv-fails" >&2; exit 1; fi
     for last in "$@"; do :; done
-    mkdir -p "$last/bin" && ln -s "$PYSTUB_FILE" "$last/bin/python"
-    exit $?
+    mkdir -p "$last/bin" && ln -s "$PYSTUB_FILE" "$last/bin/python" || exit 1
+    if [ -f "$d/venv-half" ]; then : > "$d/pip-broken"; cat "$d/venv-half" >&2; exit 1; fi
+    exit 0
 fi
 if [ "$1" = "-c" ]; then
     if [ -f "$d/importable" ]; then exit 0; fi
@@ -23,8 +27,19 @@ if [ "$1" = "-c" ]; then
     exit 1
 fi
 if [ "$1" = "-m" ] && [ "$2" = "pip" ]; then
+    echo "$PIP_CONFIG_FILE" >> "$d/config-files"
+    if [ -f "$d/pip-broken" ]; then echo "No module named pip" >&2; exit 1; fi
+    if [ "$3" = "--version" ]; then
+        v=21.2.4
+        if [ -f "$d/pip-version" ]; then v=$(cat "$d/pip-version"); fi
+        echo "pip $v from /invented/site-packages/pip (python 3.9)"
+        exit 0
+    fi
+    for last in "$@"; do :; done
+    case "$last" in pip==*) echo "${last#pip==}" > "$d/pip-version"; exit 0 ;; esac
     if [ -f "$d/pip-fails" ]; then cat "$d/pip-fails" >&2; exit 1; fi
     echo "Successfully installed stand-in-1.0"
+    case " $* " in *" --no-deps "*) exit 0 ;; esac
     if [ ! -f "$d/pip-useless" ]; then : > "$d/importable"; fi
     exit 0
 fi
