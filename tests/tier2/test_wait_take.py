@@ -284,3 +284,18 @@ def test_done_goes_on_after_a_move_that_fails(pond, monkeypatch):
     assert code == 4 and "could not write" in err and first in err
     assert out == "Done %s: new/ -> done/\n" % second
     assert pond.box("new") == md(first) and pond.box("done") == md(second)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_when_nothing_was_left_to_claim_it_still_says_to_wait_again(pond, monkeypatch):
+    pond.send("One")
+    real = os.rename
+
+    def another_first(src, dst):
+        if os.sep + "open" + os.sep in dst:
+            real(src, dst)
+        real(src, dst)
+
+    monkeypatch.setattr(os, "rename", another_first)
+    code, out, _ = pond.take()
+    assert code == 0 and "Nothing was claimed by this run; see above, then wait again." in out
