@@ -478,7 +478,8 @@ def test_a_failed_install_is_reported_and_the_venv_is_kept(scene):
         "failed (exit 1); its last lines:"
         % (scene.python, CUTOFF, scene.project / "requirements-linux.txt"),
         "  ERROR: Could not find a version that satisfies kokoro-onnx",
-        "Fix that (the network, or a package's build needs) and run again; the venv is kept"]
+        "Fix that (the network, a package's build needs, or a version younger than seven days: see ALLOW_YOUNGER) and "
+        "run again; the venv is kept"]
     assert os.path.islink(scene.python)
     (scene.stub / "pip-fails").unlink()
     (scene.stub / "calls").unlink()

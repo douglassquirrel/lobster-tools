@@ -180,3 +180,9 @@ def test_the_one_lines_dry_run_says_and_runs_nothing(scene):
     assert out.splitlines() == ["Would make the venv at %s" % scene.venv,
                                 "Would install the packages in %s into %s"
                                 % (scene.project / "requirements-dev.txt", scene.venv)]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_shortened_flag_is_refused(scene):
+    code, _, _ = run(*packages_only(scene), "--dry")
+    assert code == 2 and scene.calls() == []
