@@ -8,7 +8,7 @@ class ConfigError(Exception):
 
 def parse_conf(text, home):
     settings = {}
-    for number, raw in enumerate(text.splitlines(), 1):
+    for number, raw in enumerate(text.split("\n"), 1):     # str.splitlines also cuts at a form feed and the like
         line = raw.strip()
         if not line or line.startswith("#"):
             continue

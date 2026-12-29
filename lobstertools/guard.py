@@ -693,11 +693,28 @@ def write_log(root, settings, project, data, reason, command):
     for key in ("agent_id", "agent_type"):
         if data.get(key) is not None:
             line[key[:-3] if key == "agent_id" else key] = data[key]
-    line.update({"reason": reason, "command": command[:300]})
+    line.update({"reason": reason, "command": without_values(command)[:300]})
     folder = os.path.join(root, ".script-guard")
-    os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, name + ".log"), "a", encoding="utf-8") as handle:
+    path = os.path.join(folder, name + ".log")
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    make_private(folder)
+    with open(os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a", encoding="utf-8") as handle:
         handle.write(json.dumps(line, ensure_ascii=False) + "\n")
+
+
+def without_values(command):
+    """COMMAND as it is kept: cut after the first NAME=, so that no value given that way (a token, a key) is in the
+    log. Where such a value ends cannot be told safely, so all that follows goes with it."""
+    found = re.search(r"[A-Za-z_][A-Za-z0-9_]*\+?=", command)
+    return command[:found.end()] + "…" if found else command
+
+
+def make_private(folder):
+    """The log folder and every log in it, those made before the logs were private too, for this account alone."""
+    os.chmod(folder, 0o700)
+    for name in os.listdir(folder):
+        if name.endswith(".log"):
+            os.chmod(os.path.join(folder, name), 0o600)
 
 
 def hook(stdin):

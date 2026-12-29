@@ -2,10 +2,9 @@
 import pytest
 from secrets_helpers import mode
 
-XFAIL = pytest.mark.xfail(strict=True, reason="waiting for the code")
+from lobstertools import guard
 
 
-@XFAIL
 def test_the_log_and_its_folder_are_private_and_ones_that_exist_are_made_so(desk):
     folder = desk.root / ".script-guard"
     folder.mkdir(mode=0o755)
@@ -19,10 +18,16 @@ def test_the_log_and_its_folder_are_private_and_ones_that_exist_are_made_so(desk
     assert old.read_text() == "{}\n"
 
 
-@XFAIL
 @pytest.mark.parametrize("command, kept", [
     ("TOKEN=abc123 python3 -c 'print(1)'", "TOKEN=…"),
+    ("cd x && KEY=abc123 python3 -c 'print(1)'", "cd x && KEY=…"),
     ("python3 -c 'go()' --token=abc123", "python3 -c 'go()' --token=…")])
 def test_the_log_leaves_out_all_from_the_first_value_given_as_name_equals(desk, command, kept):
     assert desk.hook(command, desk.claw())[0] == 2
     assert desk.log("pond-tools")[0]["command"] == kept
+
+
+@pytest.mark.parametrize("command, kept", [
+    ("KEY='a b c' x", "KEY=…"), ('A="$(cat f)" B=2 x', "A=…"), ("PATH+=:/s x", "PATH+=…"), ("ls -l", "ls -l")])
+def test_no_part_of_a_value_is_kept_however_it_is_quoted(command, kept):
+    assert guard.without_values(command) == kept

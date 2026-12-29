@@ -369,8 +369,8 @@ def settle_left_running(queue):
         state, pid = left_state(queue, ident), process_number(queue, ident)
         if state == STILL_RUNS and pid:
             raise Failure(EXIT_BUSY, "job %s is still running as process %d, with no runner to "
-                                     "record its end; wait for it to end, or stop it with: job "
-                                     "cancel --running %s" % (ident, pid, ident))
+                                     "record its end; wait for it to end, or stop it with: %s"
+                          % (ident, pid, queue.line("cancel --running %s" % ident)))
         if state == STILL_RUNS:
             raise Failure(EXIT_BUSY, "job %s is still running (its process number was not recorded), "
                                      "with no runner to record its end; wait for it to end" % ident)

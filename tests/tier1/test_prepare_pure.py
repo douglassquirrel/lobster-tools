@@ -125,7 +125,6 @@ def test_a_value_the_config_already_holds_in_another_form_needs_no_change():
     assert with_setting("NAME='two words'\n", "NAME", "two words") is None
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_value_with_a_form_feed_leaves_a_config_that_reads_again():
     once = with_setting("A=1\nM=old\n", "M", "x\x0cy")
     assert once == "A=1\nM=x\x0cy\n"

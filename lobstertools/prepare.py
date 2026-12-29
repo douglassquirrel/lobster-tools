@@ -210,7 +210,7 @@ def with_setting(text, key, value):
     new = "%s=%s\n" % (key, value)
     if settings.get(key) == config.parse_conf(new, home)[key]:
         return None
-    lines = text.splitlines(True)
+    lines = re.findall(r"[^\n]*\n|[^\n]+$", text)
     if any(is_setting_line(line, key) for line in lines):
         return "".join(new if is_setting_line(line, key) else line for line in lines)
     if lines and not lines[-1].endswith("\n"):

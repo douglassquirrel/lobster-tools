@@ -8,6 +8,8 @@ list or written anywhere but the set's env.sh.
 """
 import argparse
 import collections
+import contextlib
+import fcntl
 import os
 import re
 import select
@@ -18,7 +20,7 @@ import sys
 import termios
 import threading
 
-from lobstertools import config
+from lobstertools import config, once
 from lobstertools.kept_output import KEEPS
 
 PROG = "secrets"
@@ -94,7 +96,7 @@ def parse_env(text):
     of a variable line, None for a blank line or a comment). Raises BadLine for any other line, or
     a name given twice."""
     entries, seen = [], set()
-    for number, raw in enumerate(text.splitlines(keepends=True), 1):
+    for number, raw in enumerate(re.findall(r"[^\n]*\n|[^\n]+$", text), 1):     # a line ends where a shell ends it
         line = raw.rstrip("\r\n")
         if not line.strip() or line.lstrip().startswith("#"):
             entries.append(Entry(number, raw, None, None))
@@ -117,31 +119,57 @@ def env_line(name, value):
 
 
 class Masker:
-    """Replaces each value (bytes, of MASK_MIN or more) in a stream with MASK, holding back only
-    the end of what it has been given that could be the start of a value."""
+    """Replaces each value (bytes, of MASK_MIN or more) in a stream with MASK; values that overlap make one MASK. It
+    holds back the end of what it has been given from where a value could still be going on."""
 
     def __init__(self, values):
-        self.values = sorted({v for v in values if len(v) >= MASK_MIN}, key=len, reverse=True)
+        self.values = {v for v in values if len(v) >= MASK_MIN}
+        self.longest = max((len(v) for v in self.values), default=0)
         self.held = b""
 
-    def replace(self, data):
+    def found(self, data):
+        """Where the values lie in DATA, as [start, end] in order, those that overlap joined."""
+        spans = []
         for value in self.values:
-            data = data.replace(value, MASK)
-        return data
+            at = data.find(value)
+            while at >= 0:
+                spans.append((at, at + len(value)))
+                at = data.find(value, at + 1)
+        joined = []
+        for start, end in sorted(spans):
+            if joined and start < joined[-1][1]:
+                joined[-1][1] = max(joined[-1][1], end)
+            else:
+                joined.append([start, end])
+        return joined
+
+    def open_from(self, data):
+        """The first place in DATA from which all the rest is the beginning of a longer value; DATA's length if none."""
+        for at in range(max(0, len(data) - self.longest + 1), len(data)):
+            tail = data[at:]
+            if any(len(v) > len(tail) and v.startswith(tail) for v in self.values):
+                return at
+        return len(data)
+
+    def take(self, data, end):
+        """DATA up to END with its values masked; the rest is held. A value that reaches past END is held whole."""
+        out, done = [], 0
+        for start, stop in self.found(data):
+            if stop > end:
+                end = min(end, start)
+                break
+            out.append(data[done:start] + MASK)
+            done = stop
+        out.append(data[done:end])
+        self.held = data[end:]
+        return b"".join(out)
 
     def feed(self, data):
-        data = self.replace(self.held + data)
-        keep = 0
-        for size in range(min(len(data), max((len(v) for v in self.values), default=1) - 1), 0, -1):
-            if any(v.startswith(data[-size:]) for v in self.values):
-                keep = size
-                break
-        self.held = data[len(data) - keep:] if keep else b""
-        return data[:len(data) - keep]
+        data = self.held + data
+        return self.take(data, self.open_from(data))
 
     def flush(self):
-        data, self.held = self.held, b""
-        return data
+        return self.take(self.held, len(self.held))
 
 
 class Refusal(Exception):
@@ -186,9 +214,12 @@ class SecretSet:
             if bits & 0o077:
                 found.append("%s is mode %o; make it private with: chmod %o %s"
                              % (path, bits, private, path))
-        tree = git_tree(self.folder)
-        if tree:
-            found.append("%s is inside the git working tree %s" % (self.folder, tree))
+        # As the set is named, and where its folder and env.sh really are: a link may lead into a checkout.
+        for place in (self.folder, os.path.realpath(self.folder), os.path.dirname(os.path.realpath(self.env))):
+            tree = git_tree(place)
+            if tree:
+                found.append("%s is inside the git working tree %s" % (self.folder, tree))
+                break
         return found
 
 
@@ -444,16 +475,39 @@ def write_env(target, text):
                       % (target.env, error.strerror, left))
 
 
-def do_set(args, stdin):
-    if not good_name(args.name):
-        raise Refusal(EXIT_USAGE, "%r is not a name: capitals, figures and _ only" % args.name)
-    target = one_set(args)
+@contextlib.contextmanager
+def writing(folder):
+    """One secrets at a time between reading a set and writing it: a lock on the set's folder. Where a folder cannot be
+    locked (a file system without it), the set is still read again just before it is written."""
+    try:
+        held = os.open(folder, os.O_RDONLY)
+    except OSError:
+        yield
+        return
+    try:
+        with contextlib.suppress(OSError):
+            fcntl.flock(held, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(held)
+
+
+def as_it_stands(target, args):
+    """TARGET's entries, those with a name by name, and what args.name is now; refused when it is not there."""
     entries = target.read()
     held = {e.name: e for e in entries if e.name}
     if args.name not in held and not args.add:
         raise Refusal(EXIT_EXISTS, "%s has no %s; give --add to add it" % (target.label, args.name))
     was = ("added" if args.name not in held
            else "it was empty" if not held[args.name].value else "replaced")
+    return entries, held, was
+
+
+def do_set(args, stdin):
+    if not good_name(args.name):
+        raise Refusal(EXIT_USAGE, "%r is not a name: capitals, figures and _ only" % args.name)
+    target = one_set(args)
+    was = as_it_stands(target, args)[2]
     if args.dry_run:
         print("Would set %s in %s (%s)" % (args.name, target.label,
                                           "it is empty" if was == "it was empty" else
@@ -464,14 +518,22 @@ def do_set(args, stdin):
         raise Refusal(EXIT_USAGE, "the value is %d characters, fewer than --min-length %d; "
                                   "nothing changed" % (len(value), args.min_length))
     line = env_line(args.name, value)
-    if args.name in held:
-        text = "".join(line if e.name == args.name else e.raw for e in entries)
-    else:
-        text = "".join(e.raw for e in entries)
-        if text and not text.endswith("\n"):
-            text += "\n"
-        text += line
-    write_env(target, text)
+    with writing(target.folder):
+        # Read again: asking may have waited a long time, and another key may have been set meanwhile.
+        entries, held, was = as_it_stands(target, args)
+        if args.name in held:
+            text = "".join(line if e.name == args.name else e.raw for e in entries)
+        else:
+            text = "".join(e.raw for e in entries)
+            if text and not text.endswith("\n"):
+                text += "\n"
+            text += line
+        try:
+            parse_env(text)
+        except BadLine as bad:
+            raise Refusal(EXIT_NO_SET, "with that value line %d of %s would be %s; nothing changed"
+                          % (bad.number, target.env, bad.why))
+        write_env(target, text)
     said = "%s, %d characters" % (was, len(value))
     if was == "replaced":
         said += "; was %d" % len(held[args.name].value)
@@ -636,13 +698,13 @@ def at_least_one(text):
 
 
 def parse(argv):
-    parser = argparse.ArgumentParser(
+    parser = once.Parser(
         prog=PROG,
         description="Keep named sets of secrets, each a folder (mode 700) holding env.sh (mode "
                     "600), and run a command with a set's variables. No value is ever printed. "
                     "A Claude session may run check, list and run; never set with a value.")
     verbs = parser.add_subparsers(dest="verb", metavar="{init,set,check,run,list}")
-    where = argparse.ArgumentParser(add_help=False)
+    where = once.Parser(add_help=False)
     where.add_argument("--root", metavar="DIR",
                        help="the folder holding the sets (else LOBSTER_SECRETS_ROOT, else "
                             "SECRETS_ROOT in ~/.lobster-tools.conf)")
@@ -680,7 +742,7 @@ def parse(argv):
                                          "missing, 3 a set not there or unreadable, 6 all set "
                                          "but unsafe.")
     check.add_argument("sets", nargs="*", metavar="SET")
-    check.add_argument("--need", nargs="+", metavar="NAME",
+    check.add_argument("--need", action="extend", nargs="+", metavar="NAME",
                        help="only these names must be set (exit 1 if any is empty or missing)")
 
     run = verbs.add_parser("run", parents=[where], help="run a command with sets' variables",
@@ -694,7 +756,7 @@ def parse(argv):
                                        "or needed name missing, empty or unsafe; 126 the "
                                        "command cannot be run; 127 it is not found.")
     run.add_argument("sets", nargs="*", metavar="SET")
-    run.add_argument("--need", nargs="+", metavar="NAME",
+    run.add_argument("--need", action="extend", nargs="+", metavar="NAME",
                      help="refuse (125) unless each of these names is set")
     run.add_argument("--no-mask", action="store_true",
                      help="give the command the terminal as it is, values unmasked (for a "

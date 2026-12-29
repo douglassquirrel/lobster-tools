@@ -2180,7 +2180,9 @@ passes and fails as before).
   was typed; Ctrl-C stops with nothing changed (exit 130). With `--stdin` it reads standard input to its end, less one final
   newline, for a tool that hands it a value. With neither a terminal nor `--stdin` it refuses, so a
   stray pipe writes nothing. It refuses a name the set lacks unless given `--add`, and refuses an
-  empty value or one holding a line break or a NUL. Every other line stays byte for byte, and the
+  empty value or one holding a newline, a return or a NUL. It reads the set again just before it writes,
+  under a lock on the folder, so a key set while the question was open is kept, and it reads the new
+  text back before putting it in place. A line of `env.sh` ends at a newline alone. Every other line stays byte for byte, and the
   file keeps its mode. The new file is written in the set's folder and renamed over `env.sh`, so a
   failed write leaves it as it was. It prints how long the value is, in characters, and never the
   value: `NAME set in SET (it was empty, 1373 characters)`, `(added, …)`, or `(replaced, 1373
@@ -2189,14 +2191,17 @@ passes and fails as before).
 - **`check`** prints each name as `set` or `empty`, and each `--need` name that is in none of the
   sets as missing; never a value, a length or a hash. It also says when the folder or the file can
   be read by anyone but you, or when the folder sits inside a git working tree (found by looking for
-  `.git`, without running git). It only reads. Exit 0: every name, or every `--need` name, is set
+  `.git`, without running git; a folder or `env.sh` that is a link is looked at where it leads, too). `--need`
+  given twice adds up; any other option given twice, or shortened, is refused. It only reads. Exit 0: every name, or every `--need` name, is set
   and nothing is unsafe. Exit 1: one is empty or missing. Exit 6: all are set, but the place is
   unsafe. Exit 3: a set is not there or cannot be read.
 - **`run`** runs COMMAND with the named sets' variables added to its environment, and nothing from
   any set not named. This replaces typing `set -a; . …; set +a`. The arguments go to the program as
   given, never through a shell. It refuses a set that is unsafe or not there, a `--need` name that
   is empty or in no set, and a name that two sets both give. **Masking** (on by default): every
-  value of 8 characters or more is shown as `[secret]` in what the command prints, on both streams.
+  value of 8 characters or more is shown as `[secret]` in what the command prints, on both streams;
+  values that overlap, or one that begins another, are hidden whole, so output that could still go on
+  to be a longer value waits for the next of it.
   The cost: the command sees a pipe, not a terminal, on its output, so a program may hold its output
   back until it ends, turn colours off, or not show a prompt meant for a terminal (standard input
   still comes straight from the terminal). The two streams keep their order within each but not
@@ -2404,7 +2409,8 @@ command. A start takes about 40 ms on the Mac.
 root (`LOBSTER_MAIL_ROOT`, or `MAIL_ROOT` in `~/.lobster-tools.conf`), so the conductor can see whether
 the guard is working and who slips: the time (UTC), the project (`SELF` in `lobster.conf`, else the
 folder's name), its kind, the session id, the helper agent's id and type when the hook is given them,
-the reason, and the first 300 characters of the command. The folder's name starts with a dot so
+the reason, and the first 300 characters of the command, cut after its first `NAME=` so that no value given
+that way is kept. The folder and its logs are for this account alone (700 and 600). The folder's name starts with a dot so
 that `lobster-mail duty status --all` passes over it. If it cannot be logged, for whatever reason (a
 malformed `~/.lobster-tools.conf`, a folder that cannot be written), the refusal
 still stands, with a line saying so. `--check` logs nothing. Nothing else is ever written.
@@ -3329,39 +3335,9 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
 
 ## Notes for users
 
-Older notes, to 15 December 2026: [NOTES-FOR-USERS-TO-2026-12-15.md](NOTES-FOR-USERS-TO-2026-12-15.md).
+Older notes, to 15 December 2026: [NOTES-FOR-USERS-TO-2026-12-15.md](NOTES-FOR-USERS-TO-2026-12-15.md); 16 to 19 December:
+[NOTES-FOR-USERS-TO-2026-12-19.md](NOTES-FOR-USERS-TO-2026-12-19.md).
 
-- 16 December 2026: `session-check start` and `end` now measure sizes and say what is over a limit: a
-  file in git (or about to be) over 20 MB; a file anywhere in the history over 50 MB, or over the
-  100 MB GitHub refuses, even one deleted since; a history over 500 MB; `CLAUDE.md` with the files it
-  names by `@` over 40,000 bytes, and `LOBSTER-RULES.md` on its own over the same; the Claude Code
-  memory folder over 20,000 bytes. New facts list the history's size and CLAUDE.md's. The limits are
-  settings in `~/.lobster-tools.conf` (`GIT_FILE_WARN`, `GIT_BLOB_WARN`, `GIT_HISTORY_WARN`,
-  `CLAUDE_MD_WARN`, `MEMORY_WARN`); a bad one stops it with exit 2. `--json` now works with `start`
-  and `end`. See "Sizes" under "`session-check`".
-- 18 December 2026: `session-check context --measures` adds what the whole transcript says of a
-  session: `requests`, `startup`, `latest`, `growth` and `read` (tokens read in all), as five more keys
-  of `--json` after the usual ones, or one more line; without the flag nothing changes. It reads the
-  whole file, about 0.4 s for 75 MB. See "`session-check context`".
-- 18 December 2026: `session-check` no longer reads a shortened flag as the whole one (`--transcrip`
-  was `--transcript`, `--sess` was `--session`): it refuses it, exit 2, as every command should
-  (rule 7 of the shared rules). Spell a flag out in full. The other commands of this repository still
-  accept shortened flags; they are put right at their next change.
-- 19 December 2026: a new command, `move-history`, moves the old entries of a diary, or the sections of a
-  plan you name, to the end of a history file, and checks that nothing is lost before it replaces the
-  file. Commit both files before and after. `session-check start` now counts the lines it moved, so a
-  diary it shortened is not reported as a loss; a diary shortened by hand still is. See "`move-history`".
-- 19 December 2026: `session-check start` and `end` also measure the project's own `PLAN.md` and
-  `DIARY.md`: each size is a fact, and over 100,000 bytes a line under "To tell" says to move the old
-  parts out with `move-history`. So a project with a big one now gets exit 1 until it is trimmed. The
-  limits are `PLAN_MD_WARN` and `DIARY_MD_WARN` in `~/.lobster-tools.conf`; `--json`'s `sizes` has
-  `plan_md` and `diary_md`, null when there is no such file. No exit code changes its meaning.
-- 19 December 2026: `lobster-mail status` has `--waiting-for WHO` (a mailbox's name, or `user`; repeat
-  it for several), and every `reported` object in the JSON has `waiting_for`, the names as a list
-  (`[]` when none; a text starting `waiting for user:` reads as `["user"]`). The status text then
-  begins `waiting for user and a-project: `, and the 60 characters count all of it. A status set
-  before this change reads as `[]` (or `["user"]`). Also: every `lobster-mail` verb now refuses a
-  shortened flag (`--sess` for `--session`), exit 2; write the flag in full.
 - 21 December 2026: `session-check start` and `end` now also say, under "To tell", a `README.md` over 250,000
   bytes (`README_MD_WARN`), and an `answered-questions.md` or `open-questions.md` over 200,000 each
   (`ANSWERED_QUESTIONS_MD_WARN`, `OPEN_QUESTIONS_MD_WARN`); `--json`'s `sizes` has `readme_md` (a list),
@@ -3498,6 +3474,11 @@ Older notes, to 15 December 2026: [NOTES-FOR-USERS-TO-2026-12-15.md](NOTES-FOR-U
   `session-check start` says the free room and tells of it under that mark, and `mac-state` gives it, with `--disk-mark GB`.
   **`mac-state --log` rows have an eighth column**, the free GB; older rows keep seven.
 
+
+- 29 December 2026: **`secrets`**: `--need` given twice now checks both (it looked at the last alone); any other option given
+  twice, or shortened, is refused. `set` keeps a key set while its question was open. A set reached by a link into a git
+  tree is now unsafe: `check` exits 6 and `run` 125 where they passed. **`script-guard`**'s log is private and keeps a
+  command only up to its first `NAME=`. **`job run`**'s `cancel --running` line names the queue and the command's path.
 
 ## Contributing
 

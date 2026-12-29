@@ -3,7 +3,6 @@
 import os
 import shlex
 
-import pytest
 from job_helpers import COMMAND, NOW, STUB, dead_pid
 
 HOSTILE = ["$(rm -rf /)", "`x`", "\\", '"q"', "'q'", "</script>", "café 日本", "a\nb", "-x", ""]
@@ -128,8 +127,8 @@ def test_a_job_still_running_without_its_runner_blocks_a_new_runner(scene):
     code, out, err = scene.run("run")
     assert (code, out) == (3, "")
     assert err == ("job: job 0001 is still running as process %d, with no runner to record its "
-                   "end; wait for it to end, or stop it with: job cancel --running 0001\n"
-                   % os.getpid())
+                   "end; wait for it to end, or stop it with: %s cancel --running 0001\n"
+                   % (os.getpid(), shlex.quote(COMMAND)))
     assert scene.ids("running") == ["0001"] and scene.ids("waiting") == ["0002"]
 
 
@@ -210,7 +209,6 @@ def test_the_refusal_under_secrets_run_gives_lines_that_run_as_they_stand(scene,
                         % (job, where, secrets, job, where))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_cancel_line_it_prints_names_the_queue(scene):
     scene.queue = scene.queue.parent / "night"
     scene.left_running("0001", os.getpid(), held=True)

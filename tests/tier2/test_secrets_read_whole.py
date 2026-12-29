@@ -8,11 +8,9 @@ from secrets_helpers import mode
 
 from lobstertools import secrets
 
-XFAIL = pytest.mark.xfail(strict=True, reason="waiting for the code")
 SET = "export G_ID='keep-me'\nexport G_TOKEN=''\n"
 
 
-@XFAIL
 @pytest.mark.parametrize("verb", ["check", "run"])
 def test_need_given_twice_looks_at_both(vault, capfd, verb):
     vault.make("one", "export A=''\nexport B='value-of-b'\n")
@@ -23,7 +21,6 @@ def test_need_given_twice_looks_at_both(vault, capfd, verb):
     assert "ran" not in capfd.readouterr().out
 
 
-@XFAIL
 @pytest.mark.parametrize("argv", [("check", "one", "--root", "x", "--root", "y"),
                                   ("set", "one", "A", "--min-length", "1", "--min-length", "2")])
 def test_an_option_of_one_value_given_twice_is_refused(vault, argv):
@@ -31,7 +28,6 @@ def test_an_option_of_one_value_given_twice_is_refused(vault, argv):
     assert code == 2 and "is given twice" in err
 
 
-@XFAIL
 def test_a_shortened_flag_is_refused(vault, capfd):
     vault.make("one", "export A='value-of-a'\n")
     code, _out, err = vault.run("run", "one", "--no-m", *vault.r, "--", "/bin/echo", "ran")
@@ -39,7 +35,6 @@ def test_a_shortened_flag_is_refused(vault, capfd):
     assert "ran" not in capfd.readouterr().out
 
 
-@XFAIL
 def test_set_keeps_a_key_that_was_set_while_the_question_was_open(vault):
     folder = vault.make("google", SET)
 
@@ -53,7 +48,6 @@ def test_set_keeps_a_key_that_was_set_while_the_question_was_open(vault):
                                                + secrets.env_line("G_TOKEN", "typed-value"))
 
 
-@XFAIL
 def test_set_says_what_the_value_was_just_before_it_wrote(vault):
     folder = vault.make("google", SET)
 
@@ -65,7 +59,6 @@ def test_set_says_what_the_value_was_just_before_it_wrote(vault):
     assert out == "G_TOKEN set in google (replaced, 11 characters; was 3)\n"
 
 
-@XFAIL
 def test_set_holds_a_lock_on_the_sets_folder_while_it_writes(vault, monkeypatch):
     folder = vault.make("google", SET)
     real, seen = secrets.write_env, []
@@ -86,7 +79,6 @@ def test_set_holds_a_lock_on_the_sets_folder_while_it_writes(vault, monkeypatch)
     assert seen == ["written"]
 
 
-@XFAIL
 @pytest.mark.parametrize("linked", ["folder", "file"])
 def test_a_set_that_is_a_link_into_a_git_tree_is_unsafe(vault, linked):
     repo = vault.tmp / "repo"
@@ -108,10 +100,10 @@ LONG = (b"12345678", b"12345678:abcdef")
 
 
 @pytest.mark.parametrize("text, shown", [
-    pytest.param(b"key=12345678:abcdef end", b"key=[secret] end", marks=XFAIL),
+    pytest.param(b"key=12345678:abcdef end", b"key=[secret] end", ),
     (b"id=12345678 end", b"id=[secret] end"),
     (b"id=12345678:abcx", b"id=[secret]:abcx"),
-    pytest.param(b"12345678:abcdef12345678", b"[secret][secret]", marks=XFAIL)])
+    pytest.param(b"12345678:abcdef12345678", b"[secret][secret]")])
 def test_a_secret_that_begins_another_never_shows_its_end(text, shown):
     for cut in range(len(text) + 1):
         masker = secrets.Masker(LONG)
@@ -120,7 +112,6 @@ def test_a_secret_that_begins_another_never_shows_its_end(text, shown):
     assert b"".join(masker.feed(bytes([b])) for b in text) + masker.flush() == shown
 
 
-@XFAIL
 def test_two_secrets_that_overlap_are_masked_whole():
     masker = secrets.Masker((b"abcdefgh", b"efghijklmnop"))
     assert masker.feed(b"<abcdefghijklmnop>") + masker.flush() == b"<[secret]>"
@@ -129,7 +120,6 @@ def test_two_secrets_that_overlap_are_masked_whole():
 BREAKS = ["\x0c", "\x0b", "\x85", "\u2028", "\u2029", "\x1c"]
 
 
-@XFAIL
 @pytest.mark.parametrize("odd", BREAKS)
 def test_a_value_with_a_character_only_python_calls_a_line_break_leaves_the_set_readable(vault, odd):
     folder = vault.make("google", SET)
@@ -138,7 +128,6 @@ def test_a_value_with_a_character_only_python_calls_a_line_break_leaves_the_set_
     assert {e.name: e.value for e in secrets.parse_env((folder / "env.sh").read_bytes().decode())}["G_ID"] == "a%sb" % odd
 
 
-@XFAIL
 def test_set_reads_the_new_text_back_before_it_replaces_the_file(vault, monkeypatch):
     folder = vault.make("google", SET)
     monkeypatch.setattr(secrets, "env_line", lambda name, value: "not a line\n")
