@@ -142,9 +142,14 @@ def joined_lines(text):
         yield first, held
 
 
-def files_named(path, number, line):
+def package_key(name):
+    """NAME as pip compares package names."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def files_named(path, number, line, names):
     """What one requirements line may be, for its age to be known: nothing, a file of further lines (returned), or a
-    name with versions and markers; anything else is refused."""
+    name with versions and markers, whose name is added to names; anything else is refused."""
     line = COMMENT.sub("", line).strip()
     if not line:
         return []
@@ -154,16 +159,19 @@ def files_named(path, number, line):
             return [os.path.join(os.path.dirname(path), further.group(1))]
         named = NAME_LINE.match(line)
         if named and not named.group(1).lower().endswith(ARCHIVES):
+            names.add(package_key(named.group(1)))
             return []
     raise Failure("cannot tell the age of what line %d of %s installs: %r. prepare-venv takes only name[extras] "
                   "versions ; markers lines, and -r and -c files of such lines" % (number, path, line), EXIT_USAGE)
 
 
-def vet_requirements(path, seen=None):
-    """Refuse a requirements file that could install something pip's date filter does not look at."""
+def vet_requirements(path, seen=None, names=None):
+    """Refuse a requirements file that could install something pip's date filter does not look at. Returns the names of
+    the packages it and the files it names ask for."""
     seen = set() if seen is None else seen
+    names = set() if names is None else names
     if os.path.realpath(path) in seen:
-        return
+        return names
     seen.add(os.path.realpath(path))
     try:
         with open(path, encoding="utf-8-sig") as handle:
@@ -171,8 +179,9 @@ def vet_requirements(path, seen=None):
     except (OSError, ValueError) as error:
         raise Failure("cannot read the requirements file %s: %s" % (path, error), EXIT_USAGE) from None
     for number, line in joined_lines(text):
-        for further in files_named(path, number, line):
-            vet_requirements(further, seen)
+        for further in files_named(path, number, line, names):
+            vet_requirements(further, seen, names)
+    return names
 
 
 def import_line(names):
@@ -246,7 +255,8 @@ def allowed_install(rest):
     if rest == [PIP_PIN]:
         return True
     if rest[:1] == ["--no-deps"]:
-        return len(rest) > 1 and all(EXACT.match(pin) for pin in rest[1:])
+        return (rest[1:3] == ["--only-binary", ":all:"] and len(rest) > 3
+                and all(EXACT.match(pin) for pin in rest[3:]))
     return len(rest) == 4 and rest[0] == "--uploaded-prior-to" and bool(STAMP.match(rest[1])) and rest[2] == "-r"
 
 
@@ -264,6 +274,13 @@ def allowed(argv):
             and all(is_module_name(name.strip()) for name in rest[1][len("import "):].split(",")))
 
 
+def pip_environment():
+    """The environment without any PIP_ variable: --isolated holds for the pip started here, not for one that it starts
+    to build a package. Every pip config file is switched off."""
+    env = {name: value for name, value in os.environ.items() if not name.startswith("PIP_")}
+    return dict(env, PIP_CONFIG_FILE=os.devnull)
+
+
 def run_program(argv):
     """(exit code, its output and errors together) of one of the programs, given as an argument list, never a shell
     line, with every pip config file switched off."""
@@ -272,7 +289,7 @@ def run_program(argv):
                          "check, not %r" % (argv,))
     try:
         done = subprocess.run(list(argv), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, check=False, env=dict(os.environ, PIP_CONFIG_FILE=os.devnull))
+                              stderr=subprocess.STDOUT, check=False, env=pip_environment())
     except OSError as error:
         return 127, str(error)
     return done.returncode, done.stdout.decode("utf-8", "replace")
@@ -286,9 +303,17 @@ def last_lines(output):
     return "".join("  %s\n" % shown.cut_line(line, LINE_AT_MOST) for line in output.strip().splitlines()[-5:])
 
 
-def run_or_fail(argv, advice):
+def move_away(venv):
+    """What to say of a venv whose making failed half-way, which nothing here can mend."""
+    return ("Move it away and run again, unless another run is making it now:\n  mv %s %s"
+            % (shlex.quote(venv), shlex.quote(venv + ".half-made")))
+
+
+def run_or_fail(argv, advice, left=None):
     code, output = run_program(argv)
     if code != 0:
+        if left and has_python(left):
+            advice = move_away(left)
         raise Failure("%s failed (exit %d); its last lines:\n%s%s"
                       % (" ".join(shlex.quote(a) for a in argv), code, last_lines(output), advice))
 
@@ -364,7 +389,7 @@ def ensure_venv(venv, dry, python3, system=True):
         print("Would make the venv at %s" % venv)
         return python, True
     run_or_fail([python3, "-m", "venv", *(["--system-site-packages"] if system else []), venv],
-                "Fix that (the venv module and pip must work on this machine) and run again")
+                "Fix that (the venv module and pip must work on this machine) and run again", left=venv)
     progress("made the venv at %s" % venv)
     return python, True
 
@@ -374,9 +399,8 @@ def pip_version(python, venv):
     answers, which nothing here can mend: it is moved away by hand."""
     code, output = run_program([python, "-m", "pip", "--version"])
     if code != 0:
-        raise Failure("the venv at %s was left half-made: its pip does not answer; its last lines:\n%sMove it away and "
-                      "run again:\n  mv %s %s" % (venv, last_lines(output), shlex.quote(venv),
-                                                   shlex.quote(venv + ".half-made")))
+        raise Failure("the venv at %s was left half-made: its pip does not answer; its last lines:\n%s%s"
+                      % (venv, last_lines(output), move_away(venv)))
     found = re.search(r"^pip (\d+)\.(\d+)", output, re.MULTILINE)
     if found is None:
         raise Failure("cannot tell the version of pip in %s, so nothing was installed; its last lines:\n%s"
@@ -398,7 +422,7 @@ def install(python, venv, requirements, younger):
     kept = ("Fix that (the network, a package's build needs, or a version younger than seven days: see ALLOW_YOUNGER) "
             "and run again; the venv is kept")
     if younger:
-        run_or_fail(pip + ["--no-deps", *(pin for pin, _ in younger)], kept)
+        run_or_fail(pip + ["--no-deps", "--only-binary", ":all:", *(pin for pin, _ in younger)], kept)
         progress("installed without the seven-day rule, as %s allows: %s" % (PROJECT_FILE, exceptions(younger)))
     cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now() - DAYS * 86400))
     run_or_fail(pip + ["--uploaded-prior-to", cutoff, "-r", requirements], kept)
@@ -550,7 +574,12 @@ def prepare_requirements(args):
     if not os.path.isfile(requirements):
         raise Failure("the requirements file %s does not exist" % requirements, EXIT_USAGE)
     younger = read_younger(os.path.dirname(requirements))
-    vet_requirements(requirements)
+    names = vet_requirements(requirements)
+    allowed_here = [(pin, why) for pin, why in younger if package_key(pin.partition("==")[0]) in names]
+    others = [pin for pin, why in younger if (pin, why) not in allowed_here]
+    if others:
+        progress("not installed, as %s names no such package: %s" % (requirements, ", ".join(others)))
+    younger = allowed_here
     python, _ = ensure_venv(venv, args.dry_run, this_python(), system=False)
     if args.dry_run:
         would_install(venv, requirements, younger)

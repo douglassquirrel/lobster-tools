@@ -1618,8 +1618,10 @@ a path, `-e`, another index, `--find-links` or a `$` is refused, exit 2, before 
 the system's among them, are not looked at, and nothing is checked for a venv whose imports already work.
 
 An exception is named with its version and a reason in `prepare-venv.conf`, entries parted by `;`
-(`ALLOW_YOUNGER=ruff==9.9 a security fix; wheel==1.0 needed today`): each is installed first, with `--no-deps` and no
-date, and one line says which. What an exception itself needs is still held to the date.
+(`ALLOW_YOUNGER=ruff==9.9 a security fix; wheel==1.0 needed today`): each is installed first, with `--no-deps`, from a
+wheel only (an exception that would have to be built is refused: its build would fetch packages with no date) and no
+date, and one line says which. What an exception itself needs is still held to the date. With `--requirements`, only the
+exceptions whose names are in the files read are installed; a line names the others. No `PIP_` variable of yours reaches pip.
 
 **The one line for a project's own `.venv`**, with no project file needed:
 
@@ -1641,7 +1643,7 @@ prepare-venv: installed the packages in $S/claw/requirements-dev.txt into $S/cla
 $ (a venv made with --without-pip, as one whose making failed half-way)
 prepare-venv: the venv at $S/half was left half-made: its pip does not answer; its last lines:
   $S/half/bin/python: No module named pip
-Move it away and run again:
+Move it away and run again, unless another run is making it now:
   mv $S/half $S/half.half-made
 [exit 3]
 ```
@@ -3128,7 +3130,7 @@ was changed after it was sent, so ask the sender.
 
 ```bash
 cd lobster-tools
-python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+/usr/bin/python3 prepare-venv --requirements requirements-dev.txt --venv .venv   # nothing younger than seven days
 .venv/bin/pytest                # 3149 passed, 6 skipped, 98% coverage, 74 seconds (26 December 2026)
 .venv/bin/ruff check .          # lint
 ```
@@ -3498,3 +3500,5 @@ It took this suite from 96 to 35 seconds.
   pypi.org with pip's config files off; a requirements file with a URL, a path or an index line is now refused. An
   exception goes in `ALLOW_YOUNGER`. A venv left half-made is now said, with the line that moves it away. New:
   `--requirements FILE --venv DIR`, the one line for a project's own `.venv`. Shortened flags are refused.
+- 29 December 2026: `prepare-venv` takes an exception from a wheel only, lets no `PIP_` variable through, and with
+  `--requirements` installs only the exceptions that the files name.

@@ -21,8 +21,6 @@ import ast
 import pathlib
 import re
 
-import pytest
-
 PACKAGE = pathlib.Path(__file__).resolve().parents[2]
 SOURCES = (sorted((PACKAGE / "lobstertools").glob("*.py"))
            + [PACKAGE / "lobster-mail", PACKAGE / "session-check", PACKAGE / "prepare-venv", PACKAGE / "fetch-deb",
@@ -215,14 +213,12 @@ REFUSED = [["rm", "-rf", "/"],
            ["/v/bin/python", "script.py"]]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_run_program_takes_only_its_own_argument_lists():
     from lobstertools import prepare
     assert [prepare.allowed(argv) for argv in ALLOWED] == [True] * len(ALLOWED)
     assert [prepare.allowed(argv) for argv in REFUSED] == [False] * len(REFUSED)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_run_program_refuses_anything_else_before_running_it():
     from lobstertools import prepare
     for argv in REFUSED:
