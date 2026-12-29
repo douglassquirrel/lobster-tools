@@ -2392,7 +2392,10 @@ error, which the session sees) what that kind of project may not run:
 
 It reads the command as the shell would, with a reader of its own: quotes, backslashes, `;`, `&&`,
 `||`, `|`, `&`, newlines, `( )`, `{ }`, `$( )`, backticks, `<( )`, heredocs (quoted or not) and
-redirections. Only the words the shell would run as commands are judged, so a commit message, a
+redirections. A value set in front of a command is passed over however it is quoted. A shell's options end at
+its first word that is none, so a flag behind a script's name is the script's own; `.` and `source` count as a shell
+given the file. After a plain `cd WORD` (not one holding a variable other than `$HOME` or `$TMPDIR`) and under
+`env -C DIR`, a script is looked for in that folder. Only the words the shell would run as commands are judged, so a commit message, a
 quoted argument, a file named `while.txt`, `grep 'for '`, `sed`, `awk` and a heredoc's body written to
 a file all pass, as do the words of an array (`names=(sleep for)`). What runs inside `$( )`, backticks (also within
 `${ }` and `$(( ))`), an unquoted heredoc's `$( )`, `bash -c '…'` and
@@ -3338,21 +3341,9 @@ session's virtual machine, and a real `FOR-USERS.md` (no project had written one
 ## Notes for users
 
 Older notes, to 15 December 2026: [NOTES-FOR-USERS-TO-2026-12-15.md](NOTES-FOR-USERS-TO-2026-12-15.md); 16 to 19 December:
-[NOTES-FOR-USERS-TO-2026-12-19.md](NOTES-FOR-USERS-TO-2026-12-19.md).
+[NOTES-FOR-USERS-TO-2026-12-19.md](NOTES-FOR-USERS-TO-2026-12-19.md); 20 and 21 December:
+[NOTES-FOR-USERS-TO-2026-12-21.md](NOTES-FOR-USERS-TO-2026-12-21.md).
 
-- 21 December 2026: `session-check start` and `end` now also say, under "To tell", a `README.md` over 250,000
-  bytes (`README_MD_WARN`), and an `answered-questions.md` or `open-questions.md` over 200,000 each
-  (`ANSWERED_QUESTIONS_MD_WARN`, `OPEN_QUESTIONS_MD_WARN`); `--json`'s `sizes` has `readme_md` (a list),
-  `answered_questions_md` and `open_questions_md`. A line under "To tell" is exit 1, as every such line is.
-- 21 December 2026: new command `keep-warm` (Request 117), to run as a background command in place of a
-  30-minute timer: it returns after 50 minutes with no request in the session's transcript, exit 4 after
-  4 hours with no real turn, 3 when the transcript cannot be found. `lobster-mail start` now ends its
-  list with a step 5 telling a session to run it, and to stop it before the handover.
-- 21 December 2026: `keep-warm` (Requests 118 and 119): a wake whose only tool calls start `keep-warm` again (a Bash call
-  of one simple command that runs it by its own path, `--dry-run` too) is no longer a real turn, so the 4 idle hours now
-  end in exit 4 (before, every restart counted as work). New exit 5: the newest reading in `USAGE_READINGS` (default
-  `~/.bernstein/usage-readings.jsonl`) shows `weekly` 100 or more and its week not over: tell Squirrel, and do not start it
-  again until told. `--dry-run` has a line about the readings file.
 - 22 December 2026: `lobster-mail init NAME --send-only` (Request 07) makes a mailbox that only sends. Mail to it
   (`send`, `reply`, `request send`, `request answer`) is refused with exit 3, writing nothing; `wait`, `checkin`, `duty`,
   `handover` and `status` refuse `--as` it (exit 3; `start` says why and keeps exit 0). `duty status --all` shows it as
@@ -3488,6 +3479,10 @@ Older notes, to 15 December 2026: [NOTES-FOR-USERS-TO-2026-12-15.md](NOTES-FOR-U
 
 - 29 December 2026: **`ack`** with no id no longer claims your own handover (with its id it does), and `start` names a
   handover that was claimed and not closed.
+
+- 29 December 2026: **`script-guard`** now judges the command behind a quoted value, stops reading a shell's options at the
+  script's name, judges `.` and `source` as a shell given the file, and follows a plain `cd` and `env -C`. **In a ganglion
+  `source` of any file is now refused.**
 
 ## Contributing
 

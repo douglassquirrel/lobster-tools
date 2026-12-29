@@ -6,6 +6,8 @@ operators, $( ), backticks, heredocs, redirections), and judges only the words t
 run as commands: quoted text, a heredoc's body and an argument are never judged.
 """
 import argparse
+import copy
+import itertools
 import json
 import os
 import re
@@ -33,8 +35,9 @@ class Unreadable(Exception):
 
 
 class Word:
-    def __init__(self, value, quoted):
+    def __init__(self, value, quoted, assigns=False):
         self.value, self.quoted = value, quoted
+        self.assigns = assigns      # NAME= as it was typed, unquoted: a value in front of a command, however the value is quoted
 
 
 class Reader:
@@ -130,7 +133,7 @@ class Reader:
                 quoted = True
             else:
                 value.append(self.dollar_or_char())
-        return Word("".join(value), quoted)
+        return Word("".join(value), quoted, bool(ASSIGNMENT.match(text, start)))
 
     def ansi_quoted(self):
         text, self.i = self.text, self.i + 2
@@ -251,14 +254,19 @@ class Command:
 
     def __init__(self):
         self.words, self.loop, self.function, self.fed, self.stdin_file = [], None, None, False, None
+        self.scope = ()      # which parsed text it is in, then each ( ) around it
 
 
-def commands(text):
+def commands(text, texts=None):
     """Every simple command in TEXT, those inside $( ), backticks and heredoc bodies included."""
     reader = Reader(text)
     found = parse(reader.tokens())
+    texts = itertools.count() if texts is None else texts
+    mine = (next(texts),)
+    for command in found:
+        command.scope = mine + command.scope
     for inner in reader.inner:
-        found.extend(commands(inner))
+        found.extend(commands(inner, texts))
     return found
 
 
@@ -284,9 +292,11 @@ def after_bracket(tokens, i):
 
 def parse(tokens):
     found, current, piped, i = [], Command(), False, 0
+    around, opened = [], 0       # the ( ) that are open here
 
     def finish():
         nonlocal current
+        current.scope = tuple(around)
         if current.words or current.loop or current.function:
             found.append(current)
         current = Command()
@@ -329,7 +339,7 @@ def parse(tokens):
             if tokens[i:i + 1] == ["("] and ASSIGNMENT.fullmatch(token.value) and not token.quoted:
                 i = after_bracket(tokens, i + 1)    # an array: its words are not run
                 continue
-            if not current.words and ASSIGNMENT.match(token.value) and not token.quoted:
+            if not current.words and token.assigns:
                 continue
             current.words.append(token.value)
             current.fed = current.fed or piped
@@ -359,6 +369,11 @@ def parse(tokens):
             continue
         finish()
         piped = token in ("|", "|&")
+        if token == "(":
+            opened += 1
+            around.append(opened)
+        elif token == ")" and around:
+            around.pop()
     finish()
     return found
 
@@ -393,6 +408,12 @@ class Place:
     def in_project(self, word):
         return self.project is not None and within(self.path(word), [self.project])
 
+    def at(self, word):
+        """This place with the working folder WORD names."""
+        moved = copy.copy(self)
+        moved.cwd = self.path(word)
+        return moved
+
 
 def within(path, folders):
     return any(path == folder or path.startswith(folder.rstrip("/") + "/") for folder in folders)
@@ -416,10 +437,51 @@ def judge(command, kind, project=None, cwd=None, temp=None):
 
 
 def judge_in(command, place):
+    moved = {}      # where a plain cd has taken each scope
     for each in commands(command):
-        reason = judge_one(each, place)
+        here = next((moved[each.scope[:n]] for n in range(len(each.scope), 0, -1) if each.scope[:n] in moved), place)
+        reason = judge_one(each, here)
         if reason:
             return reason
+        folder = cd_folder(each.words)
+        if folder:
+            moved[each.scope] = here.at(folder)
+    return None
+
+
+def readable_folder(word):
+    """Whether the folder WORD names can be told from the text of the command."""
+    for name in ("HOME", "TMPDIR"):
+        word = word.replace("${%s}" % name, "~").replace("$%s" % name, "~")
+    return word != "-" and not any(mark in word for mark in "$`*?")
+
+
+def cd_folder(words):
+    """The folder a plain `cd WORD` goes to, or None."""
+    if words[:1] != ["cd"]:
+        return None
+    given = [word for word in words[1:] if word not in ("-L", "-P", "--")]
+    return given[0] if len(given) == 1 and readable_folder(given[0]) else None
+
+
+def env_folder(words):
+    """The folder an env in front of the command goes to before it runs the rest (-C, --chdir), or None."""
+    for i, word in enumerate(words):
+        if os.path.basename(word) == "env":
+            rest = words[i + 1:]
+            for j, option in enumerate(rest):
+                if option in ("-C", "--chdir"):
+                    return rest[j + 1] if j + 1 < len(rest) else None
+                if option.startswith("--chdir="):
+                    return option.partition("=")[2]
+                if option.startswith("-C"):
+                    return option[2:]
+                if not option.startswith("-") and not ASSIGNMENT.match(option):
+                    break
+            return None
+        if os.path.basename(word) not in ("nohup", "time", "command", "exec", "nice", "timeout", "caffeinate") \
+                and not word.startswith("-") and not word.isdigit():
+            return None
     return None
 
 
@@ -429,6 +491,9 @@ def judge_one(command, place):
     if command.function is not None:
         return ("a shell function definition (%s)" % command.function
                 if place.ganglion else None)
+    folder = env_folder(command.words)
+    if folder and readable_folder(folder):
+        place = place.at(folder)
     for words, keeps_input in unwrapped(command.words):
         inner = Command()
         inner.words = words
@@ -520,7 +585,7 @@ def judge_words(command, place):
         return judge_in(" ".join(words[1:]), place)
     if name == "sleep":
         return "sleep" if place.ganglion else None
-    if name in SHELLS:
+    if name in SHELLS or name in (".", "source"):
         return judge_shell(name, words[1:], command, place)
     spec = OPTIONS.get("python" if PYTHON.match(name) else name)
     if spec is None:
@@ -622,14 +687,33 @@ def program_of(spec, arguments, command):
     return "none", ""
 
 
+def shell_arguments(arguments):
+    """(whether -c is among a shell's options, the words after its options, whether -s is): the options end at the
+    first word that is none, so a flag behind a script's name is the script's own."""
+    i, inline, reads = 0, False, False
+    while i < len(arguments):
+        word = arguments[i]
+        if word in ("-", "--"):
+            i += 1
+            break
+        if word.startswith("--"):
+            i += 2 if word in ("--rcfile", "--init-file") else 1
+            continue
+        if len(word) < 2 or word[0] not in "-+":
+            break
+        if word[0] == "-":
+            inline, reads = inline or "c" in word, reads or "s" in word
+        i += 2 if word[-1] in "oO" else 1
+    return inline, arguments[i:], reads
+
+
 def judge_shell(name, arguments, command, place):
-    for position, word in enumerate(arguments):
-        if word.startswith("-") and not word.startswith("--") and "c" in word:
-            rest = [w for w in arguments[position + 1:] if not w.startswith("-")]
-            return judge_in(rest[0], place) if rest else None
-    given = [word for word in arguments if not word.startswith("-")]
+    inline, operands, reads = shell_arguments(arguments)
+    if inline:
+        return judge_in(operands[0], place) if operands else None
+    given = [] if reads else operands
     if place.ganglion:
-        if given or command.fed or command.stdin_file is not None or "-s" in arguments:
+        if given or command.fed or command.stdin_file is not None or reads:
             return "a shell given a script or standard input (%s)" % name
         return None
     if given:
