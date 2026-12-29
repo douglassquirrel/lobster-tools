@@ -30,6 +30,7 @@ if [ "$1" = "-m" ] && [ "$2" = "pip" ]; then
     echo "$PIP_CONFIG_FILE" >> "$d/config-files"
     if [ -f "$d/pip-broken" ]; then echo "No module named pip" >&2; exit 1; fi
     if [ "$3" = "--version" ]; then
+        env | grep "^PIP_" >> "$d/pip-env"
         v=21.2.4
         if [ -f "$d/pip-version" ]; then v=$(cat "$d/pip-version"); fi
         echo "pip $v from /invented/site-packages/pip (python 3.9)"

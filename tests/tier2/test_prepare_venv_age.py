@@ -73,11 +73,12 @@ def test_a_pip_whose_version_cannot_be_told_installs_nothing(scene):
     assert code == 3 and "cannot tell the version of pip" in err and installs(scene) == []
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_exception_is_installed_first_without_the_date_and_named_in_a_line(scene):
     flags = packages_only(scene, extra="ALLOW_YOUNGER=numpy==2.9.1 a fix for a crash; wheel==1.0 needed today\n")
     code, _, err = run(*flags)
     assert code == 0, err
-    assert installs(scene)[1:] == [pip(scene, "--no-deps", "numpy==2.9.1", "wheel==1.0"), dated(scene, "requirements.txt")]
+    assert installs(scene)[1:] == [pip(scene, "--no-deps", "--only-binary", ":all:", "numpy==2.9.1", "wheel==1.0"), dated(scene, "requirements.txt")]
     assert ("prepare-venv: installed without the seven-day rule, as prepare-venv.conf allows: numpy==2.9.1 (a fix for a "
             "crash); wheel==1.0 (needed today)\n") in err
 
@@ -148,11 +149,12 @@ def test_the_one_line_makes_a_plain_venv_with_the_running_python_and_installs_by
     assert installs(scene) == [pip(scene, "pip==26.0.1"), dated(scene, "requirements-dev.txt")]
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_one_line_reads_the_exceptions_beside_the_requirements_file(scene):
     (scene.project / "prepare-venv.conf").write_text("ALLOW_YOUNGER=ruff==9.9 a fix\n", encoding="utf-8")
     code, _, err = run(*one_line(scene))
     assert code == 0, err
-    assert pip(scene, "--no-deps", "ruff==9.9") in installs(scene) and "ruff==9.9 (a fix)" in err
+    assert pip(scene, "--no-deps", "--only-binary", ":all:", "ruff==9.9") in installs(scene) and "ruff==9.9 (a fix)" in err
 
 
 @pytest.mark.parametrize("flag", [["--model", "m"], ["--conf", "c"], ["--set", "A=1"], ["--tmpdir", "t"]])
@@ -186,3 +188,31 @@ def test_a_very_long_line_of_pips_is_cut(scene):
     code, _, err = run(*packages_only(scene))
     assert code == 3 and "ERROR: no such version (from versions: 1.0," in err and "No matching distribution" in err
     assert max(len(line) for line in err.splitlines() if line.startswith("  ")) <= 302
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_no_pip_variable_of_the_session_reaches_pip_or_a_build_it_starts(scene, monkeypatch):
+    for name in ("PIP_FIND_LINKS", "PIP_PYTHON", "PIP_EXTRA_INDEX_URL"):
+        monkeypatch.setenv(name, "/invented")
+    assert run(*packages_only(scene))[0] == 0
+    assert set((scene.stub / "pip-env").read_text().splitlines()) == {"PIP_CONFIG_FILE=%s" % os.devnull}
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_one_line_takes_only_the_exceptions_its_requirements_name(scene):
+    (scene.project / "prepare-venv.conf").write_text("ALLOW_YOUNGER=Kokoro_onnx==0.6 for another file; Ruff==9.9 a fix\n",
+                                                     encoding="utf-8")
+    code, _, err = run(*one_line(scene))
+    assert code == 0, err
+    assert pip(scene, "--no-deps", "--only-binary", ":all:", "Ruff==9.9") in installs(scene)
+    assert not any("Kokoro_onnx==0.6" in call for call in installs(scene))
+    assert ("prepare-venv: not installed, as %s names no such package: Kokoro_onnx==0.6\n"
+            % (scene.project / "requirements-dev.txt")) in err
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_venv_whose_making_failed_is_told_at_once_how_to_move_it(scene):
+    scene.mark("venv-half", "ensurepip is not available\n")
+    code, _, err = run(*packages_only(scene))
+    assert code == 3 and "unless another run is making it now" in err
+    assert "\n  mv %s %s\n" % (shlex.quote(str(scene.venv)), shlex.quote(str(scene.venv) + ".half-made")) in err
