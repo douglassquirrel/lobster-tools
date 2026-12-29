@@ -821,9 +821,14 @@ def cmd_ack(args):
     box = mailbox(resolve_root(args), args.me, "--as")
     if args.id is None:
         waiting = readable(entries(box, "new"))
-        if not waiting:
+        others = [entry for entry in waiting if entry["from"] != box.name]   # a handover is for the next session
+        if not others and waiting:
+            raise Failure(EXIT_PRECONDITION, "no new mail for %s from others; nothing to claim. This mailbox's own "
+                          "handover waits for the next session: ack %s claims it all the same"
+                          % (box.name, waiting[0]["id"]))
+        if not others:
             raise Failure(EXIT_PRECONDITION, "no new mail for %s; nothing to claim" % box.name)
-        args.id = waiting[0]["id"]
+        args.id = others[0]["id"]
 
     def elsewhere(where):
         if where == "sent":
@@ -845,7 +850,11 @@ def cmd_ack(args):
             result[key.lower().replace("-", "_")] = (parsed.headers or {}).get(key)
         print(json.dumps(result, indent=1))
         return check_hash(dest, data, "ack")
-    data = print_file(dest)
+    try:
+        data = print_file(dest)
+    except OSError as problem:
+        raise Failure(EXIT_WRITE, "%s is claimed, but it could not be shown: %s; read it in %s"
+                      % (args.id, problem.strerror or problem, dest))
     return check_hash(dest, data, "ack")
 
 
@@ -1905,6 +1914,14 @@ def report_closed_unseen(box):
         print("-- A handover was closed at %s and no session has been on duty since; read it if you have not: %s"
               % (message.format_date(datetime.fromtimestamp(closed, timezone.utc)), path))
 
+def report_claimed_handover(box):
+    """Name the newest of this mailbox's own handovers that was claimed and never closed: no start reads open/."""
+    own = [entry for entry in entries(box, "open") if entry["from"] == box.name]
+    if own:
+        print("-- A handover was claimed and not closed; read it if you have not, then close it with done: %s"
+              % max(own, key=lambda entry: (entry["date"], entry["id"]))["path"])
+
+
 
 TOO_LONG = "too long to be shown whole here. Before anything else, read all of "
 
@@ -1968,6 +1985,8 @@ def cmd_start(args):
                     handovers.append(entry)
         with part_of_start("whether a handover was closed unseen"):
             report_closed_unseen(box)
+        with part_of_start("whether a handover was left claimed"):
+            report_claimed_handover(box)
 
     first = captured(read_handovers)
     ids = [entry["id"] for entry in handovers]

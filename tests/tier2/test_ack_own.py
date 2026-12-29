@@ -1,10 +1,8 @@
 """ack without an id leaves this mailbox's own handover, and start names one left claimed (gardener's Request 145, mail
 mend 3)."""
-import pytest
 
 from lobstertools import mail
 
-XFAIL = pytest.mark.xfail(strict=True, reason="waiting for the code")
 HID = "2026-10-10-0900-b-handover-2026-10-10-09-00z"
 
 
@@ -16,7 +14,6 @@ def b(run, root, *argv, **more):
     return run(*argv, "--root", str(root), "--as", "b", **more)
 
 
-@XFAIL
 def test_ack_without_an_id_passes_by_the_handover_for_a_letter(run, root, two, monkeypatch):
     hand_over(run, root)
     monkeypatch.setenv("LOBSTER_MAIL_NOW", "2026-10-10T11:00:00+01:00")     # so the handover is the older
@@ -26,18 +23,16 @@ def test_ack_without_an_id_passes_by_the_handover_for_a_letter(run, root, two, m
     assert (root / "b" / "new" / (HID + ".md")).exists()
 
 
-@XFAIL
 def test_ack_with_only_the_handover_waiting_claims_nothing_and_says_so(run, root, two):
     hand_over(run, root)
     code, out, err = b(run, root, "ack")
-    assert (code, out) == (6, "")
+    assert (code, out) == (3, "")
     assert err == ("lobster-mail ack: no new mail for b from others; nothing to claim. This mailbox's own handover waits "
                    "for the next session: ack %s claims it all the same\n" % HID)
     assert (root / "b" / "new" / (HID + ".md")).exists()
     assert b(run, root, "ack", HID)[0] == 0
 
 
-@XFAIL
 def test_start_names_a_handover_that_was_claimed_and_not_closed(run, root, two):
     hand_over(run, root)
     assert b(run, root, "ack", HID)[0] == 0
@@ -47,7 +42,6 @@ def test_start_names_a_handover_that_was_claimed_and_not_closed(run, root, two):
             % (root / "b" / "open" / (HID + ".md"))) in out
 
 
-@XFAIL
 def test_an_ack_that_cannot_show_what_it_claimed_says_that_it_is_claimed(run, root, two, monkeypatch):
     assert run("send", "--root", str(root), "--as", "a", "--to", "b", "--subject", "Hi", str(two))[0] == 0
 

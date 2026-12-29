@@ -389,7 +389,7 @@ lobster-mail --help; lobster-mail <verb> --help
 - **`read ID`** prints a message from any folder byte for byte, moving nothing; if the body's
   hash differs from the header, says so on standard error and exits 5 (the file is still printed).
 - **`ack [ID]`** is the claim: one rename `new/` → `open/`, then the message printed in full.
-  Without an id it claims the oldest message in `new/` (nothing there: exit 3). If another session
+  Without an id it claims the oldest message in `new/` that is not this mailbox's own (nothing such: exit 3). If another session
   claimed it first, exit 3 says where it is now. Only a message your own `ack` returned is yours
   to deal with.
 - **`done ID [ID ...]`** renames each from `new/` or `open/` to `done/`. With several ids it prints one line each, and
@@ -3485,6 +3485,9 @@ Older notes, to 15 December 2026: [NOTES-FOR-USERS-TO-2026-12-15.md](NOTES-FOR-U
 - 29 December 2026: **`lobster-mail`** writes both copies of a letter before it delivers either, and holds a stop between
   them. A delivered letter whose copy stayed in `tmp/` now counts as sent: `request send` will not send it again, and a
   `handover` that ends with 7 gives up the duty.
+
+- 29 December 2026: **`ack`** with no id no longer claims your own handover (with its id it does), and `start` names a
+  handover that was claimed and not closed.
 
 ## Contributing
 
