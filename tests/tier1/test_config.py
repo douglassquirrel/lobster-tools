@@ -24,3 +24,9 @@ def test_root_comes_from_the_flag_then_the_variable_then_the_file(tmp_path):
     assert config.setting("MAIL_ROOT", home, "/flag", "/env") == "/flag"
     assert config.setting("MAIL_ROOT", home, None, "/env") == "/env"
     assert config.setting("MAIL_ROOT", home, None, None) == "/file"
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("odd", ["\x0c", "\x0b", "\x85", "\u2028"])
+def test_a_line_ends_at_a_newline_alone(odd):
+    assert config.parse_conf("A=x%sy\nB=2\n" % odd, "/h") == {"A": "x%sy" % odd, "B": "2"}

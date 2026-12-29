@@ -3,6 +3,7 @@
 import os
 import shlex
 
+import pytest
 from job_helpers import COMMAND, NOW, STUB, dead_pid
 
 HOSTILE = ["$(rm -rf /)", "`x`", "\\", '"q"', "'q'", "</script>", "café 日本", "a\nb", "-x", ""]
@@ -207,3 +208,12 @@ def test_the_refusal_under_secrets_run_gives_lines_that_run_as_they_stand(scene,
     where = "--queue gpu --dir %s" % shlex.quote(top)
     assert err.endswith("put secrets run inside the job: %s add %s -- %s run SET -- COMMAND, then %s run %s\n"
                         % (job, where, secrets, job, where))
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_cancel_line_it_prints_names_the_queue(scene):
+    scene.queue = scene.queue.parent / "night"
+    scene.left_running("0001", os.getpid(), held=True)
+    code, _out, err = scene.run("run", "--queue", "night")
+    assert code == 3
+    assert err.endswith("cancel --running 0001 --queue night\n")
