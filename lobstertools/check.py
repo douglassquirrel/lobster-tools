@@ -770,10 +770,9 @@ def last_handover(mail_root, me):
     box = mail.mailbox(mail_root, me, "the mailbox")
     newest = None
     folder = box.folder("sent")
-    for name in os.listdir(folder):
-        if not name.endswith(".md"):
-            continue
-        with open(os.path.join(folder, name), "rb") as handle:
+    paths = [os.path.join(folder, name) for name in os.listdir(folder) if name.endswith(".md")]
+    for path in paths + [left for left, _ in mail.unplaced_copies(box)]:
+        with open(path, "rb") as handle:
             parsed = message.parse(handle.read())
         headers = parsed.headers
         if headers and headers["To"] == me and headers["From"] == me:

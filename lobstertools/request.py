@@ -516,7 +516,7 @@ def show_own(run, number, args):
             kept = handle.read()
     body, differs = kept, False
     if item["id"]:
-        body = mail.parsed_message(run.box.file("sent", item["id"])).body
+        body = mail.parsed_message(mail.sent_path(run.box, item["id"])).body
         differs = kept is not None and message.body_hash(kept) != message.body_hash(body)
     if args.json:
         item.update(differs=differs, body=body.decode("utf-8", errors="replace"))

@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+import signal
 import sys
 import time
 import unicodedata
@@ -139,6 +140,8 @@ def write_new_file(path, data):
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
     with os.fdopen(fd, "wb") as handle:
         handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
 
 
 def cmd_init(args):
@@ -300,25 +303,67 @@ def check_subject(subject):
     return subject.strip()
 
 
-def publish(box, dest_box, id_, data):
-    """Write the file in tmp/ (O_EXCL), then rename it into dest_box: whole or absent, never
-    overwritten. On failure a file this run wrote stays in tmp/ and is named."""
-    tmp, dest = box.file("tmp", id_), box.file(dest_box, id_)
+def staged(box, dest_box, id_, data, tmp):
+    """Write the file at TMP in box's tmp/ (O_EXCL), on the disk, ready to be placed in dest_box. On failure a file
+    this run wrote stays there and is named."""
     try:
         write_new_file(tmp, data)
     except FileExistsError:
-        raise NotPublished(id_, box, dest_box, "a file named %s.md is already in %s/tmp/, not "
-                           "written by this run" % (id_, box.name), None)
+        raise NotPublished(id_, box, dest_box, "a file named %s is already in %s/tmp/, not "
+                           "written by this run" % (os.path.basename(tmp), box.name), None)
     except OSError as problem:
         left = tmp if os.path.exists(tmp) else None
         raise NotPublished(id_, box, dest_box, problem.strerror or problem, left)
+
+
+def placed(box, dest_box, id_, tmp):
+    """Rename the staged file into dest_box: whole or absent, never overwritten."""
+    dest = box.file(dest_box, id_)
     try:
         if os.path.exists(dest):
             raise OSError(17, "File exists")
         os.rename(tmp, dest)
     except OSError as problem:
         raise NotPublished(id_, box, dest_box, problem.strerror or problem, tmp)
-    return dest
+
+
+@contextlib.contextmanager
+def stops_held():
+    """SIGINT, SIGTERM, SIGHUP and SIGQUIT wait until this is left: for the moment between the two renames of one
+    letter. The few lines of whole.held_back that this needs; no code that handles mail uses whole.py (CLAUDE.md L1)."""
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT})
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, before)
+
+
+def unplaced_copies(box):
+    """(path, parsed) of each letter box's owner delivered whose own copy is still in tmp/ and not in sent/: it was
+    sent all the same. A file in tmp/ whose letter never arrived is not one. One that cannot be read is passed over."""
+    try:
+        names = os.listdir(box.folder("tmp"))
+    except FileNotFoundError:
+        return
+    for filename in sorted(names):
+        if filename.startswith(".") or not filename.endswith(".md"):
+            continue
+        path = os.path.join(box.folder("tmp"), filename)
+        try:
+            parsed = parsed_message(path)
+        except OSError:
+            continue
+        h = parsed.headers
+        if h and h["From"] == box.name and h["Id"] in Mailbox(box.root, h["To"]).ids(["new", "open", "done"]):
+            yield path, parsed
+
+
+def sent_path(box, id_):
+    """Where this mailbox's copy of a letter it sent is: sent/, else the copy left in tmp/."""
+    path = box.file("sent", id_)
+    if not os.path.exists(path):
+        path = next((left for left, parsed in unplaced_copies(box) if parsed.headers["Id"] == id_), path)
+    return path
 
 
 def deliver(root, me, them, subject, body, in_reply_to, dry_run, as_json, verb_past, verb,
@@ -365,14 +410,23 @@ def deliver_locked(me, them, subject, body, in_reply_to, dry_run, as_json, verb_
         print("  to:   " + dest)
         print("  copy: " + copy)
         return EXIT_OK
-    publish(them, "new", id_, data)
+    theirs = them.file("tmp", id_)
+    # A letter to one's own mailbox (a handover) has both copies in one tmp/, so ours takes another name there.
+    ours = me.file("tmp", id_ + ".sent" if me.name == them.name else id_)
+    staged(them, "new", id_, data, theirs)
     try:
-        publish(me, "sent", id_, data)
+        staged(me, "sent", id_, data, ours)
     except NotPublished as failed:
-        raise Failure(EXIT_DELIVERED, "delivered %s to %s (%s), but its copy could not be written "
-                      "to %s/sent/: %s; %s. The message was sent: do not send it again."
-                      % (id_, them.name, dest, me.name, failed.reason,
-                         left_text(me, failed.left, "the copy is left in %s")))
+        raise Failure(failed.code, "%s; nothing was delivered (a copy also lies in %s)" % (failed, theirs))
+    with stops_held():
+        placed(them, "new", id_, theirs)
+        try:
+            placed(me, "sent", id_, ours)
+        except NotPublished as failed:
+            raise Failure(EXIT_DELIVERED, "delivered %s to %s (%s), but its copy could not be written "
+                          "to %s/sent/: %s; %s. The message was sent: do not send it again."
+                          % (id_, them.name, dest, me.name, failed.reason,
+                             left_text(me, failed.left, "the copy is left in %s")))
     digest = hashlib.sha256(data).hexdigest()
     if as_json:
         result = {"id": id_, "from": me.name, "to": them.name, "subject": subject,
@@ -444,6 +498,12 @@ def thread_entries(box, boxes=BOXES):
                                   "subject": h["Subject"], "box": name,
                                   "path": os.path.join(box.folder(name), filename),
                                   "urgent": message.is_urgent(h), "in_reply_to": h.get("In-Reply-To")}
+    if "sent" in boxes:
+        for path, parsed in unplaced_copies(box):
+            h = parsed.headers
+            found.setdefault(h["Id"], {"id": h["Id"], "from": h["From"], "date": h["Date"], "subject": h["Subject"],
+                                       "box": "sent", "path": path, "urgent": message.is_urgent(h),
+                                       "in_reply_to": h.get("In-Reply-To")})
     return found
 
 
@@ -1654,24 +1714,34 @@ def cmd_handover(args, stdin=None):
     subject = check_subject(args.subject if args.subject is not None else default)
     extra = dict(mark(args), **({"Diary-Lines": str(diary_lines(args.diary))} if args.diary else {}))
     body = read_body(args.body, stdin)
-    deliver(root, me, me, subject, body, None, args.dry_run, False, "Sent", "send", extra)
+    try:
+        deliver(root, me, me, subject, body, None, args.dry_run, False, "Sent", "send", extra)
+    except Failure as failed:
+        if failed.code == EXIT_DELIVERED and args.session:
+            release_after_handover(me, now, args.session)
+        raise
     if args.dry_run or not args.session:
         return EXIT_OK
+    release_after_handover(me, now, args.session)
+    return EXIT_OK
+
+
+def release_after_handover(me, now, session):
+    """Give up SESSION's duty, saying what was done or why not."""
     try:
         state = duty_state(me, now, 45)
     except DutyChanging:
         print("Nothing released: " + CHANGING_SAY % me.name)
-        return EXIT_OK
+        return
     if state is None:
         print("Nothing released: nobody is on duty for %s" % me.name)
-    elif state["holder"] != args.session:
+    elif state["holder"] != session:
         print("Nothing released: duty for %s is held by %s, not %s" % (me.name, state["holder"],
-                                                                        args.session))
+                                                                        session))
     else:
-        logged = retire_duty(me, now, args.session)
+        logged = retire_duty(me, now, session)
         print("Duty for %s released by %s at %s; its folder is now %s"
-              % (me.name, args.session, message.format_date(now), logged))
-    return EXIT_OK
+              % (me.name, session, message.format_date(now), logged))
 
 
 def diary_lines(path):

@@ -3095,7 +3095,7 @@ and a non-zero exit code. Standard output carries only results.
 | 4 | Could not write or rename | permission, disk full, a file that appeared under the chosen name; the partial file in `tmp/` is named and left when this run wrote one |
 | 5 | A message is not as expected, or nothing came | the body's hash differs on `read` or `ack`; `reply` to a file with no `From`; `watch` or `wait` timed out; `checkin` found nothing new (with `--from`: nothing from the named senders, others' mail counted in brackets); a pace file holding no level (`pace`); a status file that is not a status (`status`; `duty status` shows it as none) |
 | 6 | The pace changed while `wait` watched | run `pace` and follow what it prints, then watch again as it says |
-| 7 | Delivered, but no copy in `sent/` (`send`, `reply`, `handover`) | the recipient has the message; its copy could not be written into the sender's `sent/` (permission, disk full). Do not send it again |
+| 7 | Delivered, but no copy in `sent/` (`send`, `reply`, `handover`) | the recipient has the message; its copy could not be placed in the sender's `sent/`. It stays in `tmp/` and is read as sent from there (`request`, `session-check`), and a `handover` still gives up the duty. Do not send it again. Both copies are written before either is delivered, so a full disk is normally met before anything goes (exit 4), and a stop waits until both are in place |
 
 ```
 $ ./lobster-mail send --as training-video --to vidoe-tools --subject "typo" request.md
@@ -3481,6 +3481,10 @@ Older notes, to 15 December 2026: [NOTES-FOR-USERS-TO-2026-12-15.md](NOTES-FOR-U
   twice, or shortened, is refused. `set` keeps a key set while its question was open. A set reached by a link into a git
   tree is now unsafe: `check` exits 6 and `run` 125 where they passed. **`script-guard`**'s log is private and keeps a
   command only up to its first `NAME=`. **`job run`**'s `cancel --running` line names the queue and the command's path.
+
+- 29 December 2026: **`lobster-mail`** writes both copies of a letter before it delivers either, and holds a stop between
+  them. A delivered letter whose copy stayed in `tmp/` now counts as sent: `request send` will not send it again, and a
+  `handover` that ends with 7 gives up the duty.
 
 ## Contributing
 

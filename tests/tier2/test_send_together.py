@@ -124,7 +124,6 @@ def test_a_name_already_taken_in_the_recipients_tmp_names_no_partial_file(run, r
     assert files_in(root / "b" / "new") == [] and files_in(root / "a" / "sent") == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_name_already_taken_in_the_senders_tmp_delivers_nothing(run, root, two, monkeypatch):
     """Request 5's case: the sent copy's name in tmp/ was another send's. Both copies are written before either is
     delivered (gardener's Request 145), so nothing goes."""

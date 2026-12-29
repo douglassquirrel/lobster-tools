@@ -7,7 +7,6 @@ from conftest import HOSTILE, files_in
 
 from lobstertools import check, mail, message
 
-XFAIL = pytest.mark.xfail(strict=True, reason="waiting for the code")
 HI = "2026-10-10-0900-a-hi"
 
 
@@ -26,7 +25,6 @@ def refuse_rename_into(monkeypatch, folder):
     monkeypatch.setattr(os, "rename", refuse)
 
 
-@XFAIL
 def test_a_full_disk_at_our_own_copy_is_met_before_anything_is_delivered(run, root, two, monkeypatch):
     real = mail.write_new_file
 
@@ -42,7 +40,6 @@ def test_a_full_disk_at_our_own_copy_is_met_before_anything_is_delivered(run, ro
     assert str(root / "b" / "tmp" / (HI + ".md")) in err and "nothing was delivered" in err
 
 
-@XFAIL
 def test_a_stop_between_the_two_copies_waits_until_both_are_in_place(run, root, two, monkeypatch):
     real, held = os.rename, []
 
@@ -60,7 +57,6 @@ def test_a_stop_between_the_two_copies_waits_until_both_are_in_place(run, root, 
     assert not {signal.SIGINT, signal.SIGTERM} & signal.pthread_sigmask(signal.SIG_BLOCK, [])
 
 
-@XFAIL
 def test_both_copies_are_on_the_disk_before_either_is_delivered(run, root, two, monkeypatch):
     real_sync, real_rename, seen = os.fsync, os.rename, []
     monkeypatch.setattr(os, "fsync", lambda fd: (seen.append("flush"), real_sync(fd)))
@@ -69,7 +65,6 @@ def test_both_copies_are_on_the_disk_before_either_is_delivered(run, root, two, 
     assert seen == ["flush", "flush", "rename", "rename"]
 
 
-@XFAIL
 def test_a_delivered_copy_left_in_tmp_is_read_as_sent(run, root, two, monkeypatch):
     refuse_rename_into(monkeypatch, root / "a" / "sent")
     assert send_hi(run, root, two)[0] == 7
@@ -85,7 +80,6 @@ def test_an_undelivered_copy_left_in_tmp_is_not_read_as_sent(run, root, two, mon
     assert mail.thread_entries(mail.Mailbox(str(root), "a"), ["sent"]) == {}
 
 
-@XFAIL
 def test_a_request_whose_own_copy_failed_is_not_sent_twice(world, monkeypatch):
     world.rq("new", "--to", "b", "--title", "Once")
     world.fill("01", "A need.\n")
@@ -100,7 +94,6 @@ def test_a_request_whose_own_copy_failed_is_not_sent_twice(world, monkeypatch):
     assert world.rq("show", "01")[0] == 0
 
 
-@XFAIL
 def test_a_handover_whose_copy_failed_gives_up_the_duty_and_is_the_last_handover(run, root, two, monkeypatch):
     assert run("duty", "take", "--root", str(root), "--as", "a", "--session", "mac")[0] == 0
     with monkeypatch.context() as broken:
