@@ -422,7 +422,9 @@ def install(python, venv, requirements, younger):
     kept = ("Fix that (the network, a package's build needs, or a version younger than seven days: see ALLOW_YOUNGER) "
             "and run again; the venv is kept")
     if younger:
-        run_or_fail(pip + ["--no-deps", "--only-binary", ":all:", *(pin for pin, _ in younger)], kept)
+        run_or_fail(pip + ["--no-deps", "--only-binary", ":all:", *(pin for pin, _ in younger)],
+                    "An exception is taken from a wheel only: one that would have to be built is refused. See ALLOW_YOUNGER "
+                    "in %s, or the network, and run again; the venv is kept" % PROJECT_FILE)
         progress("installed without the seven-day rule, as %s allows: %s" % (PROJECT_FILE, exceptions(younger)))
     cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now() - DAYS * 86400))
     run_or_fail(pip + ["--uploaded-prior-to", cutoff, "-r", requirements], kept)

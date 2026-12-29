@@ -213,7 +213,6 @@ def test_a_venv_whose_making_failed_is_told_at_once_how_to_move_it(scene):
     assert "\n  mv %s %s\n" % (shlex.quote(str(scene.venv)), shlex.quote(str(scene.venv) + ".half-made")) in err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_exception_pip_refuses_is_told_that_it_must_have_a_wheel(scene):
     scene.mark("pip-fails", "ERROR: No matching distribution found for numpy==2.9.1\n")
     code, _, err = run(*packages_only(scene, extra="ALLOW_YOUNGER=numpy==2.9.1 a fix\n"))
