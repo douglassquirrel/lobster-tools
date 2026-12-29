@@ -66,10 +66,8 @@ def test_a_ganglion_refuses_a_sourced_file():
     assert ganglion("source ./run.sh") == "a shell given a script or standard input (source)"
 
 
-XFAIL = pytest.mark.xfail(strict=True, reason="waiting for the code")
 
 
-@XFAIL
 @pytest.mark.parametrize("command", [
     'P=~/code/x; cd /tmp/t && python3 "$P/kept-scripts/a.py"', 'cd /tmp/t && bash "$P/x.sh"', 'cd /tmp/t && . "$P/env.sh"',
     'cd /tmp/t && python3 "$(git rev-parse --show-toplevel)/x.py"'])
@@ -81,7 +79,6 @@ def test_a_variable_under_a_temporary_folder_is_still_temporary():
     assert claw("python3 /tmp/$X/y.py") == "a script in a temporary folder (/tmp/$X/y.py)"
 
 
-@XFAIL
 @pytest.mark.parametrize("command", [
     "cd /tmp/t && ls; cd - && python3 kept-scripts/a.py", 'cd /tmp/t && ls; cd "$P" && python3 kept-scripts/a.py',
     "cd /tmp/t && ls; cd && python3 kept-scripts/a.py"])

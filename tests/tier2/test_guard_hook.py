@@ -2,8 +2,6 @@
 refuse, exit 0 and nothing on standard error to allow, and every refusal logged ("Settled" 84)."""
 import json
 
-import pytest
-
 GANGLION_MESSAGE = (
     "script-guard refused this command: sleep. A ganglion writes no scripts and types no loops "
     "(its rule 11).\n"
@@ -190,7 +188,6 @@ def test_a_project_name_that_cannot_be_a_file_name_leaves_the_refusal_standing(d
     assert err.count("\n") == 3
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_refusal_in_a_ganglion_names_the_way_on_for_a_sourced_file(desk):
     code, _out, err = desk.hook("source ./run.sh", desk.ganglion())
     assert code == 2

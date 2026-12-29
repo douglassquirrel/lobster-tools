@@ -403,6 +403,10 @@ class Place:
         return os.path.realpath(os.path.join(self.cwd, word))
 
     def temporary(self, word):
+        for name in ("HOME", "TMPDIR"):
+            word = word.replace("${%s}" % name, os.environ.get(name, "")).replace("$%s" % name, os.environ.get(name, ""))
+        if word.startswith(("$", "`")):      # it begins with what cannot be told from the text: not known, so not temporary
+            return False
         return within(self.path(word), self.temp)
 
     def in_project(self, word):
@@ -446,6 +450,8 @@ def judge_in(command, place):
         folder = cd_folder(each.words)
         if folder:
             moved[each.scope] = here.at(folder)
+        elif each.words[:1] == ["cd"]:
+            moved[each.scope] = place       # to where cannot be told: judged from where the line began
     return None
 
 
@@ -727,6 +733,8 @@ def judge_shell(name, arguments, command, place):
 
 PROG = "script-guard"
 ALLOW, REFUSE = 0, 2
+SOURCED = ("A sourced file runs in the session's own shell: run a tool by its own path; for keys, secrets run SET -- "
+           "COMMAND.")
 ADVICE = {
     NON_CODE: ("A ganglion writes no scripts and types no loops (its rule 11).",
                ("Use a tool: each (one command over a list), job or wait-for-file (to wait), "
@@ -827,7 +835,7 @@ def hook(stdin):
         return ALLOW
     first, second = ADVICE[kind]
     say("%s refused this command: %s. %s" % (PROG, reason, first))
-    say(second)
+    say(SOURCED if reason.endswith(("(source)", "(.)")) else second)
     log_refusal(settings, project, data, reason, command)
     return REFUSE
 

@@ -2150,7 +2150,8 @@ DIR`, else `LOBSTER_SECRETS_ROOT`, else `SECRETS_ROOT` in `~/.lobster-tools.conf
 `SECRETS_ROOT=~/projects/secrets`). There is no built-in default. A set's name is lower-case letters,
 figures, `-` and `_`; a variable's name is capitals, figures and `_`.
 
-`env.sh` is still a shell file, so `set -a; . env.sh; set +a` goes on working. But `secrets` never
+`env.sh` is still a shell file, so `set -a; . env.sh; set +a` goes on reading it (not in a ganglion, whose guard refuses
+it: use `secrets run`). But `secrets` never
 runs it: it reads it line by line. It takes blank lines, `#` comments, and `export NAME=VALUE` or
 `NAME=VALUE`, where VALUE is in single quotes (`'\''` for a quote inside), in double quotes holding
 no `$`, `` ` `` or `\`, or bare, with no character the shell treats specially. Any other line is
@@ -2395,7 +2396,9 @@ It reads the command as the shell would, with a reader of its own: quotes, backs
 redirections. A value set in front of a command is passed over however it is quoted. A shell's options end at
 its first word that is none, so a flag behind a script's name is the script's own; `.` and `source` count as a shell
 given the file. After a plain `cd WORD` (not one holding a variable other than `$HOME` or `$TMPDIR`) and under
-`env -C DIR`, a script is looked for in that folder. Only the words the shell would run as commands are judged, so a commit message, a
+`env -C DIR`, a script is looked for in that folder; a script whose path begins with a variable or `$( )` is not
+placed, and passes; after a `cd` that cannot be read the line is judged from where it began. Not followed: `cd` inside
+`$( )` begins from the whole line's folder, `pushd`, and a `cd` to a variable. Only the words the shell would run as commands are judged, so a commit message, a
 quoted argument, a file named `while.txt`, `grep 'for '`, `sed`, `awk` and a heredoc's body written to
 a file all pass, as do the words of an array (`names=(sleep for)`). What runs inside `$( )`, backticks (also within
 `${ }` and `$(( ))`), an unquoted heredoc's `$( )`, `bash -c '…'` and

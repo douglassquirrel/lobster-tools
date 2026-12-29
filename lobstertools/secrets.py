@@ -1,7 +1,8 @@
 """secrets: keep named sets of secrets, each a folder at mode 700 holding env.sh at mode 600, and
 run a command with a set's variables (Request 30 from bernstein; PLAN.md "Settled" 70-73).
 
-env.sh stays a shell file (`export NAME='value'` lines), so `set -a; . env.sh; set +a` still works,
+env.sh stays a shell file (`export NAME='value'` lines), so `set -a; . env.sh; set +a` still reads it (a ganglion's guard
+refuses that there: secrets run is the way),
 but this command never runs it: it reads it line by line and refuses any line it cannot read,
 naming the line's number and never its text. No value is ever printed, logged, put in an argument
 list or written anywhere but the set's env.sh.
