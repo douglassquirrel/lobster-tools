@@ -2457,8 +2457,9 @@ command. A start takes about 40 ms on the Mac.
 root (`LOBSTER_MAIL_ROOT`, or `MAIL_ROOT` in `~/.lobster-tools.conf`), so the conductor can see whether
 the guard is working and who slips: the time (UTC), the project (`SELF` in `lobster.conf`, else the
 folder's name), its kind, the session id, the helper agent's id and type when the hook is given them,
-the reason, and the first 300 characters of the command, cut after its first `NAME=` so that no value given
-that way is kept. The folder and its logs are for this account alone (700 and 600). The folder's name starts with a dot so
+the reason, and the names of the programs the command would start (`programs`; a first word that is no program there is `?`).
+**The command itself is not kept**, so nothing given in it is. Lines written before 30 December 2026 still hold their commands.
+The folder and its logs are for this account alone (700 and 600). The folder's name starts with a dot so
 that `lobster-mail duty status --all` passes over it. If it cannot be logged, for whatever reason (a
 malformed `~/.lobster-tools.conf`, a folder that cannot be written), the refusal
 still stands, with a line saying so. `--check` logs nothing. Nothing else is ever written.
@@ -2483,7 +2484,7 @@ script-guard refused this command: a loop (until). A ganglion writes no scripts 
 Use a tool: each (one command over a list), job or wait-for-file (to wait), measure in file-tools (to count or size files); a job no tool does yet is a request to a claw.
 [exit 2]
 $ cat $MAIL/.script-guard/pond.log
-{"time": "2026-11-28T08:23:23Z", "project": "pond", "kind": "non-code", "session": "s-1", "reason": "a loop (until)", "command": "until [ -f done.txt ]; do sleep 30; done"}
+{"time": "2026-11-28T08:23:23Z", "project": "pond", "kind": "non-code", "session": "s-1", "reason": "a loop (until)", "programs": ["[", "sleep"]}
 $ script-guard --check 'git commit -m "for the record, while waiting"' --kind non-code
 allowed
 $ script-guard --check 'ls | each --from - -- ffprobe {}' --kind non-code
@@ -3440,6 +3441,8 @@ Older notes, to 15 December 2026: [NOTES-FOR-USERS-TO-2026-12-15.md](NOTES-FOR-U
   printed it, and says of a worktree that its history is counted elsewhere (`--json`: `history_bytes` null).
 - 30 December 2026: **`{now}` and `{today}`** in a body or subject of `send`, `reply` and `handover` are filled in from the
   clock (UTC). A body that must hold the word writes `{{now}}`.
+- 30 December 2026: **`script-guard`'s log keeps no command**, only the reason and the names of the programs
+  (`programs` in place of `command`).
 
 ## Contributing
 

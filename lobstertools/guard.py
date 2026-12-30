@@ -11,6 +11,8 @@ import itertools
 import json
 import os
 import re
+import shlex
+import shutil
 import sys
 import time
 
@@ -785,7 +787,7 @@ def write_log(root, settings, project, data, reason, command):
     for key in ("agent_id", "agent_type"):
         if data.get(key) is not None:
             line[key[:-3] if key == "agent_id" else key] = data[key]
-    line.update({"reason": reason, "command": without_values(command)[:300]})
+    line.update({"reason": reason, "programs": programs_of(command)})
     folder = os.path.join(root, ".script-guard")
     path = os.path.join(folder, name + ".log")
     os.makedirs(folder, mode=0o700, exist_ok=True)
@@ -794,11 +796,29 @@ def write_log(root, settings, project, data, reason, command):
         handle.write(json.dumps(line, ensure_ascii=False) + "\n")
 
 
-def without_values(command):
-    """COMMAND as it is kept: cut after the first NAME=, so that no value given that way (a token, a key) is in the
-    log. Where such a value ends cannot be told safely, so all that follows goes with it."""
-    found = re.search(r"[A-Za-z_][A-Za-z0-9_]*\+?=", command)
-    return command[:found.end()] + "…" if found else command
+KEYWORDS = ("if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case", "esac", "!", "time", "{", "}")
+
+
+def programs_of(command):
+    """The names of the programs COMMAND would start, and nothing else of it, so that no value in it is ever written down.
+    A first word that is no program that is there is "?"; what follows << is a text, not commands, and is left out."""
+    try:
+        lexer = shlex.shlex(command.split("<<")[0], posix=True, punctuation_chars=";&|()<>\n")
+        lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, "#"
+        words = list(lexer)
+    except ValueError:
+        return []
+    names, first, aside = [], True, False
+    for word in words:
+        if word and set(word) <= set(";&|()<>\n"):
+            aside, first = "<" in word or ">" in word, first or not ("<" in word or ">" in word)
+        elif aside:
+            aside = False       # the file of a redirection
+        elif first and word not in KEYWORDS and not re.match(r"[A-Za-z_][A-Za-z0-9_]*\+?=", word):
+            name = os.path.basename(word)
+            names.append(name if name and shutil.which(word) else "?")
+            first = False
+    return names[:20]
 
 
 def make_private(folder):
