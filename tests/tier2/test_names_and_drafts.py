@@ -1,12 +1,9 @@
 """A message's id is its file's name, and a draft that could not be written is named (gardener's Request 145, mail mends 6 and 9)."""
 import json
 
-import pytest
 from request_helpers import call, world  # noqa: F401  (the fixture)
 
 from lobstertools import mail
-
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
 
 
 def lm(world, *argv, stdin=""):  # noqa: F811

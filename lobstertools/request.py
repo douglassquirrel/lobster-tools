@@ -172,6 +172,9 @@ def write_new(path, data):
         mail.write_new_file(path, data)
     except FileExistsError:
         raise Failure(EXIT_PRECONDITION, "%s is there already; nothing written" % path)
+    except OSError as problem:      # what was begun stays, and would hold its number for good
+        raise Failure(EXIT_WRITE, "could not write %s: %s; if it is there, remove it before running this again"
+                      % (path, problem.strerror or problem))
 
 
 # The verbs

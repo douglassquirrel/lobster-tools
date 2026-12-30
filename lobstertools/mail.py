@@ -485,7 +485,7 @@ def cmd_reply(args, stdin=None):
         subject = "Re: " + subject
     subject = check_subject(args.subject if args.subject is not None else subject)
     body = read_body(args.body, stdin)
-    return deliver(root, me, them, subject, body, args.id, args.dry_run, args.json, "Replied",
+    return deliver(root, me, them, subject, body, original.headers["Id"], args.dry_run, args.json, "Replied",
                    "reply", mark(args))
 
 
@@ -565,7 +565,7 @@ def describe(box, box_name, filename):
         parsed = message.parse(handle.read())
     if parsed.headers:
         h = parsed.headers
-        return {"id": h["Id"], "from": h["From"], "date": h["Date"], "subject": h["Subject"],
+        return {"id": filename.removesuffix(".md"), "from": h["From"], "date": h["Date"], "subject": h["Subject"],
                 "box": box_name, "path": path, "headers": True, "urgent": message.is_urgent(h)}
     stamp = datetime.fromtimestamp(os.path.getmtime(path)).astimezone()
     return {"id": filename.removesuffix(".md"), "from": None,
