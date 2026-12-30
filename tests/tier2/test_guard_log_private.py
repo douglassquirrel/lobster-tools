@@ -1,8 +1,11 @@
-"""script-guard's log is private and holds no value given as NAME= (gardener's Request 145, mend 4)."""
+"""script-guard's log is private and keeps no command: the reason, the programs' names, the time and the project
+(gardener's Request 145, mend 4; bernstein's answer of 30 December, on Squirrel's yes)."""
 import pytest
 from secrets_helpers import mode
 
 from lobstertools import guard
+
+pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
 
 
 def test_the_log_and_its_folder_are_private_and_ones_that_exist_are_made_so(desk):
@@ -18,16 +21,24 @@ def test_the_log_and_its_folder_are_private_and_ones_that_exist_are_made_so(desk
     assert old.read_text() == "{}\n"
 
 
-@pytest.mark.parametrize("command, kept", [
-    ("TOKEN=abc123 python3 -c 'print(1)'", "TOKEN=…"),
-    ("cd x && KEY=abc123 python3 -c 'print(1)'", "cd x && KEY=…"),
-    ("python3 -c 'go()' --token=abc123", "python3 -c 'go()' --token=…")])
-def test_the_log_leaves_out_all_from_the_first_value_given_as_name_equals(desk, command, kept):
+@pytest.mark.parametrize("command", [
+    "python3 -c 'go()' --token s3cr3tvalue",
+    "python3 -c 'x' 'https://s3cr3tvalue@example.invalid/a'",
+    "curl -H 'Authorization: Bearer s3cr3tvalue' | python3 -c 'go()'",
+    "TOKEN=s3cr3tvalue python3 -c 'print(1)'",
+    "python3 - <<EOF\ns3cr3tvalue\nEOF"])
+def test_nothing_of_a_command_but_its_programs_names_is_kept(desk, command):
     assert desk.hook(command, desk.claw())[0] == 2
-    assert desk.log("pond-tools")[0]["command"] == kept
+    (line,) = desk.log("pond-tools")
+    assert "command" not in line and "s3cr3tvalue" not in str(line)
+    assert line["time"] and line["project"] == "pond-tools" and line["reason"]
+    assert "python3" in line["programs"]
 
 
-@pytest.mark.parametrize("command, kept", [
-    ("KEY='a b c' x", "KEY=…"), ('A="$(cat f)" B=2 x', "A=…"), ("PATH+=:/s x", "PATH+=…"), ("ls -l", "ls -l")])
-def test_no_part_of_a_value_is_kept_however_it_is_quoted(command, kept):
-    assert guard.without_values(command) == kept
+@pytest.mark.parametrize("command, names", [
+    ("cd /tmp && /usr/bin/python3 -c 'print(1)'", ["cd", "python3"]),
+    ("A=1 B=2 ls -l; no-such-program-here x | sort", ["ls", "?", "sort"]),
+    ("echo 'a; b | c'", ["echo"]),
+    ("echo \"unclosed", [])])
+def test_the_names_kept_are_those_of_programs_that_are_there(command, names):
+    assert guard.programs_of(command) == names

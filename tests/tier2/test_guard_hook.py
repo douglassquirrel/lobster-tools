@@ -2,6 +2,8 @@
 refuse, exit 0 and nothing on standard error to allow, and every refusal logged ("Settled" 84)."""
 import json
 
+import pytest
+
 GANGLION_MESSAGE = (
     "script-guard refused this command: sleep. A ganglion writes no scripts and types no loops "
     "(its rule 11).\n"
@@ -31,22 +33,24 @@ def test_a_claw_refuses_an_inline_program_and_allows_a_loop(desk):
     assert desk.hook("for f in a b; do ls $f; done", claw) == (0, "", "")
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_every_refusal_is_logged_as_one_json_line_under_the_mail_root(desk):
     pond = desk.ganglion()
     desk.hook("sleep 60", pond)
     desk.hook("python3 x.py", pond, agent_id="a-7", agent_type="general-purpose")
     assert desk.log("pond") == [
         {"time": "2026-11-28T08:30:00Z", "project": "pond", "kind": "non-code",
-         "session": "s-1", "reason": "sleep", "command": "sleep 60"},
+         "session": "s-1", "reason": "sleep", "programs": ["sleep"]},
         {"time": "2026-11-28T08:30:00Z", "project": "pond", "kind": "non-code",
          "session": "s-1", "agent": "a-7", "agent_type": "general-purpose",
-         "reason": "an interpreter (python3)", "command": "python3 x.py"}]
+         "reason": "an interpreter (python3)", "programs": ["python3"]}]
 
 
-def test_the_log_keeps_the_first_300_characters_of_the_command(desk):
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_log_keeps_nothing_of_a_long_command_but_the_names(desk):
     command = "sleep 1 # " + "x" * 400
     desk.hook(command, desk.ganglion())
-    assert desk.log("pond")[0]["command"] == command[:300]
+    assert desk.log("pond")[0]["programs"] == ["sleep"] and "xxxx" not in str(desk.log("pond"))
 
 
 def test_a_project_with_no_self_is_logged_under_its_folder_name(desk):
