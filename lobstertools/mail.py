@@ -983,10 +983,31 @@ def retire_duty(box, now, holder):
     return dest
 
 
-def leave_mark(box):
+def owner_now():
+    """The conversation this run belongs to, as Claude Code names it, or "" when it cannot be told."""
+    name = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    return name if re.fullmatch(r"[A-Za-z0-9-]+", name) else ""
+
+
+def ended_by(current, mine):
+    """Whether the mark CURRENT ends the watch that left MINE: another conversation's always, the same one's only when it is
+    a second wait; where either cannot be told, it does."""
+    if current == mine:
+        return False
+    new, old = (current or "").split(" "), (mine or "").split(" ")
+    if len(new) != 3 or len(old) != 3 or "-" in (new[1], old[1]) or new[1] != old[1]:
+        return True
+    return new[2] == "wait"
+
+
+def leave_mark(box, kind):
     """A word of this watch's own in duty/watch, over any older one: every session on the Mac has one name, so this is
     what tells a watch left behind by an ended session from the one that is meant. Returns the word."""
-    mark = os.urandom(8).hex()
+    owner = owner_now() or "-"
+    held = (read_mark(box) or "").split(" ")
+    if kind != "wait" and owner != "-" and held[1:] == [owner, "wait"]:     # a conversation's own wait goes on
+        return " ".join(held)
+    mark = "%s %s %s" % (os.urandom(8).hex(), owner, kind)
     duty = box.folder("duty")
     fresh = os.path.join(duty, "watch.%s" % os.getpid())
     write_new_file(fresh, ("%s\n" % mark).encode("ascii"))
@@ -1418,7 +1439,7 @@ def take_duty_or_fail(args, box, doing):
     if not args.json:
         for text in lines:
             print(text)
-    return action, extra["reported"], leave_mark(box)
+    return action, extra["reported"], leave_mark(box, "wait" if doing == "watching" else "checkin")
 
 
 def report_arrivals(args, box, action, found, again, level="normal", others=0, reported=None):
@@ -1461,8 +1482,9 @@ def still_mine(box, args, mark, claimed):
     started: the mail is for whoever watches now."""
     try:
         beat_while_watching(box, args.session, clock(), args.stale)
-        if read_mark(box) != mark:
-            raise Failure(EXIT_PRECONDITION, "another watch was started for %s since; not watching" % box.name)
+        if ended_by(read_mark(box), mark):
+            raise Failure(EXIT_PRECONDITION, "another watch was started for %s since; not watching. If this session is still "
+                          "on duty, start wait again" % box.name)
     except Failure as failure:
         raise Failure(failure.code, "%s; %s" % (
             failure, "%d claimed before that" % claimed if claimed else "nothing was claimed"))
@@ -1610,7 +1632,8 @@ def cmd_wait(args):
         if now - last_beat[0] >= interval:
             beat_while_watching(box, args.session, now, args.stale)
             last_beat[0] = now
-        if args.take and read_mark(box) != mark:     # a watch left behind ends at once, mail or none
+        current = read_mark(box)
+        if ended_by(current, mark) and (args.take or current is not None):     # a watch left behind ends at once
             still_mine(box, args, mark, 0)
         found, others[0] = new_mail(box, args.senders)
         if not found and read_pace(box) != pace:
@@ -1994,6 +2017,9 @@ def cmd_start(args):
         print("The mailbox could not be read: %s. Tell the person you work for, then carry on as the "
               "project's guidance says." % problem)
         return EXIT_OK
+    with contextlib.suppress(OSError):
+        if os.path.isdir(box.folder("duty")):      # ends the wait of an earlier conversation, not of this one
+            leave_mark(box, "start")
     now = clock()
     print("== Mail for %s, %s ==" % (box.name, message.format_date(now)))
     handovers, data, whole = [], [], []

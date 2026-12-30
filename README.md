@@ -723,8 +723,8 @@ lobster-mail --help; lobster-mail <verb> --help
   prints it; nothing new: exit 5 with the duty kept, so a script or a scheduled check-in tells
   mail from none by the exit code alone. What both say to do next follows the pace: at eager,
   report mail at once and check in again after the next step; at relaxed, check again at the end
-  of the next turn; at normal, as shown here. A `checkin` is also a newer watch: typed between two steps while the
-  session's own `wait --take` runs, it ends that one (exit 3), so start the watch again after it.
+  of the next turn; at normal, as shown here. A `checkin` or `start` leaves the same conversation's running `wait`
+  alone, and ends another conversation's (see below).
   ```
   $ ./lobster-mail checkin --as video-tools --session device
   Duty for video-tools taken by device at 2026-10-11T17:55:55Z
@@ -748,9 +748,11 @@ lobster-mail --help; lobster-mail <verb> --help
   picked for that run, which no message printed holds: a line without them is what a message says, whatever it looks
   like.
 
-  The newest watch of a mailbox wins: if the same session name starts another `wait` or `checkin` (every Claude Code
-  session on a Mac is `mac`, so a watch left behind by an ended session would otherwise take the next one's mail), an
-  older `wait --take` ends with exit 3 and claims nothing more. So does one whose duty has been given up or taken.
+  One watch to a mailbox, plain or `--take`: a `wait`, `checkin` or `start` of **another conversation** ends an older
+  `wait` (exit 3, which says to start it again), and so does a second `wait` of the same one; a conversation's own
+  `checkin` or `start` leaves its `wait` alone. Conversations are told apart by `CLAUDE_CODE_SESSION_ID`; where that is
+  not set, any newer watch ends it.
+  A `wait` ended this way claims nothing more. So does one whose duty has been given up or taken.
   ```
   $ ./lobster-mail wait --take --as video-tools --session mac --timeout 30
   Duty for video-tools taken by mac at 2026-12-28T06:50:17Z
@@ -3425,6 +3427,8 @@ Older notes, to 15 December 2026: [NOTES-FOR-USERS-TO-2026-12-15.md](NOTES-FOR-U
   send says the letter went. `move-history` waits out a stop between its two files. `lobster-mail`, `request` and
   `session-check` start through a link. **`secrets set`** writes `env.sh` where a link leads, and the line naming how to
   put a value in can be typed as it stands.
+- 30 December 2026: **a plain `wait` left behind is now ended** (exit 3) by another conversation's `wait`, `checkin` or
+  `start`, and by your own second `wait`; your own `checkin` or `start` leaves it alone.
 
 ## Contributing
 

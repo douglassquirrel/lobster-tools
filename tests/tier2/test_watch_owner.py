@@ -6,7 +6,6 @@ from wait_helpers import fake_time  # noqa: F401
 
 from lobstertools import mail
 
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
 ONE, TWO = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
 ENDED = "another watch was started for b since; not watching. If this session is still on duty, start wait again"
 
