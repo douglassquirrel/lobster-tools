@@ -12,6 +12,7 @@ import os
 import re
 import sys
 from collections import namedtuple
+from datetime import datetime, timezone
 
 from lobstertools import config, mail, message, once
 from lobstertools.mail import EXIT_OK, EXIT_PRECONDITION, EXIT_USAGE, EXIT_WRITE, Failure
@@ -251,8 +252,17 @@ def root_of(known, id_):
     return id_
 
 
+def date_of(text):
+    """The time a Date: line says, or None for one that is no date (a file by hand)."""
+    try:
+        return message.parse_date(text)
+    except ValueError:
+        return None
+
+
 def days_since(date, now):
-    return (now - message.parse_date(date)).days
+    when = date_of(date)
+    return None if when is None else (now - when).days
 
 
 def days_text(days):
@@ -350,7 +360,7 @@ def every_message(root):
 
 
 def recipient(entry):
-    return mail.parsed_message(entry["path"]).headers["To"]
+    return entry["to"]
 
 
 ASKED_BOX = {"new": "waiting", "open": "claimed"}
@@ -389,7 +399,8 @@ def whole_register(root, now):
                 for name, box in r["places"] if name == asker and box != "sent"]
         asker_state = ("answered" if any(b in ("new", "open") for b in back)
                        else "closed" if back else "sent")
-        last = max([entry] + replies, key=lambda e: message.parse_date(e["date"]))["date"]
+        oldest = datetime.min.replace(tzinfo=timezone.utc)
+        last = max([entry] + replies, key=lambda e: date_of(e["date"]) or oldest)["date"]
         closed = state == "done" and asker_state == "closed"
         rows.append({"asker": asker, "number": number, "to": to, "title": title, "id": id_,
                      "date": entry["date"], "asked": state, "asker_state": asker_state,
@@ -703,5 +714,5 @@ def main(argv=None, stdin=None):
         print("request %s: %s" % (args.verb, failure), file=sys.stderr)
         return failure.code
     except OSError as problem:
-        print("request %s: could not write: %s" % (args.verb, problem), file=sys.stderr)
+        print("request %s: could not read or write: %s" % (args.verb, problem), file=sys.stderr)
         return EXIT_WRITE

@@ -491,18 +491,25 @@ def thread_entries(box, boxes=BOXES):
         for filename in os.listdir(box.folder(name)):
             if filename.startswith(".") or not filename.endswith(".md"):
                 continue
-            parsed = parsed_message(os.path.join(box.folder(name), filename))
+            path = os.path.join(box.folder(name), filename)
+            try:
+                parsed = parsed_message(path)
+            except FileNotFoundError:       # another session moved it since the folder was listed
+                continue
+            except OSError as problem:
+                print("left out, as it cannot be read: %s: %s" % (path, problem.strerror or problem), file=sys.stderr)
+                continue
             if parsed.headers:
                 h = parsed.headers
                 found[h["Id"]] = {"id": h["Id"], "from": h["From"], "date": h["Date"],
                                   "subject": h["Subject"], "box": name,
-                                  "path": os.path.join(box.folder(name), filename),
+                                  "path": path, "to": h["To"],
                                   "urgent": message.is_urgent(h), "in_reply_to": h.get("In-Reply-To")}
     if "sent" in boxes:
         for path, parsed in unplaced_copies(box):
             h = parsed.headers
             found.setdefault(h["Id"], {"id": h["Id"], "from": h["From"], "date": h["Date"], "subject": h["Subject"],
-                                       "box": "sent", "path": path, "urgent": message.is_urgent(h),
+                                       "box": "sent", "path": path, "to": h["To"], "urgent": message.is_urgent(h),
                                        "in_reply_to": h.get("In-Reply-To")})
     return found
 
@@ -530,7 +537,7 @@ def cmd_thread(args):
                          key=lambda i: (known[i]["date"], i))
         stack += reversed(replies)
     if args.json:
-        print(json.dumps(chain, indent=1))
+        print(json.dumps([{key: value for key, value in entry.items() if key != "to"} for entry in chain], indent=1))
         return EXIT_OK
     if missing:
         print("(not in this mailbox: %s)" % missing)
@@ -928,7 +935,7 @@ def duty_state(box, now, stale_minutes):
     minutes = int(age.total_seconds() // 60)
     try:
         reported = read_status(box)
-    except (ValueError, TypeError):
+    except (OSError, ValueError, TypeError):
         reported = None  # shown as none here; status itself says the file is not a status
     state = {"mailbox": box.name, "holder": holder, "since": since, "last_beat": last_beat,
              "stale": minutes >= stale_minutes, "minutes": minutes, "reported": reported}
@@ -1179,6 +1186,24 @@ def cmd_status(args):
     return EXIT_OK
 
 
+def duty_row(box, now, stale):
+    """One mailbox's line of duty status --all."""
+    send_only = box.send_only()
+    waiting = entries(box, "new")
+    try:
+        duty, changing = duty_state(box, now, stale), False
+    except DutyChanging:
+        duty, changing = None, True
+    row = {"mailbox": box.name, "duty": duty, "duty_changing": changing,
+           "new": len(waiting), "open": len(entries(box, "open")),
+           "handover_waiting": any(e["from"] == box.name for e in waiting),
+           "pace": read_pace(box) or "normal",
+           "reported": duty["reported"] if duty else None}
+    if send_only:   # only its entry gains the key, so readers of the others see no change
+        row["send_only"] = True
+    return row
+
+
 def cmd_duty_all(args):
     """duty status --all: every mailbox under the root, its duty and what waits. Reads only."""
     root = resolve_root(args)
@@ -1194,19 +1219,12 @@ def cmd_duty_all(args):
         if not box.exists():
             skipped.append(name)
             continue
-        send_only = box.send_only()
-        waiting = entries(box, "new")
         try:
-            duty, changing = duty_state(box, now, args.stale), False
-        except DutyChanging:
-            duty, changing = None, True
-        found.append({"mailbox": name, "duty": duty, "duty_changing": changing,
-                      "new": len(waiting), "open": len(entries(box, "open")),
-                      "handover_waiting": any(e["from"] == name for e in waiting),
-                      "pace": read_pace(box) or "normal",
-                      "reported": duty["reported"] if duty else None})
-        if send_only:   # only its entry gains the key, so readers of the others see no change
-            found[-1]["send_only"] = True
+            found.append(duty_row(box, now, args.stale))
+        except OSError as problem:    # said of this one; the others are still listed
+            found.append({"mailbox": name, "duty": None, "duty_changing": False, "new": None, "open": None,
+                          "handover_waiting": None, "pace": None, "reported": None,
+                          "cannot_read": "%s: %s" % (problem.filename or box.path, problem.strerror or problem)})
     if args.json:
         print(json.dumps({"root": root, "mailboxes": found, "skipped": skipped}, indent=1))
         return EXIT_OK
@@ -1215,6 +1233,9 @@ def cmd_duty_all(args):
     width = max([len(e["mailbox"]) for e in found] + [0])
     for entry in found:
         duty = entry["duty"]
+        if "cannot_read" in entry:
+            print("%s  cannot be read: %s" % (entry["mailbox"].ljust(width), entry["cannot_read"]))
+            continue
         if entry.get("send_only"):
             print("%s  send-only (never read)" % entry["mailbox"].ljust(width))
             continue
@@ -1659,10 +1680,10 @@ def pace_now(name, old, new):
     return PACE_SWITCH % CHECK_IN_MINUTES[new]
 
 
-def read_pace(box):
+def read_pace(box, errors="replace"):
     """The mailbox's pace, or None when nothing is set (normal)."""
     try:
-        with open(os.path.join(box.path, "pace"), encoding="utf-8") as handle:
+        with open(os.path.join(box.path, "pace"), encoding="utf-8", errors=errors) as handle:
             return handle.read().strip()
     except FileNotFoundError:
         return None
@@ -1833,9 +1854,9 @@ START_URGENT = """
    Send mail with --urgent only when somebody stands idle until it is read."""
 
 
-def pace_level(box):
+def pace_level(box, errors="replace"):
     """The pace for the routine text: a missing or broken pace file counts as normal."""
-    level = read_pace(box)
+    level = read_pace(box, errors)
     return level if level in PACES else "normal"
 
 
@@ -2046,7 +2067,7 @@ def rest_of_start(box, now, handovers, most):
             print("T" + CHANGING_SAY[1:] % box.name)
     pace = "normal"
     with part_of_start("the pace, taken as normal"):
-        pace = pace_level(box)
+        pace = pace_level(box, "strict")       # here what is wrong with the file is told
     step0 = ""
     if state and state["reported"]:
         reported = state["reported"]
@@ -2261,5 +2282,5 @@ def main(argv=None, stdin=None):
         print("lobster-mail %s: %s" % (args.verb, failure), file=sys.stderr)
         return failure.code
     except OSError as problem:
-        print("lobster-mail %s: could not write: %s" % (args.verb, problem), file=sys.stderr)
+        print("lobster-mail %s: could not read or write: %s" % (args.verb, problem), file=sys.stderr)
         return EXIT_WRITE

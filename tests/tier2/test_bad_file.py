@@ -2,12 +2,9 @@
 import json
 import os
 
-import pytest
 from request_helpers import call, world  # noqa: F401  (the fixture)
 
 from lobstertools import mail, request
-
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
 
 
 def listing(world, *extra):  # noqa: F811
@@ -40,7 +37,7 @@ def test_the_recipient_is_not_read_a_second_time(world, monkeypatch):  # noqa: F
     world.send("a", "b", "Request 01: From a")
     real, seen = mail.parsed_message, []
     monkeypatch.setattr(mail, "parsed_message", lambda path: seen.append(path) or real(path))
-    code, out, _ = listing(world)
+    code, _, _ = listing(world)
     assert code == 0 and len(seen) == len(set(seen))
 
 
