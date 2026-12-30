@@ -2,7 +2,7 @@
 /usr/bin/python3, so it is one file of the standard library alone and imports nothing of this package.
 
 Up, on standard input, lines: the request (one line of JSON), then `B` (still here), `S N` (signal N: stop) and `F NAME SIZE`
-with SIZE bytes after it (a file). Down, on standard output, frames `KIND SIZE` with SIZE bytes: s a line to say, G send the files,
+with SIZE bytes after it (a file), `G` (go: start the command). Down, on standard output, frames `KIND SIZE` with SIZE bytes: s a line to say, G send the files,
 C the command is starting, o and e its output, R the result (JSON), X why nothing more can be done. A line that closes, or
 brings nothing for `silence` seconds, ends the run: no terminal is given to the key, so nobody else would.
 
@@ -44,6 +44,7 @@ class Line:
         self.lock, self.seen, self.silence = threading.Lock(), time.monotonic(), 60.0
         self.stop, self.closed, self.files, self.folder = None, False, {}, None
         self.busy = False           # a command was started and its processes not yet ended
+        self.go = False             # this side has said that the command may start
 
     def send(self, kind, data=b""):
         data = data.encode("utf-8", "surrogateescape") if isinstance(data, str) else data
@@ -64,7 +65,9 @@ class Line:
                 if not word:
                     break
                 self.seen = time.monotonic()
-                if word[0] == b"S":
+                if word[0] == b"G":
+                    self.go = True
+                elif word[0] == b"S":
                     self.stop = int(word[1])
                 elif word[0] == b"F":
                     self.receive(word[1].decode(), int(word[2]))
@@ -117,6 +120,8 @@ def processes():
     for line in told(["ps", "-axo", "pid=,ppid=,pgid="]).splitlines():
         pid, parent, group = map(int, line.split())
         found[pid] = parent, group
+    if not found:       # there are always some: none means they cannot be asked, never that nothing runs
+        raise Over("the processes cannot be listed, so nothing there is ended or removed")
     return found
 
 
@@ -128,7 +133,10 @@ def marked(folder, run):
         if " %s=%s" % (MARK, run) in line:
             found.add(int(line.split()[0]))
     pid = None
-    for line in told(["lsof", "-a", "-d", "cwd", "-u", str(os.getuid()), "-Fpn"]).splitlines():
+    folders = told(["lsof", "-a", "-d", "cwd", "-u", str(os.getuid()), "-Fpn"]).splitlines()
+    if not folders:
+        raise Over("the working folders of the processes cannot be listed, so nothing there is ended or removed")
+    for line in folders:
         if line.startswith("p"):
             pid = int(line[1:])
         elif line.startswith("n") and pid and (line[1:] + "/").startswith(os.path.realpath(folder) + "/"):
@@ -151,7 +159,13 @@ def of_run(folder, run, group=None):
 
 def end(folder, run, group=None, ask=signal.SIGTERM):
     """End the processes of a run, asking first; how many there were."""
-    found = of_run(folder, run, group)
+    try:
+        found = of_run(folder, run, group)
+    except Over:
+        if group:                       # the command's own group is known without them, and is ended all the same
+            with contextlib.suppress(OSError):
+                os.killpg(group, signal.SIGKILL)
+        raise
     count, limit = len(found), time.monotonic() + GRACE
     while found:
         for pid in found:
@@ -215,14 +229,35 @@ def unpack(archive, folder):
         tar.extractall(folder, members)
 
 
+def key_of(needs, tools):
+    """What a venv is made of: the requirements file, every file it names, the prepare-venv.conf beside it (which may let a
+    young package in) and the Python. The files are listed by the sent prepare-venv's own reader of them."""
+    sys.path.insert(0, tools)
+    from lobstertools import prepare
+    files = set()
+    try:
+        prepare.vet_requirements(needs, files)
+    except prepare.Failure as why:
+        raise Over("the environment could not be made: %s" % why) from None
+    beside = os.path.join(os.path.dirname(needs), "prepare-venv.conf")
+    if os.path.isfile(beside):
+        files.add(os.path.realpath(beside))
+    whole = hashlib.sha256(platform.python_version().encode())
+    top = os.path.dirname(os.path.realpath(needs))
+    for path in sorted(files):
+        with open(path, "rb") as handle:
+            data = handle.read()
+        whole.update(("\n%s %d\n" % (os.path.relpath(path, top), len(data))).encode("utf-8", "surrogateescape") + data)
+    return whole.hexdigest()[:16]
+
+
 def environment(line, run, venvs, tree, tools):
     """The folder of the venv for the run's requirements file, made by prepare-venv when it is not there, or None."""
     needs = run.request["needs"]
     if needs is None:
         return None
     needs = os.path.join(tree, run.request["within"], needs)
-    with open(needs, "rb") as handle:
-        key = hashlib.sha256(handle.read() + platform.python_version().encode()).hexdigest()[:16]
+    key = key_of(needs, tools)
     venv = os.path.join(venvs, "%s-%s" % (re.sub(r"[^A-Za-z0-9_-]+", "-", run.request["project"]), key))
     made = venv + ".made"
     if os.path.exists(made) and os.path.isdir(venv):
@@ -296,7 +331,8 @@ class Run:
         """In a thread of its own, so that a line that takes no more output cannot keep the run alive."""
         while not ended.wait(0.1):
             if self.line.over():
-                end(self.folder, self.request["run"], child.pid, self.line.stop or signal.SIGTERM)
+                with contextlib.suppress(Over):      # the command says it itself, when it has ended
+                    end(self.folder, self.request["run"], child.pid, self.line.stop or signal.SIGTERM)
                 return
 
 
@@ -362,6 +398,9 @@ def in_folder(line, request, folder, venvs):
         awake = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())], stdin=subprocess.DEVNULL,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     line.send("C")
+    while not line.go:          # no go, no run: were nothing heard here, this side would say it never ran and may run it itself
+        line.check()
+        time.sleep(0.05)
     try:
         code = run.command(argv, cwd)
     finally:
@@ -373,7 +412,7 @@ def in_folder(line, request, folder, venvs):
 
 
 def main():
-    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    signal.signal(signal.SIGHUP, lambda *_: None)     # ignored would be inherited by all that is run; a handler is not
     line = Line(sys.stdin.buffer, sys.stdout.buffer)
     try:
         request = json.loads(line.source.readline().decode("utf-8", "surrogateescape"))

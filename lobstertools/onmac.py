@@ -234,7 +234,8 @@ class Talk:
             for name, held in self.files.items():
                 self.send(b"F %s %d\n" % (name.encode(), len(held)) + held)
         elif kind == b"C":
-            self.remote.started = True
+            self.remote.started = True      # noted before the go is sent: from here on it may have run
+            self.send(b"G\n")
         elif kind == b"X":
             self.why = text
             return True
@@ -242,6 +243,8 @@ class Talk:
             try:
                 answer = json.loads(text)
                 answer["exit"] = int(answer["exit"])
+                if not 0 <= answer["exit"] <= 255:      # 256 would end this program with 0
+                    raise ValueError("no exit code")
             except (ValueError, KeyError, TypeError):
                 self.why = "its result cannot be read"
             else:

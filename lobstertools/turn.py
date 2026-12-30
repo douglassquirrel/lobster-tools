@@ -427,6 +427,7 @@ def take_turn(args, command):
     if remote and args.or_here and code == onmac.NO_ANSWER and not remote.started and stop.signum is None:
         say("running it here instead, as --or-here asks")
         args.on = args.needs = args.queue = None
+        args.clean = clean.commit           # the commit that was to be sent, whatever its name stands for by now
         args.or_here = False
         return take_turn(args, command)
     return code

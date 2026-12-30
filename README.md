@@ -2120,7 +2120,8 @@ be `restrict`ed. Everything there is under `~/factory-trees`.
 - **Its own turn.** One run at a time there, whoever sends it; here the queue is NAME unless `--queue` says another, so a
   run there holds up no run here. Anything sent this way takes that turn, a timing run too.
 - **The environment** is a venv made by `prepare-venv --requirements` from FILE in the commit (default
-  `requirements-dev.txt`, when it is there), linked as `{project}/.venv`, kept, and made anew when the file or that Mac's
+  `requirements-dev.txt`, when it is there), linked as `{project}/.venv`, kept, and made anew when the file, a file it names,
+  the `prepare-venv.conf` beside it or that Mac's
   Python changes. Nothing younger than seven days is installed.
 - **Stopping.** Ctrl-C ends the run there too. A line that closes, or is silent for a minute, ends it. A run that was cut
   off is cleared away by the next one, which says so. A system program that has left the run's process group, its parent
