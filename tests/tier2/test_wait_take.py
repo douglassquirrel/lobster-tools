@@ -332,7 +332,8 @@ def test_a_newer_watch_between_two_claims_stops_the_rest(pond, monkeypatch):
     assert len(pond.box("open")) == 1 and len(pond.box("new")) == 1
 
 
-def test_without_take_a_newer_look_does_not_end_the_older_watch(pond):
+def test_without_take_the_same_conversations_newer_look_does_not_end_the_older_watch(pond, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "11111111-1111-1111-1111-111111111111")
     def a_newer_look():
         assert pond.run("checkin", "--session", "mac")[0] == 5
 

@@ -17,6 +17,7 @@ def the_usual_claude_folder(monkeypatch):
     """The suite may itself be run by a second account's session: no test reads that account's folder. Nor does it behave
     as under `secrets run` because whoever started the suite did."""
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)     # whose watch it is: a test that needs it says
     monkeypatch.delenv("LOBSTER_SECRETS_RUN", raising=False)
 
 
