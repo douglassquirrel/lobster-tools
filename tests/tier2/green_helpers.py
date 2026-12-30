@@ -167,6 +167,9 @@ class Child:
     def send_signal(self, signum):
         self.toy.sent.append((self.name, signum))
 
+    def poll(self):
+        return self.returncode
+
     def kill(self):
         self.returncode = -9
         self.toy.sent.append((self.name, "kill"))

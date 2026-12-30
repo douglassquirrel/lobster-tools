@@ -17,6 +17,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from xml.etree import ElementTree
 
 from lobstertools import whole
@@ -98,13 +99,43 @@ def start(argv, folder, output=None, hand_on=()):
     if not allowed(argv):
         raise ValueError("commit-green runs only its few argument lists, not %r" % (argv,))
     env = {name: value for name, value in os.environ.items() if name not in LOCAL}
+
+    def waited_for_git(child, came):
+        """What git wrote. Once git itself has ended its pipes are left, whatever it started that keeps them open; a second stop,
+        counted in CAME, asks it to end, and whether it did its work is then for the caller to look up. No limit of time: a hook of
+        the repository may rightly run for long."""
+        asked, out, wrong = None, b"", b""
+        while True:
+            over = child.poll() is not None
+            try:
+                out, wrong = child.communicate(timeout=EVERY)
+                break
+            except subprocess.TimeoutExpired as late:
+                out, wrong = late.output or b"", late.stderr or b""
+            if over:        # all that git wrote is read by now
+                child.stdout.close()
+                child.stderr.close()
+                break
+            if len(came) > 1 and asked is None:
+                asked = time.monotonic()
+                child.terminate()
+            elif asked is not None and time.monotonic() - asked > ENDS_WITHIN:
+                child.kill()
+        if asked is not None:
+            wrong += b"git was ended at a second stop; whether it did its work is to be looked up\n"
+        return out, wrong
+
     child = None
     try:
-        with whole.held_back():         # no stop between a program's start and the name it has here
+        # no stop between a program's start and the name it has here; while git runs, stops are only noted
+        with whole.held_back() as came:
             child = subprocess.Popen(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, start_new_session=argv[0] == "git",
                                      stdout=output or subprocess.PIPE, stderr=subprocess.STDOUT if output else subprocess.PIPE,
                                      pass_fds=hand_on)
-        out, wrong = child.communicate()
+            if argv[0] == "git":
+                out, wrong = waited_for_git(child, came)
+        if argv[0] != "git":
+            out, wrong = child.communicate()
     except OSError as error:
         raise Failure(EXIT_MISSING, "%s cannot be run: %s" % (argv[0], error.strerror)) from None
     except (KeyboardInterrupt, Stopped) as stop:

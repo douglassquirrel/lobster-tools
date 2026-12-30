@@ -10,7 +10,6 @@ import pytest
 
 from lobstertools import green
 
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
 STUB = pathlib.Path(__file__).resolve().parents[1] / "stubs" / "gitslow"
 ASK = ["git", "rev-parse", "--short", "HEAD"]
 
