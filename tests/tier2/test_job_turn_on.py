@@ -326,3 +326,23 @@ def test_a_tree_with_a_link_that_leads_out_is_refused_there(there, capfd):
 def test_the_clean_test_commit_is_still_the_one_named(there, capfd):
     _, out, _ = there.on(capfd, "cat", "text")
     assert out == "two" and ONE != "2" * 40
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_leftover_that_cannot_be_removed_is_not_called_removed(there, capfd):
+    left = there.trees() / "runs" / "0123456789abcdef"
+    (left / "held").mkdir(parents=True)
+    (left / "held" / "file").write_text("x")
+    (left / "held").chmod(0o500)
+    try:
+        code, _, err = there.on(capfd, "true")
+        assert code == 0 and "could not remove all of %s" % left in err and "removed %s" % left not in err
+    finally:
+        (left / "held").chmod(0o700)
+
+
+def test_the_output_from_there_is_kept_here_where_the_project_asks(there, capfd):
+    there.on(capfd, "/bin/sh", "-c", "echo from-there; echo and-errors >&2")
+    (kept,) = (there.pond.turns / "factory" / "outputs").iterdir()
+    assert "from-there" in kept.read_text() and "and-errors" in kept.read_text()
+    assert there.records()[-1]["output"] == str(kept)
