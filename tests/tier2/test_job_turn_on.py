@@ -17,8 +17,6 @@ from test_job_turn_clean import ONE, Project
 
 from lobstertools import onmac
 
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
-
 STUBS = pathlib.Path(__file__).resolve().parents[1] / "stubs"
 CONF = {"ON_factory_HOST": "factory-mac.local", "ON_factory_USER": "claude-test", "ON_factory_KEY": "/invented/key",
         "ON_factory_KNOWN_HOSTS": "/invented/known_hosts", "ON_factory_MACHINE": "Factory-Mac"}
@@ -37,9 +35,9 @@ class There:
         here, there = scene.tmp / "bin", scene.tmp / "bin-there"
         there.mkdir()
         (here / "ssh").symlink_to(STUBS / "onmacstub")
-        (here / "scutil").symlink_to(STUBS / "onmacstub")
+        (here / "scutil").symlink_to(STUBS / "onmactools")
         for name in ("scutil", "sw_vers", "pmset", "caffeinate"):
-            (there / name).symlink_to(STUBS / "onmacstub")
+            (there / name).symlink_to(STUBS / "onmactools")
         monkeypatch.setenv("SSHSTUB_DIR", str(scene.stub))
         monkeypatch.setenv("SSHSTUB_HOME", str(self.home))
         monkeypatch.setenv("SSHSTUB_NAME", "Factory-Mac")

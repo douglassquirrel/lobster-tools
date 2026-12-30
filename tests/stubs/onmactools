@@ -1,0 +1,9 @@
+#!/bin/sh
+# Stand-in for what the program on the other Mac asks of it (tests of `job turn --on`): linked onto a test's PATH as scutil,
+# sw_vers, pmset or caffeinate, never written by a test. scutil names the machine $THERE_NAME. A shell script, as it is quick.
+case "${0##*/}" in
+    scutil) echo "${THERE_NAME:-Home-Mac}" ;;
+    sw_vers) echo 26.9 ;;
+    pmset) printf "Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t80%%; charging;\n" ;;
+    caffeinate) ;;
+esac

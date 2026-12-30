@@ -17,7 +17,7 @@ import sys
 import time
 from datetime import datetime
 
-from lobstertools import config, disk, durations, job, kept_output
+from lobstertools import config, disk, durations, job, kept_output, onmac
 from lobstertools.cleancopy import LOCAL, CannotCopy, CleanCopy
 from lobstertools.each import Stop
 from lobstertools.kept_output import KEEPS
@@ -275,13 +275,14 @@ class Settings:
 
 
 def turns_of(args, settings):
+    queue = args.queue or getattr(args, "on", None) or job.DEFAULT_QUEUE
     if args.dir:
-        return Turns(os.path.abspath(args.dir), args.queue)
+        return Turns(os.path.abspath(args.dir), queue)
     top = settings.get("TURNS_DIR") or os.path.expanduser(HOME_FOLDER)
     if not os.path.isabs(top):
         raise job.Failure(job.EXIT_USAGE, "TURNS_DIR: %r is not a full path, so each project would have a queue of its "
                                           "own; write it whole, from /" % top)
-    return Turns(os.path.normpath(top), args.queue)
+    return Turns(os.path.normpath(top), queue)
 
 
 def confs(folder):
@@ -296,6 +297,18 @@ def confs(folder):
 def read_settings(path):
     with open(path, encoding="utf-8") as handle:
         return config.parse_conf(handle.read(), "")
+
+
+def kind_of(folder):
+    """KIND in the nearest lobster.conf from FOLDER up, or None."""
+    for path in confs(folder):
+        try:
+            return read_settings(path).get("KIND")
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, config.ConfigError):
+            return None
+    return None
 
 
 def working_folder():
@@ -354,15 +367,24 @@ def take_turn(args, command):
             asked = "--no-output:" if args.no_output else "this folder asks that nothing is kept (%s), but" % off
             raise job.Failure(job.EXIT_USAGE, "%s the job turn this one is inside keeps all that is printed; "
                               "give --no-output to that one" % asked)
-    clean, argv = None, command
+    if args.on is None and (args.needs is not None or args.or_here):
+        raise job.Failure(job.EXIT_USAGE, "--needs and --or-here go with --on NAME only")
+    if args.on is not None and args.clean is None:
+        raise job.Failure(job.EXIT_USAGE, "--on sends one commit: name it with --clean COMMIT")
+    clean, argv, remote = None, command, None
     if args.clean is not None:
         try:
             clean = CleanCopy(args.clean, os.getcwd())
-            argv, left = clean.command(command), clean.left()
+            if args.on is None:
+                argv, left = clean.command(command), clean.left()
+            else:
+                left, remote = [], onmac.Remote(args.on, settings.get, kind_of(folder), clean, command, args.needs)
         except CannotCopy as why:
             raise job.Failure(job.EXIT_USAGE, "--clean: %s" % why) from None
+        except onmac.Refused as why:
+            raise job.Failure(job.EXIT_USAGE, str(why)) from None
     if args.dry_run:
-        return foresee(turns, command, under, at_once=inside or how == UNDER, clean=clean)
+        return foresee(turns, command, under, at_once=inside or how == UNDER, clean=clean, remote=remote)
     if clean:
         for text in left:
             say(text)
@@ -370,7 +392,7 @@ def take_turn(args, command):
         say("inside a turn already: running at once")
         say_if_disk_low(settings)
         with stops_passed_on() as stop:
-            return run(argv, turns, stop, clean)
+            return remote.run(say, stop) if remote else run(argv, turns, stop, clean)
     if args.under and how == TURN:
         say("--under %s is more than TURN_UNDER (%s), so it takes its turn"
             % (short_length(args.under), short_length(under)))
@@ -386,18 +408,28 @@ def take_turn(args, command):
                 say("stopped while waiting: the place is given up, the command not run")
                 return 128 + stop.signum
             state = ENDED
-            say_if_disk_low(settings)
+            if not remote:
+                say_if_disk_low(settings)
             kept, told = keeping(args.no_output, turns, place.number, project, folder)
             if kept:
                 with contextlib.suppress(OSError), turns.books():
                     place.write(output=kept.path)       # so that the file is known while the run goes on
             try:
-                return recorded(turns, place, waited, lambda: run(argv, turns, stop, clean, kept, told), clean, kept)
+                def run_it():
+                    return remote.run(say, stop, kept) if remote else run(argv, turns, stop, clean, kept, told)
+
+                code = recorded(turns, place, waited, run_it, clean, kept, remote)
             finally:
                 if kept:
                     kept.report()
         finally:
             turns.leave(place, state)
+    if remote and args.or_here and code == onmac.NO_ANSWER and not remote.started and stop.signum is None:
+        say("running it here instead, as --or-here asks")
+        args.on = args.needs = args.queue = None
+        args.or_here = False
+        return take_turn(args, command)
+    return code
 
 
 def say_if_disk_low(settings):
@@ -498,7 +530,7 @@ def wait_for_turn(turns, place, at_most, short, stop):
         sleep(EVERY)
 
 
-def recorded(turns, place, waited, run_it, clean, kept):
+def recorded(turns, place, waited, run_it, clean, kept, remote=None):
     """What RUN_IT returns, the command's exit code, with a line for the run added to the record."""
     load_start, began = load(), now()
     code = run_it()
@@ -506,7 +538,7 @@ def recorded(turns, place, waited, run_it, clean, kept):
         turns.record({"ended": job.stamp(), "project": place.entry["project"], "command": place.entry["command"],
                       "how": place.entry["how"], "waited": round(waited), "took": round(now() - began), "exit": code,
                       "load_start": round(load_start, 2), "load_end": round(load(), 2),
-                      **({"commit": clean.commit} if clean else {}),
+                      **({"commit": clean.commit} if clean else {}), **(remote.extra() if remote else {}),
                       **({"output": kept.path} if kept and kept.pumps else {}),
                       **({"output_part": True} if kept and kept.pumps and kept.part else {})})
     except OSError as error:
@@ -540,8 +572,15 @@ def start_command(command, turns, stop, folder=None, kept=None, told=None):
         return refused.code
 
 
-def foresee(turns, command, short, at_once, clean):
+def foresee(turns, command, short, at_once, clean, remote=None):
     where = ", in a copy of commit %s" % clean.commit if clean else ""
+    if remote:
+        print("Would run on %s, commit %s: %s" % (remote.where(), clean.commit, job.shown(command)))
+        with usable(turns):
+            before = in_the_way(turns.look(), float("inf"), short)
+        if before and not at_once:
+            print(why_waiting(before))
+        return job.EXIT_OK
     with usable(turns):
         before = in_the_way(turns.look(), float("inf"), short)
     if before and not at_once:

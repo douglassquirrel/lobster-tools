@@ -39,7 +39,7 @@ def lines(path):
 def test_the_source_names_no_delete():
     assert len(SOURCES) >= 18, SOURCES
     found = ["%s:%d: %s" % (p.name, n, t.strip()) for p in SOURCES if p.name not in ("whole.py", "kept_output.py")
-             for n, t in lines(p) if DELETE.search(t)]
+             for n, t in lines(p) if DELETE.search(t) and p.name != "remote_agent.py"]
     assert found == []
 
 
@@ -64,7 +64,8 @@ def test_whole_py_removes_only_what_it_made_or_set_aside_itself():
 def test_nothing_but_check_py_and_prepare_py_names_a_way_to_run_a_program():
     found = ["%s:%d: %s" % (p.name, n, t.strip()) for p in SOURCES
              if p.name not in ("check.py", "prepare.py", "fetchdeb.py", "job.py", "secrets.py",
-                              "each.py", "battery.py", "cleancopy.py", "green.py", "running.py", "terminal.py", "macstate.py", "typedline.py")
+                              "each.py", "battery.py", "cleancopy.py", "green.py", "running.py", "terminal.py", "macstate.py", "typedline.py",
+                             "onmac.py", "remote_agent.py")
              for n, t in lines(p) if RUNS.search(t)]
     assert found == []
 
@@ -149,7 +150,7 @@ SIGNALS = re.compile(r"\bos\.kill\b|\bos\.killpg\b")
 
 
 def test_nothing_but_job_py_sends_a_signal():
-    found = ["%s:%d: %s" % (p.name, n, t.strip()) for p in SOURCES if p.name not in ("job.py", "running.py", "terminal.py")
+    found = ["%s:%d: %s" % (p.name, n, t.strip()) for p in SOURCES if p.name not in ("job.py", "running.py", "terminal.py", "remote_agent.py")
              for n, t in lines(p) if SIGNALS.search(t)]
     assert found == []
 
@@ -298,3 +299,16 @@ def test_macstate_py_runs_a_program_only_inside_run_program():
     assert runs_outside("macstate.py", "run_program") == []
     assert re.findall(r"subprocess\.(?!DEVNULL|STDOUT|PIPE|TimeoutExpired)\w+\(?", (PACKAGE / "lobstertools" / "macstate.py").read_text("utf-8")) == [
         "subprocess.run("]
+
+
+def test_onmac_py_starts_only_ssh_and_only_from_start_ssh():
+    """job turn --on, this side (qiang's Request 46)."""
+    assert set(places("onmac.py", re.compile(r"subprocess\.Popen|subprocess\.run|os\.system"))) == {"start_ssh"}
+
+
+def test_what_runs_on_the_other_mac_removes_runs_signals_only_where_named():
+    """remote_agent.py: it removes run folders and unfinished environments of its own, starts the command, prepare-venv,
+    caffeinate and the programs that only read, and signals only what `end` finds to be a run's."""
+    assert set(places("remote_agent.py", DELETE)) == {"clear_left", "environment", "serve"}
+    assert set(places("remote_agent.py", re.compile(r"subprocess\.Popen|subprocess\.run"))) == {"told", "Run", "in_folder"}
+    assert set(places("remote_agent.py", SIGNALS)) == {"end"}

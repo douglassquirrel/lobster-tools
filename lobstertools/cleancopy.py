@@ -24,6 +24,7 @@ PATH = re.compile(r"/.*-[0-9a-f]{12}-[0-9a-f]{16}\Z", re.DOTALL)
 EVERY, SLOW, READING, WRITING, ENDS_WITHIN = 0.5, 10, 60, 300, 10       # seconds: between two looks at git; until it is spoken of; what a
 #       call that reads and one that makes or removes a copy may take; until a git asked to end is killed
 PROJECT = "{project}"       # at the start of an argument: the project's own folder, for what is not in git (a .venv)
+ARCHIVE = ["archive", "--format=tar"]     # to a file of the temporary folder, for job turn --on
 ADD = ["worktree", "add", "--quiet", "--detach", "--lock", "--reason"]
 REMOVE = ["worktree", "remove", "--force", "--force"]       # twice, since the copy is locked
 RESOLVE = ["rev-parse", "--verify", "--quiet", "--end-of-options"]
@@ -38,13 +39,15 @@ class CannotCopy(Exception):
 
 
 def allowed(args):
-    """Whether ARGS is one of the argument lists this module gives git; only two of them write."""
+    """Whether ARGS is one of the argument lists this module gives git; only three of them write."""
     if args in (["rev-parse", "--show-toplevel"], ["worktree", "list", "--porcelain"]):
         return True
     if args[:4] == RESOLVE:
         return len(args) == 5
     if args[:2] == ["cat-file", "-e"]:
         return len(args) == 3 and bool(COMMIT.match(args[2].partition(":")[0]))
+    if args[:2] == ARCHIVE:
+        return len(args) == 4 and args[2].startswith("--output=/") and bool(COMMIT.match(args[3]))
     if args[:6] == ADD:
         return len(args) == 9 and bool(OURS.match(args[6]) and PATH.match(args[7]) and COMMIT.match(args[8]))
     return args[:4] == REMOVE and len(args) == 5 and bool(PATH.match(args[4]))
@@ -118,6 +121,12 @@ class CleanCopy:
     def holds(self, path):
         """Whether the commit has PATH, taken from this folder."""
         return run_git(self.folder, ["cat-file", "-e", "%s:./%s" % (self.commit, path)])[0] == 0
+
+    def archive(self, path):
+        """The whole tree of the commit, as git keeps it, into the tar file PATH."""
+        code, _, error = run_git(self.top, ARCHIVE + ["--output=" + path, self.commit])
+        if code:
+            raise CannotCopy(error or "git archive ended with %d" % code)
 
     def command(self, argv):
         """ARGV with the project's own folder put in for {project} at the start of an argument."""

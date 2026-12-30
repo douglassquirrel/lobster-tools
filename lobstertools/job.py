@@ -599,6 +599,17 @@ def parse(argv):
                      help="run COMMAND in a copy of COMMIT (a git worktree in the temporary folder, taken away after the run), so "
                           "that work can go on here meanwhile. What git does not keep is not in it: write {project} at the "
                           "start of an argument for this folder, as in {project}/.venv/bin/pytest")
+    sub.add_argument("--on", metavar="NAME",
+                     help="run it on the other Mac NAME (ON_NAME_HOST, _USER, _KEY, _KNOWN_HOSTS and _MACHINE in "
+                          "~/.lobster-tools.conf), in that Mac's own turn. Needs --clean: that commit's tree is all that is "
+                          "sent, and {project} is that tree. The queue is NAME unless --queue says another. Exit 121: no "
+                          "answer from there")
+    sub.add_argument("--needs", metavar="FILE",
+                     help="with --on: the requirements file in the commit that the venv there is made from, linked as "
+                          "{project}/.venv (default: requirements-dev.txt, when the commit has it)")
+    sub.add_argument("--or-here", action="store_true",
+                     help="with --on: when the command cannot be started there, say so and run it here instead")
+    sub.set_defaults(queue=None)
     sub.add_argument("--no-output", action="store_true",
                      help="keep nothing of what COMMAND prints. Without it, where the nearest lobster.conf says KEEP_OUTPUT=yes, "
                           "all it writes to both streams is kept on this Mac's disk, one file a run in the queue's outputs folder; "
