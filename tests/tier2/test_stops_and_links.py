@@ -13,7 +13,6 @@ from test_own_copy import HI, send_hi
 
 from lobstertools import move
 
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
 TOP = pathlib.Path(__file__).resolve().parents[2]
 
 

@@ -8,7 +8,7 @@ import stat
 import sys
 import tempfile
 
-from lobstertools import check, history, mail, message, sizes
+from lobstertools import check, history, mail, message, sizes, whole
 
 PROG = "move-history"
 EXIT_OK, EXIT_FAILED, EXIT_REFUSED = 0, 1, 2
@@ -284,7 +284,8 @@ def run(args):
     move = history.Move(lines, ranges, old, to.shown, message.format_date(mail.clock()))
     said = account(file, to, was, old, move)
     if not args.dry_run:
-        carry_out(file, to, was, old, move)
+        with whole.held_back():         # a stop between the two files would have the history moved twice on a second run
+            carry_out(file, to, was, old, move)
     print("\n".join(said))
     if args.dry_run:
         print("Dry run: nothing written.")

@@ -327,11 +327,15 @@ def placed(box, dest_box, id_, tmp):
         raise NotPublished(id_, box, dest_box, problem.strerror or problem, tmp)
 
 
+HELD = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT}
+
+
+
 @contextlib.contextmanager
 def stops_held():
     """SIGINT, SIGTERM, SIGHUP and SIGQUIT wait until this is left: for the moment between the two renames of one
     letter. The few lines of whole.held_back that this needs; no code that handles mail uses whole.py (CLAUDE.md L1)."""
-    before = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT})
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, HELD)
     try:
         yield
     finally:
@@ -427,6 +431,8 @@ def deliver_locked(me, them, subject, body, in_reply_to, dry_run, as_json, verb_
                           "to %s/sent/: %s; %s. The message was sent: do not send it again."
                           % (id_, them.name, dest, me.name, failed.reason,
                              left_text(me, failed.left, "the copy is left in %s")))
+        if signal.sigpending() & HELD:      # it acts as soon as the block is left, so nothing below would be said
+            print("stopped, but %s was delivered to %s; do not send it again" % (id_, them.name), file=sys.stderr, flush=True)
     digest = hashlib.sha256(data).hexdigest()
     if as_json:
         result = {"id": id_, "from": me.name, "to": them.name, "subject": subject,
