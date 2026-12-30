@@ -632,7 +632,11 @@ def parse(argv):
 
 def on_queue(args, command):
     """Do the verb on the queue it names; a file or folder that fails under it is said in plain words."""
-    queue = Queue(os.path.abspath(args.dir or "jobs"), args.queue)
+    try:
+        top = os.path.abspath(args.dir or "jobs")
+    except OSError as error:
+        raise Failure(EXIT_FAILED, "the folder this is run from cannot be found: %s" % (error.strerror or error)) from None
+    queue = Queue(top, args.queue)
     try:
         if args.verb == "add":
             return add(queue, args, command)

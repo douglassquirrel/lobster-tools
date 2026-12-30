@@ -172,9 +172,9 @@ class Stopped(BaseException):
 
 
 class Stops:
-    """SIGINT, SIGTERM and SIGHUP while commit-green works. The first raises Stopped, after the steps where whole.held_back holds it; any
+    """SIGINT, SIGTERM, SIGHUP and SIGQUIT while commit-green works. The first raises Stopped, after the steps where whole.held_back holds it; any
     after it is only noted, in CAME, so that nothing breaks into the putting back. So it is too for the first, once all is done."""
-    SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    SIGNALS = whole.SIGNALS
 
     def __init__(self):
         self.raises, self.came, self.before = True, None, {}

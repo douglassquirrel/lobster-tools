@@ -7,12 +7,9 @@ import subprocess
 import sys
 import time
 
-import pytest
 from each_helpers import bench, eachstub_is_never_written_over  # noqa: F401  (the fixtures)
 
 from lobstertools import each, green, secrets, turn, whole
-
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
 
 
 def test_secrets_run_does_not_wait_for_what_its_command_left_holding_the_output():

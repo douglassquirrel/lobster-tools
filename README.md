@@ -3430,6 +3430,9 @@ Older notes, to 15 December 2026: [NOTES-FOR-USERS-TO-2026-12-15.md](NOTES-FOR-U
   put a value in can be typed as it stands.
 - 30 December 2026: **a plain `wait` left behind is now ended** (exit 3) by another conversation's `wait`, `checkin` or
   `start`, and by your own second `wait`; your own `checkin` or `start` leaves it alone.
+- 30 December 2026: **`job`** no longer leaves a queue that cannot be run after a full disk or a cut-off runner.
+  **`commit-green`** can be stopped while `git` hangs (a second stop) and stops at Ctrl-\ too. **`secrets run`** no longer
+  waits for what its command left running. A stop just before a command starts is no longer lost (`each`, `job turn`).
 
 ## Contributing
 

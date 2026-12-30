@@ -174,7 +174,7 @@ class Turns(job.Queue):
         with self.books():
             fd = os.open(self.runs, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
             try:
-                os.write(fd, (json.dumps(line, ensure_ascii=False) + "\n").encode("utf-8", "surrogateescape"))
+                kept_output.write_whole(fd, (json.dumps(line, ensure_ascii=False) + "\n").encode("utf-8", "surrogateescape"))
             finally:
                 os.close(fd)
 
@@ -374,7 +374,7 @@ def take_turn(args, command):
     clean, argv, remote = None, command, None
     if args.clean is not None:
         try:
-            clean = CleanCopy(args.clean, os.getcwd())
+            clean = CleanCopy(args.clean, folder)
             if args.on is None:
                 argv, left = clean.command(command), clean.left()
             else:
@@ -550,6 +550,8 @@ def recorded(turns, place, waited, run_it, clean, kept, remote=None):
 def run(command, turns, stop, clean, kept=None, told=None):
     """Run COMMAND here or, with CLEAN, in a copy of its commit made for this run alone; its exit code."""
     if clean is None:
+        if stop.signum is not None:         # it came while there was no command to tell of it
+            return 128 + stop.signum
         return start_command(command, turns, stop, kept=kept, told=told)
     try:
         with clean.made(say, lambda: stop.times) as folder:

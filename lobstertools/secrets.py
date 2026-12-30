@@ -21,9 +21,10 @@ import subprocess
 import sys
 import termios
 import threading
+import time
 
 from lobstertools import config, once, whole
-from lobstertools.kept_output import KEEPS
+from lobstertools.kept_output import KEEPS, QUIET
 
 COMMAND = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "secrets")
 
@@ -543,23 +544,36 @@ def write_all(fd, data):
         data = data[os.write(fd, data):]
 
 
-def pump(stream, fd, masker):
-    """Pass what STREAM gives to FD, masked, until it ends. If FD's reader has gone, go on reading
-    (so the command is never left blocked) and pass nothing more."""
-    gone = False
+def pump(stream, fd, masker, ended=()):
+    """Pass what STREAM gives to FD, masked. Once the command has ENDED (its time, in a list) a pipe that something it left
+    behind still holds open is left: after a second of quiet, or ten seconds. If FD's reader has gone, go on reading (so the
+    command is never left blocked) and pass nothing more."""
+    gone, quiet_since = False, time.monotonic()
     while True:
-        data = os.read(stream.fileno(), 65536)
-        out = masker.feed(data) if data else masker.flush()
+        if select.select([stream], [], [], 0.05)[0]:
+            data, quiet_since = os.read(stream.fileno(), 65536), time.monotonic()
+            over = not data
+        else:
+            data, over = b"", False
+        late = ended and time.monotonic() - ended[0] >= 10 * QUIET
+        left = ended and (late or time.monotonic() - max(ended[0], quiet_since) >= QUIET) and not over
+        out = masker.feed(data) if data else b""
+        if over or left:
+            out += masker.flush()
         if out and not gone:
             try:
                 write_all(fd, out)
             except OSError:
                 gone = True
-        if not data:
+        if left:
+            sys.stderr.write("secrets: something the command left running still has the output open: what it writes from now "
+                             "on goes nowhere\n")
+            return
+        if over:
             return
 
 
-PASSED_ON = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+PASSED_ON = whole.SIGNALS
 
 
 def in_foreground():
@@ -586,7 +600,7 @@ class Relay:
         self.foreground, self.child, self.waiting = foreground, None, []
 
     def handle(self, signum, frame):
-        if signum != signal.SIGTERM and self.foreground():
+        if self.child is not None and signum != signal.SIGTERM and self.foreground():
             return
         if self.child is None:
             self.waiting.append(signum)
@@ -633,13 +647,16 @@ def run_command(argv, env, values, relay, cwd=None, kept=None):
     relay.attach(child)
     pumps = []
     if piped:
-        pumps = [threading.Thread(target=pump, args=(child.stdout, 1, Masker(values))),
-                 threading.Thread(target=pump, args=(child.stderr, 2, Masker(values)))]
+        ended = []
+        pumps = [threading.Thread(target=pump, args=(child.stdout, 1, Masker(values), ended)),
+                 threading.Thread(target=pump, args=(child.stderr, 2, Masker(values), ended))]
         for each in pumps:
             each.start()
     if kept:
         kept.start(child)
     code = child.wait()
+    if piped:
+        ended.append(time.monotonic())
     for each in pumps:
         each.join()
     if kept:

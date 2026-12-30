@@ -71,7 +71,9 @@ def run_item(argv, relay):
     except OSError as error:
         return error
     relay.attach(child)
-    return child.wait()
+    code = child.wait()
+    relay.child = None          # a stop from now on is kept for the next one, not sent to one that has ended
+    return code
 
 
 def parse(argv):
@@ -124,7 +126,10 @@ def read_items(args, stdin):
     if args.source is None:
         return args.items
     if args.source == "-":
-        return items_from((stdin or sys.stdin).read())
+        given = stdin or sys.stdin
+        if hasattr(given, "buffer"):        # a name that is no UTF-8 is kept, as from a file
+            return items_from(given.buffer.read().decode("utf-8", "surrogateescape"))
+        return items_from(given.read())
     try:
         with open(args.source, encoding="utf-8", errors="surrogateescape") as listing:
             return items_from(listing.read())
@@ -181,7 +186,7 @@ def run_all(args, items, stop):
             number -= 1
             break
         argv_ = filled(args.command, item)
-        print("[%d/%d] %s" % (number, total, shown(argv_)))
+        print("[%d/%d] %s" % (number, total, shown(argv_).encode("utf-8", "backslashreplace").decode("utf-8")))
         code = run_item(argv_, stop.relay)
         if isinstance(code, OSError):
             print("could not start: %s" % code.strerror)
