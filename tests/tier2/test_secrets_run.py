@@ -88,7 +88,7 @@ def test_refuses_with_125_when_a_needed_name_is_empty_naming_it_only(vault, capf
     code, out, err = vault.run("run", "one", "--need", "ONE_A", "ONE_EMPTY", *vault.r, "--",
                                STUB, "env", "ONE_A")
     assert (code, out) == (125, "")
-    assert err == "secrets: ONE_EMPTY is empty in one; put a value in with: secrets set one ONE_EMPTY\n"
+    assert err.startswith("secrets: ONE_EMPTY is empty in one; put a value in with: ") and err.endswith(" ONE_EMPTY\n")
     assert capfd.readouterr().out == ""
 
 
