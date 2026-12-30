@@ -2,12 +2,13 @@
 """Stand-in for ssh in the tests of `job turn --on`; linked onto a test's PATH
 as ssh, never written by a test. It logs its arguments to $SSHSTUB_DIR/calls and
 runs the command line given (its last argument) by /bin/sh on this machine, with the home folder $SSHSTUB_HOME and the machine
-name $SSHSTUB_NAME. $SSHSTUB_MODE: down, unknown-host, cut (the line breaks when CUTHERE has come back)."""
+name $SSHSTUB_NAME. $SSHSTUB_MODE: down, unknown-host, cut (the line breaks when CUTHERE has come back), deaf (it breaks just as the far side is ready)."""
 import json
 import os
 import select
 import subprocess
 import sys
+import time
 
 folder, mode = os.environ["SSHSTUB_DIR"], os.environ.get("SSHSTUB_MODE", "")
 with open(os.path.join(folder, "calls"), "a", encoding="utf-8") as log:
@@ -19,7 +20,7 @@ if mode in ("down", "unknown-host"):
 env = {"HOME": os.environ["SSHSTUB_HOME"], "USER": "claude-test", "THERE_NAME": os.environ["SSHSTUB_NAME"],
        "PATH": os.environ["SSHSTUB_PATH"], "TMPDIR": os.environ["SSHSTUB_HOME"]}
 argv = ["/bin/sh", "-c", sys.argv[-1]]
-if mode != "cut":
+if mode not in ("cut", "deaf"):
     os.execve(argv[0], argv, env)
 child = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE, stdin=subprocess.PIPE)
 seen = b""
@@ -32,6 +33,10 @@ while True:
     if child.stdout.fileno() in ready:
         data = os.read(child.stdout.fileno(), 65536)
         if not data:
+            break
+        if mode == "deaf" and data.endswith(b"C 0\n"):      # the far side says it is ready, and nothing gets through
+            os.write(1, data[:-4])
+            time.sleep(1.5)
             break
         os.write(1, data)
         seen += data

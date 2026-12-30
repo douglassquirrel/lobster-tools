@@ -345,3 +345,62 @@ def test_the_output_from_there_is_kept_here_where_the_project_asks(there, capfd)
     (kept,) = (there.pond.turns / "factory" / "outputs").iterdir()
     assert "from-there" in kept.read_text() and "and-errors" in kept.read_text()
     assert there.records()[-1]["output"] == str(kept)
+
+
+# gardener's reading of e7773e6, 30 December: four points before the first use, and two improves
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_line_that_dies_as_the_far_side_is_ready_runs_nothing_there(there, capfd):
+    there.patch.setenv("SSHSTUB_MODE", "deaf")
+    code, _, err = there.on(capfd, "/bin/sh", "-c", 'echo ran > "$HOME/ran"; /bin/sleep 30')
+    assert code == 121 and "did not run there" in err
+    there.wait_for(lambda: there.runs() == [])
+    assert not (there.home / "ran").exists()
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_environment_is_made_anew_when_a_file_it_names_changes(there, capfd):
+    there.files(requirements_dev__txt="-r more.txt\n", more__txt="pytest\n")
+    assert there.on(capfd, "{project}/.venv/bin/pytest")[0] == 0
+    there.files(more__txt="pytest\nruff\n")
+    assert there.on(capfd, "{project}/.venv/bin/pytest")[0] == 0
+    assert len((there.home / "made").read_text().splitlines()) == 2
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_what_runs_there_hears_a_hangup(there, capfd):
+    code, out, _ = there.on(capfd, "/bin/sh", "-c", "kill -HUP $$; echo survived")
+    assert (code, out) == (128 + signal.SIGHUP, "")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_or_here_runs_the_commit_that_was_to_be_sent(there, capfd):
+    real = onmac.Remote.run
+
+    def head_moves_meanwhile(self, *args, **kwargs):
+        there.project.names(HEAD=ONE)
+        return real(self, *args, **kwargs)
+
+    there.patch.setattr(onmac.Remote, "run", head_moves_meanwhile)
+    there.patch.setenv("SSHSTUB_MODE", "down")
+    code, _, _ = there.on(capfd, "/bin/sh", "-c", 'cat text > "$JOBSTUB_DIR/said"', flags=["--or-here"])
+    assert code == 0 and there.project.said() == "two"
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_processes_that_cannot_be_listed_leave_the_folder_and_say_so(there, capfd):
+    (there.scene.tmp / "bin-there" / "ps").symlink_to("/usr/bin/false")
+    left = there.trees() / "runs" / "0123456789abcdef"
+    left.mkdir(parents=True)
+    code, out, err = there.on(capfd, "/bin/sh", "-c", "echo ran")
+    assert (code, out) == (121, "") and "the processes cannot be listed" in err
+    assert left.is_dir()
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_an_exit_code_that_is_none_is_no_answer(there):
+    for wrong in (256, -1):
+        talk = onmac.Talk.__new__(onmac.Talk)
+        talk.why, talk.remote = None, type("R", (), {"result": None})()
+        assert talk.take(b"R", json.dumps({"exit": wrong}).encode())
+        assert talk.remote.result is None and talk.why == "its result cannot be read"
