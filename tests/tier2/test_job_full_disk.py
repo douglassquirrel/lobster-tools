@@ -3,11 +3,7 @@ stops, mend 2)."""
 import errno
 import json
 
-import pytest
-
 from lobstertools import whole
-
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
 
 
 def full_disk_for(monkeypatch, name):
@@ -33,12 +29,13 @@ def left_running(scene, ended):
 
 
 def test_an_end_that_could_not_be_written_leaves_no_file_and_the_next_run_goes_on(scene, monkeypatch):
+    real = whole.flush
     full_disk_for(monkeypatch, "ended.json")
     scene.add("A")
     code, _, err = scene.run("run")
     assert code == 1 and "No space left on device" in err
     assert not (scene.queue / "running" / "0001" / "ended.json").exists()
-    monkeypatch.undo()
+    monkeypatch.setattr(whole, "flush", real)
     code, _, err = scene.run("run")
     assert "File exists" not in err and scene.ids("done") == ["0001"]
 

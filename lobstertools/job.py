@@ -25,7 +25,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from lobstertools import durations, waitfile
+from lobstertools import durations, waitfile, whole
 from lobstertools.secrets import UNDER_SECRETS
 
 PROG = "job"
@@ -74,15 +74,9 @@ def job_id(text):
     return "%04d" % int(text)
 
 
-def write_new(path, data):
-    """A new file, never one already there (O_EXCL)."""
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(data)
-
-
 def write_json(path, value):
-    write_new(path, json.dumps(value, ensure_ascii=False, indent=1) + "\n")
+    """Written whole, so that a full disk leaves no file rather than an empty or a cut one."""
+    whole.write_whole(path, (json.dumps(value, ensure_ascii=False, indent=1) + "\n").encode("utf-8", "surrogateescape"))
 
 
 def locked(path):
@@ -181,10 +175,12 @@ def add(queue, args, command):
         return EXIT_OK
     with queue.books():
         ident = queue.next_id()
-        os.mkdir(queue.folder("waiting", ident))
-        write_json(queue.folder("waiting", ident, "job.json"),
+        making = os.path.join(queue.path, ".adding-%s-%d" % (ident, os.getpid()))    # no job until it is whole
+        os.mkdir(making)
+        write_json(os.path.join(making, "job.json"),
                    {"id": ident, "argv": command, "cwd": os.getcwd(), "added": stamp(),
                     "go_on": args.go_on})
+        os.rename(making, queue.folder("waiting", ident))
     print("Added job %s to queue %s: %s" % (ident, queue.name, shown(command)))
     if queue.runner_active():
         print("The runner for queue %s will start it in turn." % queue.name)
@@ -366,6 +362,15 @@ def settle_left_running(queue):
     """A job a runner that stopped left in running/: refused while it runs; else marked interrupted,
     moved to done/, and the queue stops, so that somebody looks before the next job starts."""
     for ident in queue.ids("running"):
+        ended = queue.read("running", ident, "ended.json")
+        if isinstance(ended, dict) and "exit" in ended:     # its runner was cut off after the end was written
+            go_on = (queue.read("running", ident) or {}).get("go_on")
+            os.rename(queue.folder("running", ident), queue.folder("done", ident))
+            said = "job %s had ended: %s" % (ident, how_it_ended(ended))
+            if ended["exit"] != 0 and not go_on:
+                raise stopped(queue, said)
+            print(said)
+            continue
         state, pid = left_state(queue, ident), process_number(queue, ident)
         if state == STILL_RUNS and pid:
             raise Failure(EXIT_BUSY, "job %s is still running as process %d, with no runner to "
@@ -386,6 +391,11 @@ def run_one(queue, ident):
     saved = queue.read("running", ident) or {}
     argv, cwd = saved.get("argv") or [], saved.get("cwd")
     folder = queue.folder("running", ident)
+    if not argv:
+        write_json(os.path.join(folder, "ended.json"), {"ended": stamp(), "exit": 127, "signal": None, "interrupted": False})
+        with queue.books():
+            os.rename(folder, queue.folder("done", ident))
+        raise stopped(queue, "job %s cannot be read, so it was not run" % ident)
     print("Job %s started: %s" % (ident, shown(argv)), flush=True)
 
     def record_start(pid):
