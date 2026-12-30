@@ -168,7 +168,7 @@ def record(project, name, data):
     return None
 
 
-def one_claw(name, folder, project, in_full, keep):
+def one_claw(name, folder, project, in_full, keep, later=None):
     """The lines for the claw NAME whose folder is FOLDER; records what is shown when KEEP."""
     path = os.path.join(folder, FILE)
     if not os.path.isfile(path):
@@ -190,13 +190,16 @@ def one_claw(name, folder, project, in_full, keep):
     seen = None if before is None else before.decode("utf-8", "replace")
     lines = render(name, date, data.decode("utf-8", "replace"), seen, path, in_full)
     if keep and not in_full and data != before:
+        if later is not None:       # recorded by the caller, once what it shows has been printed
+            later.append((project, name, data))
+            return lines
         failed = record(project, name, data)
         if failed:
             lines.append(failed)
     return lines
 
 
-def part(conf, project, session, home, code_dir=None, in_full=False, keep=True):
+def part(conf, project, session, home, code_dir=None, in_full=False, keep=True, later=None):
     """The lines of the part "From your claws", or [] when there is nothing to say: the project
     names no claw, or none of its claws has a FOR-USERS.md. CODE_DIR is the flag, if given."""
     names = claw_names(conf)
@@ -230,11 +233,11 @@ def part(conf, project, session, home, code_dir=None, in_full=False, keep=True):
                 lines.append("cannot find claw %s: %d folders under %s say SELF=%s: %s"
                              % (name, len(folders), where, name, ", ".join(folders)))
             else:
-                lines += one_claw(name, folders[0], project, in_full, keep)
+                lines += one_claw(name, folders[0], project, in_full, keep, later)
         else:
             folder = os.path.join(home, "mnt", name)
             if os.path.isdir(folder):
-                lines += one_claw(name, folder, project, in_full, keep)
+                lines += one_claw(name, folder, project, in_full, keep, later)
             else:
                 lines.append("cannot find claw %s: its folder is not connected at %s"
                              % (name, folder))

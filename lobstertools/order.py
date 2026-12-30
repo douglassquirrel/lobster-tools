@@ -12,6 +12,8 @@ import re
 import time
 from collections import Counter, namedtuple
 
+from lobstertools.marks import IMPORT as MARKS_IMPORT
+
 Change = namedtuple("Change", "path mode removed added")     # one file of a commit
 Commit = namedtuple("Commit", "hash parents subject changes")
 
@@ -141,7 +143,7 @@ def marks_only(removed):
             open_ = max(0, open_ + depth(text))
         elif text.startswith(MARK_BEGINS):
             open_ = max(0, depth(text))
-        elif text and text != "import pytest":
+        elif text and text not in ("import pytest", MARKS_IMPORT):
             return False
     return True
 

@@ -9,6 +9,7 @@ At both, it measures files in git, the history, CLAUDE.md, LOBSTER-RULES.md and 
 against limits (sizes.py; "Settled" 98, 99).
 """
 import argparse
+import functools
 import json
 import os
 import re
@@ -225,6 +226,14 @@ class Check:
                       "lobster_rules_md": None, "memory": None, "plan_md": None,
                       "diary_md": None, "readme_md": [], "answered_questions_md": None,
                       "open_questions_md": None}
+
+    def part(self, what, do, default=None):
+        """One part of the report: whatever goes wrong in it is told, and the others go on."""
+        try:
+            return do()
+        except Exception as wrong:       # noqa: BLE001  (a traceback would lose the whole report)
+            self.add(problem("cannot look at %s: %s: %s" % (what, type(wrong).__name__, wrong)))
+            return default
 
     def add(self, finding):
         self.findings.append(finding)
@@ -541,6 +550,9 @@ class Check:
             else:
                 self.add(problem("git, %s: %s, over %s, where GitHub warns"
                                  % (label, said, size_text(blob_warn))))
+        if os.path.isfile(os.path.join(repo, ".git")):       # a worktree: nothing of the history is under it
+            self.add(fact("git, %s: a worktree, its history counted in the repository it belongs to" % label))
+            return
         history = sizes.history_bytes(os.path.join(repo, ".git"))
         figures["history_bytes"] = history
         limit = self.limits["GIT_HISTORY_WARN"]
@@ -980,19 +992,19 @@ def main(argv=None):
         mail_root, run.root_problem = None, str(failure)
     repos = run.repositories()
     for repo, label in repos:
-        run.git_facts(repo, label, diary=repo == run.project)
-    run.folders(conf, mail_root)
-    run.pycache(repos)
-    run.locks()
-    run.to_delete()
+        run.part("the git of %s" % label, functools.partial(run.git_facts, repo, label, diary=repo == run.project))
+    run.part("the folders", lambda: run.folders(conf, mail_root))
+    run.part("__pycache__", lambda: run.pycache(repos))
+    run.part("the locks", run.locks)
+    run.part("_to_delete/", run.to_delete)
     if args.when == "start":
-        run.disk_room(settings)
-    lines = run.diary(me, mail_root)
-    run.waiting()
-    run.document_sizes()
-    run.context_sizes()
+        run.part("the disk", lambda: run.disk_room(settings))
+    lines = run.part("the diary", lambda: run.diary(me, mail_root))
+    run.part("what waits", run.waiting)
+    run.part("the documents' sizes", run.document_sizes)
+    run.part("the sizes of what a session reads", run.context_sizes)
     if args.when == "end":
-        run.order(conf, me, mail_root, repos)
+        run.part("the order of tests and code", lambda: run.order(conf, me, mail_root, repos))
     if args.when == "end" and lines is not None:
         run.add(fact("for the handover: DIARY.md is %d lines (lobster-mail handover --diary "
                      "DIARY.md records it)" % lines))
@@ -1006,7 +1018,15 @@ def main(argv=None):
     print("== session-check %s for %s (%s), %s ==" % (args.when, me, args.session,
                                                        message.format_date(mail.clock())))
     if args.when == "start":
-        text += claws.part(conf, run.project, args.session, run.home, code_dir=args.code_dir,
+        shown = []
+        text += claws.part(conf, run.project, args.session, run.home, code_dir=args.code_dir, later=shown,
                            in_full=args.claws_in_full, keep=not args.dry_run)
-    print("\n".join(text))
+    closing = [text.pop()] if text and text[-1] == claws.CLOSING else []
+    print("\n".join(text), flush=True)     # first shown, then recorded as shown
+    for project, name, data in shown if args.when == "start" else []:
+        failed = claws.record(project, name, data)
+        if failed:
+            print(failed)
+    for line in closing:
+        print(line)
     return code

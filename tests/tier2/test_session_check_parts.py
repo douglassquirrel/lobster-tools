@@ -8,8 +8,6 @@ from test_session_check_claws import yard  # noqa: F401
 
 from lobstertools import check, marks, order
 
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
-
 
 def test_a_part_that_fails_is_told_and_the_others_go_on(env, monkeypatch):  # noqa: F811
     def broken(*_):

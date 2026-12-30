@@ -3433,6 +3433,8 @@ Older notes, to 15 December 2026: [NOTES-FOR-USERS-TO-2026-12-15.md](NOTES-FOR-U
 - 30 December 2026: **`job`** no longer leaves a queue that cannot be run after a full disk or a cut-off runner.
   **`commit-green`** can be stopped while `git` hangs (a second stop) and stops at Ctrl-\ too. **`secrets run`** no longer
   waits for what its command left running. A stop just before a command starts is no longer lost (`each`, `job turn`).
+- 30 December 2026: **`session-check`** tells of a part it cannot look at and goes on, records a claw's news only once it has
+  printed it, and says of a worktree that its history is counted elsewhere (`--json`: `history_bytes` null).
 
 ## Contributing
 
