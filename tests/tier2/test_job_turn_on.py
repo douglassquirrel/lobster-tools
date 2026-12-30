@@ -328,7 +328,6 @@ def test_the_clean_test_commit_is_still_the_one_named(there, capfd):
     assert out == "two" and ONE != "2" * 40
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_leftover_that_cannot_be_removed_is_not_called_removed(there, capfd):
     left = there.trees() / "runs" / "0123456789abcdef"
     (left / "held").mkdir(parents=True)

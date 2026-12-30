@@ -193,7 +193,8 @@ def clear_left(line, runs):
         if RUN.match(name) and os.path.isdir(folder) and not os.path.islink(folder):
             count = end(folder, name)
             shutil.rmtree(folder, ignore_errors=True)
-            line.say("removed %s, left by a run that was cut off, after ending %s of it" % (folder, some(count)))
+            done = "could not remove all of %s" if os.path.lexists(folder) else "removed %s"
+            line.say(done % folder + ", left by a run that was cut off, after ending %s of it" % some(count))
 
 
 def unpack(archive, folder):
