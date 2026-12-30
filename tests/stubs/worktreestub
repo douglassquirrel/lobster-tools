@@ -10,6 +10,7 @@ import os
 import pathlib
 import shutil
 import sys
+import tarfile
 
 
 class Fatal(Exception):
@@ -51,6 +52,11 @@ def done(here, args, env):
         if not commit or not (toy / "commits" / commit).is_dir():
             raise Fatal(code=1)
         return commit + "\n"
+    if args[:2] == ["archive", "--format=tar"]:
+        with tarfile.open(args[2][len("--output="):], "w") as tar:
+            for path in sorted((toy / "commits" / args[3]).iterdir()):
+                tar.add(str(path), arcname=path.name)
+        return ""
     if args[:2] == ["cat-file", "-e"]:
         commit, path = args[2].split(":", 1)
         if not (toy / "commits" / commit / here.relative_to(top) / path).exists():

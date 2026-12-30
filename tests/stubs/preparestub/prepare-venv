@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""Stand-in for prepare-venv in the tests of `job turn --on`: makes DIR/bin/pytest, a script that says it ran, and notes each
+call in $HOME/made. A requirements file that holds `broken` fails."""
+import os
+import sys
+
+args = sys.argv[1:]
+needs, venv = args[args.index("--requirements") + 1], args[args.index("--venv") + 1]
+with open(needs, encoding="utf-8") as handle:
+    text = handle.read()
+with open(os.path.join(os.environ["HOME"], "made"), "a", encoding="utf-8") as log:
+    log.write(venv + "\n")
+print("stand-in: installing", flush=True)
+if "broken" in text:
+    sys.stderr.write("stand-in: no such package\n")
+    sys.exit(1)
+os.makedirs(os.path.join(venv, "bin"), exist_ok=True)
+pytest = os.path.join(venv, "bin", "pytest")
+with open(pytest, "w", encoding="utf-8") as handle:
+    handle.write("#!/bin/sh\necho stand-in pytest: 3 passed\n")
+os.chmod(pytest, 0o755)

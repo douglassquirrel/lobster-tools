@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Stand-in for ssh and for what the program on the other Mac asks of it (tests of `job turn --on`); linked onto a test's PATH
+as ssh, scutil, sw_vers, pmset or caffeinate, never written by a test. As ssh it logs its arguments to $SSHSTUB_DIR/calls and
+runs the command line given (its last argument) by /bin/sh on this machine, with the home folder $SSHSTUB_HOME and the machine
+name $SSHSTUB_NAME. $SSHSTUB_MODE: down, unknown-host, cut (the line breaks when CUTHERE has come back)."""
+import json
+import os
+import select
+import subprocess
+import sys
+
+name = os.path.basename(sys.argv[0])
+if name == "scutil":
+    print(os.environ.get("SSHSTUB_NAME", "this-mac"))
+elif name == "sw_vers":
+    print("26.9")
+elif name == "pmset":
+    print("Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t80%; charging;")
+elif name == "caffeinate":
+    pass
+else:
+    folder, mode = os.environ["SSHSTUB_DIR"], os.environ.get("SSHSTUB_MODE", "")
+    with open(os.path.join(folder, "calls"), "a", encoding="utf-8") as log:
+        log.write(json.dumps(sys.argv[1:]) + "\n")
+    if mode in ("down", "unknown-host"):
+        sys.stderr.write("ssh: connect to host factory-mac.local port 22: Operation timed out\n" if mode == "down"
+                         else "Host key verification failed.\n")
+        sys.exit(255)
+    env = {"HOME": os.environ["SSHSTUB_HOME"], "USER": "claude-test", "SSHSTUB_NAME": os.environ["SSHSTUB_NAME"],
+           "PATH": os.environ["SSHSTUB_PATH"], "TMPDIR": os.environ["SSHSTUB_HOME"]}
+    argv = ["/bin/sh", "-c", sys.argv[-1]]
+    if mode != "cut":
+        os.execve(argv[0], argv, env)
+    child = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE, stdin=subprocess.PIPE)
+    seen = b""
+    while True:
+        ready = select.select([0, child.stdout.fileno()], [], [])[0]
+        if 0 in ready:
+            data = os.read(0, 65536)
+            if data:
+                os.write(child.stdin.fileno(), data)
+        if child.stdout.fileno() in ready:
+            data = os.read(child.stdout.fileno(), 65536)
+            if not data:
+                break
+            os.write(1, data)
+            seen += data
+            if b"CUTHERE" in seen:
+                break
+    sys.exit(255)
