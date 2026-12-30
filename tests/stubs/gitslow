@@ -1,0 +1,9 @@
+#!/bin/sh
+# Stand-in for a git that does not end (tests of commit-green); linked onto a test's PATH as git, never written by a test.
+# $GITSLOW=holds: it ends at once but something it started keeps its output open; anything else: it hangs until asked to end.
+if [ "$GITSLOW" = holds ]; then
+    /bin/sleep 6 &
+    echo done
+    exit 0
+fi
+exec /bin/sleep 6
