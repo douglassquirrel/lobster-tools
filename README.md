@@ -855,6 +855,9 @@ and no variable, `~/mnt/mail` is the root if that folder exists.
 
 ### For a Claude session
 
+In a body or a subject of `send`, `reply` and `handover`, write `{now}` or `{today}` for a time or the date: they are
+filled in from the clock as the letter goes (`09:43Z`, `2026-12-29`); `{{now}}` gives the word itself.
+
 Every Claude session that works for a project does the same four things with its mail, by the
 session verbs:
 
@@ -3435,6 +3438,8 @@ Older notes, to 15 December 2026: [NOTES-FOR-USERS-TO-2026-12-15.md](NOTES-FOR-U
   waits for what its command left running. A stop just before a command starts is no longer lost (`each`, `job turn`).
 - 30 December 2026: **`session-check`** tells of a part it cannot look at and goes on, records a claw's news only once it has
   printed it, and says of a worktree that its history is counted elsewhere (`--json`: `history_bytes` null).
+- 30 December 2026: **`{now}` and `{today}`** in a body or subject of `send`, `reply` and `handover` are filled in from the
+  clock (UTC). A body that must hold the word writes `{{now}}`.
 
 ## Contributing
 

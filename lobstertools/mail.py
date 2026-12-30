@@ -370,8 +370,19 @@ def sent_path(box, id_):
     return path
 
 
+TIMES = re.compile(r"\{\{(now|today)\}\}|\{(now|today)\}")
+
+
+def filled_in(text, now):
+    """TEXT with {now} and {today} as this moment's time and date in UTC, and {{now}}, {{today}} as the words
+    themselves; nothing else is touched (gardener's Request 142)."""
+    utc = now.astimezone(timezone.utc)
+    said = {"now": utc.strftime("%H:%MZ"), "today": utc.strftime("%Y-%m-%d")}
+    return TIMES.sub(lambda found: "{%s}" % found.group(1) if found.group(1) else said[found.group(2)], text)
+
+
 def deliver(root, me, them, subject, body, in_reply_to, dry_run, as_json, verb_past, verb,
-            extra=None):
+            extra=None, fill=False):
     """Sends from one mailbox take turns (Request 5): the lock on ME's folder is held from reading
     the ids already taken until both copies are written, and goes when the folder is closed.
     Where the file system refuses the lock, the send goes ahead unlocked, as it did before.
@@ -385,14 +396,17 @@ def deliver(root, me, them, subject, body, in_reply_to, dry_run, as_json, verb_p
         except OSError:
             pass
         return deliver_locked(me, them, subject, body, in_reply_to, dry_run, as_json, verb_past,
-                              verb, extra)
+                              verb, extra, fill)
     finally:
         os.close(fd)
 
 
 def deliver_locked(me, them, subject, body, in_reply_to, dry_run, as_json, verb_past, verb,
-                   extra=None):
+                   extra=None, fill=False):
     now = clock()
+    if fill:
+        subject = subject if fill == "body" else filled_in(subject, now)
+        body = filled_in(body.decode("utf-8", "surrogateescape"), now).encode("utf-8", "surrogateescape")
     taken = them.ids() | me.ids(["sent", "tmp"])
     id_ = message.unique_id(message.make_id(now, me.name, subject), taken)
     headers = {
@@ -455,7 +469,7 @@ def cmd_send(args, stdin=None):
     subject = check_subject(args.subject)
     body = read_body(args.body, stdin)
     return deliver(root, me, them, subject, body, None, args.dry_run, args.json, "Sent", "send",
-                   mark(args))
+                   mark(args), fill=True)
 
 
 def mark(args):
@@ -486,7 +500,7 @@ def cmd_reply(args, stdin=None):
     subject = check_subject(args.subject if args.subject is not None else subject)
     body = read_body(args.body, stdin)
     return deliver(root, me, them, subject, body, original.headers["Id"], args.dry_run, args.json, "Replied",
-                   "reply", mark(args))
+                   "reply", mark(args), fill="body" if args.subject is None else True)    # what is answered is never filled
 
 
 def thread_entries(box, boxes=BOXES):
@@ -1774,7 +1788,7 @@ def cmd_handover(args, stdin=None):
     extra = dict(mark(args), **({"Diary-Lines": str(diary_lines(args.diary))} if args.diary else {}))
     body = read_body(args.body, stdin)
     try:
-        deliver(root, me, me, subject, body, None, args.dry_run, False, "Sent", "send", extra)
+        deliver(root, me, me, subject, body, None, args.dry_run, False, "Sent", "send", extra, fill=True)
     except Failure as failed:
         if failed.code == EXIT_DELIVERED and args.session:
             release_after_handover(me, now, args.session)

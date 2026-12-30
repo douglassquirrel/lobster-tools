@@ -1,10 +1,6 @@
 """{now} and {today} in a letter are filled in from the clock as it is sent (gardener's Request 142)."""
 import hashlib
 
-import pytest
-
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
-
 CODE = b'{"a": "{nowhere}", "b": "{ now }"}\n$(date) `x` {Now} {TODAY}\n'
 
 
