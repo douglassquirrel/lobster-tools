@@ -94,14 +94,14 @@ def test_cancel_running_of_a_job_with_no_number_recorded_stops_nothing(scene, si
 
 def fail_to_write(monkeypatch, name):
     """Every write of a job's NAME ends as on a full disk."""
-    write = job.write_new
+    write = job.write_json
 
     def full(path, data):
         if os.path.basename(path) == name:
             raise OSError(errno.ENOSPC, "No space left on device", path)
         write(path, data)
 
-    monkeypatch.setattr(job, "write_new", full)
+    monkeypatch.setattr(job, "write_json", full)
 
 
 def test_a_start_that_cannot_be_recorded_is_told_and_the_job_waited_for(scene, monkeypatch):
