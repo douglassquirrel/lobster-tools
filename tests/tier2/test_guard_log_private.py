@@ -5,8 +5,6 @@ from secrets_helpers import mode
 
 from lobstertools import guard
 
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
-
 
 def test_the_log_and_its_folder_are_private_and_ones_that_exist_are_made_so(desk):
     folder = desk.root / ".script-guard"
@@ -42,3 +40,9 @@ def test_nothing_of_a_command_but_its_programs_names_is_kept(desk, command):
     ("echo \"unclosed", [])])
 def test_the_names_kept_are_those_of_programs_that_are_there(command, names):
     assert guard.programs_of(command) == names
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_shells_own_words_are_passed_over_to_the_program_after_them():
+    assert guard.programs_of("until [ -f done.txt ]; do sleep 30; done") == ["[", "sleep"]
+    assert guard.programs_of("if true; then ! grep x f; else time ls; fi") == ["true", "grep", "ls"]

@@ -2,8 +2,6 @@
 refuse, exit 0 and nothing on standard error to allow, and every refusal logged ("Settled" 84)."""
 import json
 
-import pytest
-
 GANGLION_MESSAGE = (
     "script-guard refused this command: sleep. A ganglion writes no scripts and types no loops "
     "(its rule 11).\n"
@@ -33,7 +31,6 @@ def test_a_claw_refuses_an_inline_program_and_allows_a_loop(desk):
     assert desk.hook("for f in a b; do ls $f; done", claw) == (0, "", "")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_every_refusal_is_logged_as_one_json_line_under_the_mail_root(desk):
     pond = desk.ganglion()
     desk.hook("sleep 60", pond)
@@ -46,7 +43,6 @@ def test_every_refusal_is_logged_as_one_json_line_under_the_mail_root(desk):
          "reason": "an interpreter (python3)", "programs": ["python3"]}]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_log_keeps_nothing_of_a_long_command_but_the_names(desk):
     command = "sleep 1 # " + "x" * 400
     desk.hook(command, desk.ganglion())
@@ -180,8 +176,8 @@ def test_a_config_file_that_cannot_be_read_leaves_the_refusal_standing(desk):
 def test_a_command_that_cannot_be_written_as_utf_8_is_still_refused(desk):
     code, out, err = desk.hook("sleep 60 # \ud800", desk.ganglion())
     assert (code, out) == (2, "")
-    assert err.startswith(GANGLION_MESSAGE + NOT_LOGGED + "'utf-8' codec can't encode")
-    assert err.count("\n") == 3
+    assert err == GANGLION_MESSAGE                # logged all the same: the command's text is never written
+    assert desk.log("pond")[0]["programs"] == ["sleep"]
 
 
 def test_a_project_name_that_cannot_be_a_file_name_leaves_the_refusal_standing(desk):
