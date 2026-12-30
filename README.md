@@ -3419,6 +3419,12 @@ Older notes, to 15 December 2026: [NOTES-FOR-USERS-TO-2026-12-15.md](NOTES-FOR-U
   `source` of any file is now refused.**
 - 30 December 2026: **`job turn --on NAME`** runs one commit's tree on another Mac over `ssh` and brings back its output and
   exit code (`--needs`, `--or-here`; exit 121: no answer from there). See "On another Mac" under `job turn`.
+- 30 December 2026: **`lobster-mail` and `request`** pass over a message moved while they read, name one they cannot read and
+  leave it out, and say "could not read or write" for a failure; `duty status --all` gives a mailbox it cannot read a line of
+  its own (`--json`: `cannot_read`, its counts null). A list gives a message the id of its **file**. A stop held during a
+  send says the letter went. `move-history` waits out a stop between its two files. `lobster-mail`, `request` and
+  `session-check` start through a link. **`secrets set`** writes `env.sh` where a link leads, and the line naming how to
+  put a value in can be typed as it stands.
 
 ## Contributing
 

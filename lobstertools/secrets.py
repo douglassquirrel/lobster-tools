@@ -14,6 +14,7 @@ import fcntl
 import os
 import re
 import select
+import shlex
 import signal
 import stat
 import subprocess
@@ -21,8 +22,10 @@ import sys
 import termios
 import threading
 
-from lobstertools import config, once
+from lobstertools import config, once, whole
 from lobstertools.kept_output import KEEPS
+
+COMMAND = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "secrets")
 
 PROG = "secrets"
 MASK = b"[secret]"
@@ -457,23 +460,14 @@ def read_value(args, stdin, label):
 
 
 def write_env(target, text):
-    """Write TEXT as TARGET's env.sh: a new file in the set's own folder, with the old file's
-    mode, renamed over it. If that fails, env.sh is as it was."""
-    fresh = os.path.join(target.folder, ".env.sh.new-%d" % os.getpid())
+    """Write TEXT as TARGET's env.sh, whole: where the file leads, with its mode, a stop held back and no copy of the
+    keys left by a write that failed."""
     try:
-        bits = stat.S_IMODE(os.stat(target.env).st_mode)
-        descriptor = os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(text.encode("utf-8"))
-            handle.flush()
-            os.fsync(handle.fileno())
-            os.fchmod(handle.fileno(), bits)
-        os.replace(fresh, target.env)
+        whole.write_whole(target.env, text.encode("utf-8"))
     except OSError as error:
-        left = (" A part-written copy may be left at %s (mode 600): remove it yourself."
-                % fresh if os.path.exists(fresh) else "")
-        raise Refusal(EXIT_NO_SET, "could not write %s: %s; it is as it was.%s"
-                      % (target.env, error.strerror, left))
+        done = getattr(error, "done", False)
+        why = error.strerror or str(error)
+        raise Refusal(EXIT_NO_SET, "could not write %s: %s%s" % (target.env, why, "" if done else "; it is as it was"))
 
 
 @contextlib.contextmanager
@@ -661,7 +655,7 @@ def do_run(args, stdin, command):
         raise Refusal(RUN_OWN, "--no-mask: the job turn this is inside keeps all that is printed, so the values would be "
                                "written to disk unmasked; give that job turn --no-output, or leave out --no-mask")
     chosen = sets_named(args, args.sets)
-    merged, origin = {}, {}
+    merged, origin, folders = {}, {}, {}
     for found in chosen:
         problems = found.unsafe()
         if problems:
@@ -672,14 +666,14 @@ def do_run(args, stdin, command):
             if entry.name in origin:
                 raise Refusal(RUN_OWN, "%s is in both %s and %s; name only one of them"
                               % (entry.name, origin[entry.name], found.label))
-            merged[entry.name], origin[entry.name] = entry.value, found.label
+            merged[entry.name], origin[entry.name], folders[entry.name] = entry.value, found.label, found.folder
     for name in args.need or []:
         if name not in merged:
             raise Refusal(RUN_OWN, "%s is in none of the sets: %s"
                           % (name, " ".join(f.label for f in chosen)))
         if not merged[name]:
-            raise Refusal(RUN_OWN, "%s is empty in %s; put a value in with: secrets set %s %s"
-                          % (name, origin[name], origin[name], name))
+            raise Refusal(RUN_OWN, "%s is empty in %s; put a value in with: %s set --set-dir %s %s"
+                          % (name, origin[name], shlex.quote(COMMAND), shlex.quote(os.path.abspath(folders[name])), name))
     env = dict(os.environ)
     env.update(merged)
     env[UNDER_SECRETS] = "1"

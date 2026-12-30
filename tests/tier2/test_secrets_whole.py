@@ -11,7 +11,6 @@ from test_secrets_set import asker
 
 from lobstertools import secrets
 
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
 SET = "export G_ID='old-one'\n"
 
 
