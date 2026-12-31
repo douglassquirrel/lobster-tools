@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+# The stand-in git of the `job turn --suite` tests, linked onto each test's PATH as `git`: it answers the two questions
+# (the commit of HEAD, and what is uncommitted) from the file SUITEGIT names, which the test, or the command in the turn,
+# writes. "none" in it: no repository here. No real git, no network.
+import json
+import os
+import sys
+
+with open(os.environ["SUITEGIT"], encoding="utf-8") as handle:
+    told = json.load(handle)
+args = sys.argv[1:]
+args = args[args.index("-C") + 2:]
+if told.get("none"):
+    sys.stderr.write("fatal: not a git repository\n")
+    sys.exit(128)
+if args[0] == "rev-parse":
+    print(told["head"])
+elif args[:2] == ["--no-optional-locks", "status"]:
+    sys.stdout.write("".join(line + "\n" for line in told.get("status", [])))
+else:
+    sys.stderr.write("stub git: unexpected %r\n" % args)
+    sys.exit(2)
