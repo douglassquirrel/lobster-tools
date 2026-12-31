@@ -1,4 +1,5 @@
 """request new and request send (PLAN.md "`request`", "Settled" 59-61)."""
+import pytest
 from conftest import HOSTILE
 
 EMPTY = ("# Request %s\n\nTo: %s\n\n## Need\n\n## Ask\n\n## Test ideas\n\n## Private\n\n"
@@ -221,3 +222,24 @@ def test_a_number_that_is_not_a_number_is_a_usage_error(world):
     code, _, err = world.rq("send", "seven")
     assert code == 2
     assert "request send: the number must be a whole number, like 07; not 'seven'" in err
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_letter_to_somebody_else_about_a_request_is_not_the_request_sent(world):
+    world.send("a", "c", "Request 01 to b: may it be sent?")        # ned, 30 December 2026
+    world.rq("new", "--to", "b", "--title", "One", "--folder", str(world.project / "requests"))
+    (path,) = (world.project / "requests").iterdir()
+    path.write_text(path.read_text("utf-8").replace("## Need\n", "## Need\n\nx\n"), "utf-8")
+    number = path.name.split("-")[1]
+    world.send("a", "c", "Request %s to b: may it be sent?" % number)
+    code, out, err = world.rq("send", number)
+    assert (code, err) == (0, "")
+    assert out.startswith("Sent ")
+
+
+def test_a_request_sent_to_another_than_the_file_now_names_is_still_sent(world):
+    world.send("a", "c", "Request 01: One")
+    (world.project / "requests").mkdir()
+    (world.project / "requests" / "request-01-x.md").write_text(EMPTY.replace("## Need\n", "## Need\n\nx\n") % ("01: X", "b"), "utf-8")
+    code, _, err = world.rq("send", "01")
+    assert code == 3 and "request 01 was sent already" in err
