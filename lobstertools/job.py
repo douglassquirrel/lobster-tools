@@ -580,6 +580,12 @@ def parse(argv):
     sub = verb("list", "Show what is waiting, running, done and cancelled. Reads only.")
     sub.add_argument("--turns", action="store_true",
                      help="show instead who has the turn of job turn, and who waits for it")
+    sub = verbs.add_parser("passed", allow_abbrev=False,
+                           help="Print of which commit the project's whole suite last passed (job turn --suite). Reads only.",
+                           description="Print of which commit the project's whole suite last passed, as job turn --suite kept it. "
+                                       "Exit 1 when none is known.")
+    sub.add_argument("--as", dest="project", metavar="PROJECT",
+                     help="the project (default: SELF in the nearest lobster.conf, else the working folder's name)")
     sub = verb("wait", "Return when a job ends, or at once when nothing is running or waiting.")
     sub.add_argument("--timeout", type=float, default=2700, metavar="SECONDS",
                      help="give up after this long, exit 5 (default 2700; 0: as long as it takes)")
@@ -620,6 +626,10 @@ def parse(argv):
     sub.add_argument("--or-here", action="store_true",
                      help="with --on: when the command cannot be started there, say so and run it here instead")
     sub.set_defaults(queue=None)
+    sub.add_argument("--suite", action="store_true",
+                     help="your word that COMMAND is the project's whole suite: when it ends with 0, say of which commit that "
+                          "is a pass (nothing uncommitted and the same commit before and after), and keep it for job passed "
+                          "and session-check end")
     sub.add_argument("--no-output", action="store_true",
                      help="keep nothing of what COMMAND prints. Without it, where the nearest lobster.conf says KEEP_OUTPUT=yes, "
                           "all it writes to both streams is kept on this Mac's disk, one file a run in the queue's outputs folder; "
@@ -646,6 +656,22 @@ def on_queue(args, command):
                       % (error.filename or queue.path, error.strerror or error)) from None
 
 
+def passed(args):
+    """job passed: the line job turn --suite kept, or exit 1."""
+    from lobstertools import passes, turn  # here, since both build on this module
+    project = args.project or turn.project_of(turn.working_folder())
+    try:
+        line = passes.last(project)
+    except (OSError, ValueError) as error:
+        sys.stderr.write("job passed: what is kept for %s cannot be read (%s), so it is not known\n" % (project, error))
+        return EXIT_FAILED
+    if line is None:
+        sys.stderr.write("job passed: no whole suite is known to have passed at any commit of %s\n" % project)
+        return 1
+    print("%s: the whole suite passed at %s, %s" % (project, line["commit"][:12], line.get("time", "?")))
+    return 0
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     command = None
@@ -657,6 +683,8 @@ def main(argv=None):
     try:
         if args.verb in ("add", "turn"):
             check_command(args, command)
+        if args.verb == "passed":
+            return passed(args)
         if args.verb == "turn" or getattr(args, "turns", False):
             from lobstertools import turn  # here, since turn builds on this module
             if args.verb == "list":

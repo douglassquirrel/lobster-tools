@@ -14,8 +14,6 @@ HEAD, NEXT = "1" * 40, "2" * 40
 STUB = pathlib.Path(__file__).resolve().parents[1] / "stubs" / "suitegit"
 NOW = "2026-10-10T12:00:00+00:00"
 
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
-
 
 @pytest.fixture
 def pond(scene, monkeypatch):  # noqa: F811

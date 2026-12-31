@@ -46,6 +46,11 @@ def answer(args, told):
         return 0, mine.get("objects", ""), ""
     if verb == "ls-files":
         return 0, mine.get("ls_files", ""), ""
+    if verb == "rev-list" and "--count" in rest:            # the suite's last pass (Request 125); None: commit unknown here
+        later = mine.get("past_pass")
+        return (128, "", "fatal: bad revision\n") if later is None else (0, later, "")
+    if verb == "rev-list" and "--abbrev-commit" in rest:
+        return 0, mine.get("upstream_short", "") + "\n", ""
     if verb == "rev-list":
         return 0, mine.get("rev_list", ""), ""
     if verb == "log" and any(a.startswith("--find-object=") for a in rest):

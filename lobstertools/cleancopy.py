@@ -40,7 +40,8 @@ class CannotCopy(Exception):
 
 def allowed(args):
     """Whether ARGS is one of the argument lists this module gives git; only three of them write."""
-    if args in (["rev-parse", "--show-toplevel"], ["worktree", "list", "--porcelain"]):
+    if args in (["rev-parse", "--show-toplevel"], ["worktree", "list", "--porcelain"],
+                ["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"]):      # job turn --suite (passes.py)
         return True
     if args[:4] == RESOLVE:
         return len(args) == 5

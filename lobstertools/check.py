@@ -28,6 +28,7 @@ from lobstertools import (
     message,
     model,
     order,
+    passes,
     sizes,
 )
 from lobstertools.cleancopy import LOCAL
@@ -328,6 +329,30 @@ class Check:
                 if answer is not None and answer[0] == 0:
                     for text in answer[1].decode("utf-8", "replace").splitlines():
                         self.add(problem("  not pushed: " + text))
+
+    def suite_facts(self, me, repos):
+        """At the end: a commit pushed after the last one the whole suite is known to have passed at (job turn --suite,
+        Request 125). Nothing for a project that never had such a pass, or of a repository that lacks the commit."""
+        try:
+            line = passes.last(me)
+        except (OSError, ValueError) as error:
+            self.add(cannot("the suite: what is kept of its last pass cannot be read (%s), so whether what is pushed passed "
+                            "its whole suite cannot be told" % error))
+            return
+        warned = set()      # a worktree and its repository push the same commit
+        for repo, label in repos if line else ():
+            if not os.path.exists(os.path.join(repo, ".git")):
+                continue
+            later = self.git(repo, ["rev-list", "--count", line["commit"] + "..@{u}"])
+            if later is None or later[0] != 0 or later[1].strip() in (b"", b"0"):
+                continue
+            short = self.git(repo, ["rev-list", "-1", "--abbrev-commit", "@{u}"])
+            if short is None or short[0] != 0:
+                continue
+            pushed = short[1].decode("utf-8", "replace").strip()
+            if pushed not in warned:
+                warned.add(pushed)
+                self.add(problem("git, %s: %s is pushed, and no whole suite is known to have passed at it" % (label, pushed)))
 
     def stash_facts(self, repo, label):
         try:
@@ -1005,6 +1030,7 @@ def main(argv=None):
     run.part("the sizes of what a session reads", run.context_sizes)
     if args.when == "end":
         run.part("the order of tests and code", lambda: run.order(conf, me, mail_root, repos))
+        run.part("the suite's last pass", lambda: run.suite_facts(me, repos))
     if args.when == "end" and lines is not None:
         run.add(fact("for the handover: DIARY.md is %d lines (lobster-mail handover --diary "
                      "DIARY.md records it)" % lines))

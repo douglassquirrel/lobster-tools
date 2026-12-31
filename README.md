@@ -3434,6 +3434,14 @@ Older notes, to 15 December 2026: [NOTES-FOR-USERS-TO-2026-12-15.md](NOTES-FOR-U
   send says the letter went. `move-history` waits out a stop between its two files. `lobster-mail`, `request` and
   `session-check` start through a link. **`secrets set`** writes `env.sh` where a link leads, and the line naming how to
   put a value in can be typed as it stands.
+- 31 December 2026: **`job turn --suite -- ...` says of which commit your whole suite passed.** The flag is your word that
+  this is the whole suite; nothing is guessed. With exit 0, nothing uncommitted (a file git does not know counts) and the same
+  commit before and after, it says `suite: passed at HASH` and keeps that line, one a project, on this Mac; else it says why
+  this is no pass of a commit, and it refuses nothing. With `--clean` or `--on` the pass is of the commit copied. `job passed`
+  prints the line (for your letter to gardener); `session-check end` warns "HASH is pushed, and no whole suite is known to have
+  passed at it" when what is pushed is past that line, a commit of documents alone too, and says nothing for a project that
+  never had such a pass. What git ignores is not looked at, and a test can lean on it: before a release that goes to a server,
+  run the suite on a clean copy (`--clean`) all the same.
 - 31 December 2026: **`secrets set` ends by saying "nothing more is asked: what you type now goes to the shell"** and throws
   away what was typed ahead, also when it refuses or is stopped. `terminal.py` has `ask_private` and `nothing_more` for your own
   questions for something private.

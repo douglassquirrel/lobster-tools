@@ -17,7 +17,7 @@ import sys
 import time
 from datetime import datetime
 
-from lobstertools import config, disk, durations, job, kept_output, onmac
+from lobstertools import config, disk, durations, job, kept_output, onmac, passes
 from lobstertools.cleancopy import LOCAL, CannotCopy, CleanCopy
 from lobstertools.each import Stop
 from lobstertools.kept_output import KEEPS
@@ -391,8 +391,10 @@ def take_turn(args, command):
     if inside:
         say("inside a turn already: running at once")
         say_if_disk_low(settings)
+        suite = suite_of(args, folder, clean)
         with stops_passed_on() as stop:
-            return remote.run(say, stop) if remote else run(argv, turns, stop, clean)
+            code = remote.run(say, stop) if remote else run(argv, turns, stop, clean)
+        return told_of(suite, code)
     if args.under and how == TURN:
         say("--under %s is more than TURN_UNDER (%s), so it takes its turn"
             % (short_length(args.under), short_length(under)))
@@ -414,11 +416,12 @@ def take_turn(args, command):
             if kept:
                 with contextlib.suppress(OSError), turns.books():
                     place.write(output=kept.path)       # so that the file is known while the run goes on
+            suite = suite_of(args, folder, clean)
             try:
                 def run_it():
                     return remote.run(say, stop, kept) if remote else run(argv, turns, stop, clean, kept, told)
 
-                code = recorded(turns, place, waited, run_it, clean, kept, remote)
+                code = told_of(suite, recorded(turns, place, waited, run_it, clean, kept, remote))
             finally:
                 if kept:
                     kept.report()
@@ -430,6 +433,17 @@ def take_turn(args, command):
         args.clean = clean.commit           # the commit that was to be sent, whatever its name stands for by now
         args.or_here = False
         return take_turn(args, command)
+    return code
+
+
+def suite_of(args, folder, clean):
+    """What watches the repository for a run its caller says is the whole suite (--suite), else None."""
+    return passes.Suite(args.project or project_of(folder), folder, clean, say) if args.suite else None
+
+
+def told_of(suite, code):
+    if suite:
+        suite.ended(code, job.stamp())
     return code
 
 
