@@ -1,5 +1,4 @@
 """request new and request send (PLAN.md "`request`", "Settled" 59-61)."""
-import pytest
 from conftest import HOSTILE
 
 EMPTY = ("# Request %s\n\nTo: %s\n\n## Need\n\n## Ask\n\n## Test ideas\n\n## Private\n\n"
@@ -224,7 +223,6 @@ def test_a_number_that_is_not_a_number_is_a_usage_error(world):
     assert "request send: the number must be a whole number, like 07; not 'seven'" in err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_letter_to_somebody_else_about_a_request_is_not_the_request_sent(world):
     world.send("a", "c", "Request 01 to b: may it be sent?")        # ned, 30 December 2026
     world.rq("new", "--to", "b", "--title", "One", "--folder", str(world.project / "requests"))

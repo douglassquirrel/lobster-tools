@@ -3483,3 +3483,5 @@ It took this suite from 96 to 35 seconds.
   just after Enter no longer leaves the terminal without echo.
 - 31 December 2026: `send`, `reply` and `handover` say `filled in: the time or date, N places` when they filled in `{now}` or `{today}`.
   `secrets run`, leaving a pipe still held open, masks what may be the beginning of a value, and no longer says so of a pipe at its end.
+- 31 December 2026: `request send` no longer takes a letter to somebody else that begins `Request N` (asking whether it may be sent) for the request
+  itself; its number stays held.

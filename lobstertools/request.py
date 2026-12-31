@@ -141,11 +141,13 @@ class Project:
         """Every message with headers in these folders of this mailbox."""
         return list(mail.thread_entries(self.box, boxes).values())
 
-    def sent_holding(self):
-        """{number: [ids]} of what this mailbox sent with a subject that begins "Request N"."""
+    def sent_holding(self, to=None):
+        """{number: [ids]} of what this mailbox sent with a subject that begins "Request N". With TO, only what counts as
+        that request sent: a subject that is exactly a request's, or a letter to TO."""
         held = {}
         for entry in self.messages(["sent"]):
-            if entry["from"] == self.me and not entry["in_reply_to"]:
+            meant = to is None or entry["to"] == to or request_subject(entry["subject"])
+            if meant and entry["from"] == self.me and not entry["in_reply_to"]:
                 number = held_number(entry["subject"])
                 if number is not None:
                     held.setdefault(number, []).append(entry["id"])
@@ -216,14 +218,14 @@ def own_file(run, number):
 def cmd_send(args, stdin=None):
     run = Project(args)
     number = number_arg(args.number)
-    sent = run.sent_holding().get(number)
-    if sent:
-        raise Failure(EXIT_PRECONDITION, "request %02d was sent already, as %s; a request is never "
-                      "sent twice" % (number, ", ".join(sorted(sent))))
     path = own_file(run, number)
     with open(path, "rb") as handle:
         body = handle.read()
     draft = read_draft(body.decode("utf-8", errors="replace"))
+    sent = run.sent_holding(draft.to).get(number)
+    if sent:
+        raise Failure(EXIT_PRECONDITION, "request %02d was sent already, as %s; a request is never "
+                      "sent twice" % (number, ", ".join(sorted(sent))))
     if draft.number != number:
         raise Failure(EXIT_PRECONDITION, "%s has no heading \"# Request %02d: TITLE\""
                       % (path, number))
