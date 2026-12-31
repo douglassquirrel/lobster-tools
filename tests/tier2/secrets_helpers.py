@@ -31,6 +31,7 @@ def vault(tmp_path, monkeypatch):
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.delenv("LOBSTER_SECRETS_ROOT", raising=False)
+    monkeypatch.setattr(secrets, "TTY", str(tmp_path / "no-terminal"))      # never the terminal of whoever runs the tests
     root = tmp_path / "secrets"
     root.mkdir(mode=0o700)
     os.chmod(root, 0o700)

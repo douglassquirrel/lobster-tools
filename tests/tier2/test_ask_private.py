@@ -28,8 +28,6 @@ def mode():
     print("echo", bool(termios.tcgetattr(0)[3] & termios.ECHO), flush=True)
 """ % PACKAGE
 
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
-
 
 def at(body):
     return terminal.Terminal([sys.executable, "-B", "-c", PRELUDE + body])

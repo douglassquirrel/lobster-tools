@@ -2309,7 +2309,9 @@ NAME ...` says whether a value is missing or empty, without showing it. Masking 
 
 **For the person who keeps the secrets.** Make a set once: `mkdir -m 700 ~/projects/secrets` (the
 first time only), then `secrets init example --names EXAMPLE_ID EXAMPLE_TOKEN`. Put a value in:
-`secrets set example EXAMPLE_TOKEN`, then paste it at the prompt; nothing is shown. Renew a
+`secrets set example EXAMPLE_TOKEN`, then paste it at the prompt; nothing is shown. When `set` has finished, or refused,
+it throws away what was typed ahead and its last line is "nothing more is asked: what you type now goes to the shell"
+(it cannot stop what you type after that). Renew a
 value: the same `set` with the new one; the old one is gone from the file. Revoke a value: revoke it
 at the service first (the old value then stops working wherever a copy of it might be), then `set`
 the new value, or leave the old line until there is one. `secrets check example` shows where
@@ -3432,6 +3434,9 @@ Older notes, to 15 December 2026: [NOTES-FOR-USERS-TO-2026-12-15.md](NOTES-FOR-U
   send says the letter went. `move-history` waits out a stop between its two files. `lobster-mail`, `request` and
   `session-check` start through a link. **`secrets set`** writes `env.sh` where a link leads, and the line naming how to
   put a value in can be typed as it stands.
+- 31 December 2026: **`secrets set` ends by saying "nothing more is asked: what you type now goes to the shell"** and throws
+  away what was typed ahead, also when it refuses or is stopped. `terminal.py` has `ask_private` and `nothing_more` for your own
+  questions for something private.
 - 30 December 2026: **a plain `wait` left behind is now ended** (exit 3) by another conversation's `wait`, `checkin` or
   `start`, and by your own second `wait`; your own `checkin` or `start` leaves it alone.
 - 30 December 2026: **`job`** no longer leaves a queue that cannot be run after a full disk or a cut-off runner.

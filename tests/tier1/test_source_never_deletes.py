@@ -94,8 +94,14 @@ def test_terminal_py_runs_a_program_and_signals_it_only_in_terminal():
 
 
 def test_no_code_of_the_commands_uses_what_is_for_other_projects_programs():
-    users = [path.name for path in SOURCES if path.name != "running.py" and re.search(r"(?m)^\s*(from|import)\b.*\b(running|terminal|typedline)\b", path.read_text("utf-8"))]
+    users = [path.name for path in SOURCES if path.name not in ("running.py", "secrets.py") and re.search(r"(?m)^\s*(from|import)\b.*\b(running|terminal|typedline)\b", path.read_text("utf-8"))]
     assert users == []
+
+
+def test_secrets_takes_from_terminal_py_its_questions_and_nothing_that_runs_a_program():
+    text = (PACKAGE / "lobstertools" / "secrets.py").read_text("utf-8")
+    assert set(re.findall(r"\bterminal\.(\w+)", text)) - {"py"} == {"NoTerminal", "Stopped", "Refused", "ask_private", "read_answer", "nothing_more"}
+    assert not re.search(r"(?m)^\s*(from lobstertools\.(running|terminal|typedline)|import .*\b(running|typedline))\b", text)
 
 
 def test_typedline_py_runs_a_program_only_inside_its_one_function():

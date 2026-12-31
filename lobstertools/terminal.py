@@ -1,4 +1,4 @@
-"""terminal: for tests. A command at a real terminal, stopped as a person stops it, so that the system decides which programs hear of it.
+"""terminal: a question for something private (ask_private, nothing_more), and, for tests, a command at a real terminal, stopped as a person stops it, so that the system decides which programs hear of it.
 From lobster-tools (github.com/douglassquirrel/lobster-tools), lobstertools/terminal.py, 25 December 2026; it needs nothing but
 Python 3.9 or newer on a Mac or Linux, so a project may take a copy along: keep these lines.
 
@@ -11,7 +11,14 @@ Python 3.9 or newer on a Mac or Linux, so a project may take a copy along: keep 
 At the end of the `with`, also when the test has failed, the command is killed with its group if it still runs, and the terminal is closed. What the
 command had started in a session of its own (as running.py does) is not reached: what of that still runs is named on standard error, but only when the
 command itself had not ended yet, since nobody can say afterwards whose it was.
-A test that signals the command alone does not see what a Ctrl-C does to the programs it has started."""
+A test that signals the command alone does not see what a Ctrl-C does to the programs it has started.
+
+    word = ask_private("Passphrase (not shown): ", tries=3)      asks at /dev/tty; what is typed ahead never reaches the shell
+    nothing_more()          a command that refuses before it asks: the same end
+
+The limit: throwing away what was typed ahead does not stop what is typed afterwards. So the last line on the screen says
+"nothing more is asked: what you type now goes to the shell": print nothing after it."""
+import contextlib
 import fcntl
 import os
 import select
@@ -19,7 +26,187 @@ import signal
 import subprocess
 import sys
 import termios
+import threading
 import time
+
+NOTHING_MORE = "nothing more is asked: what you type now goes to the shell"
+TTY = "/dev/tty"
+GAP = 0.2       # seconds with nothing more from the terminal: what was pasted has all come
+
+
+class NoTerminal(OSError):
+    """There is no terminal to ask on."""
+
+
+class Stopped(Exception):
+    """Ctrl-C, a stop sent, or a terminal that has gone: there is no answer."""
+
+
+class Refused(ValueError):
+    """What was typed is not one line of text: none of it is given."""
+
+
+def _quiet(saved):
+    """SAVED, the terminal's settings, changed to hand over every byte as typed and to show none."""
+    quiet = list(saved)
+    quiet[0] &= ~(termios.ICRNL | termios.INLCR | termios.IGNCR)     # a return and a newline stay told apart
+    quiet[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG | termios.IEXTEN)
+    quiet[6] = list(saved[6])
+    quiet[6][termios.VMIN], quiet[6][termios.VTIME] = 1, 0
+    return quiet
+
+
+def rest_of_paste(fd):
+    """What the terminal still sends, until it has been quiet for GAP: read so that it is thrown away here and never
+    reaches the shell, which would show it, try it and keep it in its history."""
+    rest = b""
+    try:
+        while select.select([fd], [], [], GAP)[0]:
+            chunk = os.read(fd, 4096)
+            if not chunk:
+                break
+            rest += chunk
+    except OSError:         # the terminal has gone
+        pass
+    return rest
+
+
+def _take(fd, byte, typed, shown):
+    """One byte of the answer: into TYPED, or out of it, and on the screen when the answer may be SHOWN."""
+    gone = 0
+    if byte in (0x7F, 0x08):
+        while typed and typed[-1] & 0xC0 == 0x80:
+            typed.pop()
+        if typed:
+            typed.pop()
+            gone = 1
+    elif byte == 0x15:
+        gone = len(typed.decode("utf-8", "replace"))
+        typed.clear()
+    else:
+        typed.append(byte)
+        if shown and byte >= 0x20:
+            os.write(fd, bytes([byte]))
+    if shown and gone:
+        os.write(fd, b"\b \b" * gone)
+
+
+def read_answer(fd, prompt, shown=False):
+    """Write PROMPT to the terminal FD and read one line from it, not echoed unless SHOWN, with the terminal out of its
+    line mode, so the answer has no length limit (macOS takes 1,024 characters on a line). Return, newline or Ctrl-D
+    ends it; Backspace takes back one character, Ctrl-U clears, Ctrl-C raises Stopped. Several lines pasted, or bytes
+    that are not UTF-8, raise Refused. The terminal's settings are put back however it ends, and what is still unread
+    is thrown away."""
+    saved = termios.tcgetattr(fd)
+    typed, after, ended = bytearray(), b"", None
+    try:
+        termios.tcsetattr(fd, termios.TCSAFLUSH, _quiet(saved))
+        os.write(fd, prompt.encode("utf-8"))
+        while ended is None:
+            try:
+                chunk = os.read(fd, 4096)
+            except OSError:
+                chunk = b""
+            if not chunk:
+                raise Stopped("the terminal has gone")
+            for at, byte in enumerate(chunk):
+                if byte in (0x0A, 0x0D, 0x04):
+                    ended, after = byte, chunk[at + 1:]
+                    break
+                if byte == 0x03:
+                    raise Stopped("stopped at the prompt")
+                _take(fd, byte, typed, shown)
+    finally:
+        after += rest_of_paste(fd)
+        try:
+            termios.tcsetattr(fd, termios.TCSAFLUSH, saved)
+            os.write(fd, b"\n")
+        except (OSError, termios.error):    # the terminal has gone: nothing to put back
+            pass
+    if after and not (ended == 0x0D and after == b"\n"):        # a return and a newline together end one line
+        raise Refused("the value has more than one line")
+    try:
+        return typed.decode("utf-8")
+    except UnicodeDecodeError:
+        raise Refused("the value is not UTF-8 text")
+
+
+def nothing_more(tty=TTY):
+    """The end of the asking, and of a command that refuses before it asks: throw away what was typed ahead, then say on
+    the terminal that what is typed now goes to the shell. Call it once, after everything else the command prints. It
+    does not stop what is typed afterwards. Without a terminal, or in the background, it does nothing."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except (OSError, ValueError, AttributeError):
+            pass
+    try:
+        fd = os.open(tty, os.O_RDWR | os.O_NOCTTY)
+    except OSError:
+        return
+    try:
+        try:
+            if os.tcgetpgrp(fd) != os.getpgrp():
+                return          # in the background the terminal is the shell's: touching it would stop the command
+        except OSError:
+            pass                # not this process's controlling terminal
+        saved = termios.tcgetattr(fd)
+        try:
+            termios.tcsetattr(fd, termios.TCSANOW, _quiet(saved))
+            rest_of_paste(fd)
+        finally:
+            termios.tcsetattr(fd, termios.TCSANOW, saved)      # no waiting for output to drain; tcflush below throws the input away
+        os.write(fd, (NOTHING_MORE + "\n").encode("utf-8"))
+        termios.tcflush(fd, termios.TCIFLUSH)
+    except (OSError, termios.error):
+        pass
+    finally:
+        os.close(fd)
+
+
+@contextlib.contextmanager
+def _stops():
+    """A stop sent while a question waits raises Stopped, so that the terminal is put back. In the main thread alone."""
+    before = {}
+
+    def stop(*_):
+        for number in before:
+            signal.signal(number, signal.SIG_IGN)       # a second stop would cut the putting back short
+        raise Stopped("stopped at the prompt")
+
+    try:
+        if threading.current_thread() is threading.main_thread():
+            for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
+                if signal.getsignal(number) != signal.SIG_IGN:
+                    before[number] = signal.signal(number, stop)
+        yield
+    finally:
+        for number, old in before.items():
+            signal.signal(number, old)
+
+
+def ask_private(prompt, tries=1, shown=False, tty=TTY, last=True):
+    """Ask PROMPT at the terminal for something private and give the line typed; "" when every one of TRIES answers was
+    empty. The answer is not shown unless SHOWN. What was typed ahead of the question, or after the answer, is thrown
+    away. With LAST (the default) nothing_more() is called however this ends; a command that asks again, or prints more,
+    gives last=False and calls it itself at its very end. Raises NoTerminal, Stopped (Ctrl-C, SIGTERM, a closed window)
+    and Refused (several lines, not UTF-8). The limit: what is typed after the end goes to the shell all the same."""
+    try:
+        fd = os.open(tty, os.O_RDWR | os.O_NOCTTY)
+    except OSError as why:
+        raise NoTerminal("no terminal to ask on") from why
+    try:
+        with _stops():
+            answer = ""
+            for _ in range(max(1, tries)):
+                answer = read_answer(fd, prompt, shown)
+                if answer:
+                    break
+    finally:
+        os.close(fd)
+        if last:
+            nothing_more(tty)
+    return answer
 
 
 class Terminal:

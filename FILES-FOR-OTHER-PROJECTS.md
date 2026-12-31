@@ -58,7 +58,11 @@ done = running.run(["server-copy", "film", "server:jobs/17"], time=70, after=run
   **Nothing in them is masked:** under `secrets run` a program that prints a key puts it in these files.
 - It works in the main thread alone, and says so in another. It does not show what the program writes while it runs.
 
-**`terminal.py`** is for tests: a command at a real terminal, stopped as a person stops it, so that the system decides who hears of it. `with Terminal(argv) as window:`, then `ctrl_c()` (the command and all in its
+**`terminal.py`** holds two things. **A question for something private** that ends safely, whatever is typed after it: `ask_private(prompt, tries=1, shown=False)` asks at the terminal (an empty answer asks again, up to
+`tries`, then `""`), throws away what was typed ahead, and leaves as the screen's last line "nothing more is asked: what you type now goes to the shell". A command that asks twice, or prints more afterwards, gives `last=False`
+and calls `nothing_more()` once, at its very end; a command that refuses before it asks calls `nothing_more()` too. It raises `NoTerminal`, `Stopped` (Ctrl-C, SIGTERM, a closed window) and `Refused` (several lines, not UTF-8).
+**The limit:** throwing away what was typed ahead does not stop what is typed afterwards, so print nothing after that line.
+**And, for tests,** a command at a real terminal, stopped as a person stops it, so that the system decides who hears of it. `with Terminal(argv) as window:`, then `ctrl_c()` (the command and all in its
 group), `close()` (the window closed), `term()` (the command alone), `wait(seconds)` for the exit code (-N when signal N ended it), `text()` for what was shown. At the end of the `with`, also when the test has failed,
 the command and its group are killed if they still run; what it had started outside its group is named. A test that signals the command alone does not see what a Ctrl-C does to what it has started.
 

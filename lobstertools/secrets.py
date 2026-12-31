@@ -19,11 +19,10 @@ import signal
 import stat
 import subprocess
 import sys
-import termios
 import threading
 import time
 
-from lobstertools import config, once, whole
+from lobstertools import config, once, terminal, whole
 from lobstertools.kept_output import KEEPS, QUIET
 
 COMMAND = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "secrets")
@@ -365,79 +364,26 @@ def do_list(args, stdin):
     return EXIT_OK
 
 
-def ask(prompt):
-    """A value typed at the terminal, not echoed, of any length."""
+def asked(question):
+    """What QUESTION, a call of terminal.py's, gives; what it raises said as secrets says things."""
     try:
-        fd = os.open(TTY, os.O_RDWR | os.O_NOCTTY)
-    except OSError:
+        return question()
+    except terminal.NoTerminal:
         raise Refusal(EXIT_USAGE, NO_TERMINAL)
-    try:
-        return read_hidden(fd, prompt)
-    finally:
-        os.close(fd)
+    except terminal.Stopped:
+        raise Refusal(EXIT_STOPPED, "stopped at the prompt; nothing changed")
+    except terminal.Refused as why:
+        raise Refusal(EXIT_USAGE, "%s; nothing changed" % why)
 
 
-SEVERAL = "the value has more than one line; nothing changed"
-GAP = 0.2       # seconds with nothing more from the terminal: what was pasted has all come
-
-
-def rest_of_paste(fd):
-    """What the terminal still sends, until it has been quiet for GAP: read so that it is thrown away here and never
-    reaches the shell, which would show it, try it and keep it in its history."""
-    rest = b""
-    while select.select([fd], [], [], GAP)[0]:
-        chunk = os.read(fd, 4096)
-        if not chunk:
-            break
-        rest += chunk
-    return rest
+def ask(prompt):
+    """A value typed at the terminal, not echoed, of any length. main says nothing_more, after all it prints."""
+    return asked(lambda: terminal.ask_private(prompt, tty=TTY, last=False))
 
 
 def read_hidden(fd, prompt):
-    """Write PROMPT to the terminal FD and read a line from it, not echoed, with the terminal out
-    of its line mode, so the value has no length limit (macOS takes 1,024 characters on a line).
-    Return or newline or Ctrl-D ends it; Backspace takes back one character, Ctrl-U clears, Ctrl-C
-    stops. A pasted value of several lines is refused. The terminal's settings are put back however it
-    ends, and what is still unread is thrown away."""
-    saved = termios.tcgetattr(fd)
-    quiet = list(saved)
-    quiet[0] &= ~(termios.ICRNL | termios.INLCR | termios.IGNCR)     # a return and a newline stay told apart
-    quiet[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG | termios.IEXTEN)
-    quiet[6] = list(saved[6])
-    quiet[6][termios.VMIN], quiet[6][termios.VTIME] = 1, 0
-    typed, after, ended = bytearray(), b"", None
-    try:
-        termios.tcsetattr(fd, termios.TCSAFLUSH, quiet)
-        os.write(fd, prompt.encode("utf-8"))
-        while ended is None:
-            chunk = os.read(fd, 4096)
-            if not chunk:
-                break
-            for at, byte in enumerate(chunk):
-                if byte in (0x0A, 0x0D, 0x04):
-                    ended, after = byte, chunk[at + 1:]
-                    break
-                if byte == 0x03:
-                    raise Refusal(EXIT_STOPPED, "stopped at the prompt; nothing changed")
-                if byte in (0x7F, 0x08):
-                    while typed and typed[-1] & 0xC0 == 0x80:
-                        typed.pop()
-                    if typed:
-                        typed.pop()
-                elif byte == 0x15:
-                    typed.clear()
-                else:
-                    typed.append(byte)
-    finally:
-        after += rest_of_paste(fd)
-        termios.tcsetattr(fd, termios.TCSAFLUSH, saved)
-        os.write(fd, b"\n")
-    if after and not (ended == 0x0D and after == b"\n"):        # a return and a newline together end one line
-        raise Refusal(EXIT_USAGE, SEVERAL)
-    try:
-        return typed.decode("utf-8")
-    except UnicodeDecodeError:
-        raise Refusal(EXIT_USAGE, "the value is not UTF-8 text; nothing changed")
+    """terminal.read_answer on FD, an open terminal."""
+    return asked(lambda: terminal.read_answer(fd, prompt))
 
 
 def read_value(args, stdin, label):
@@ -802,7 +748,10 @@ def main(argv=None, stdin=None):
     except SystemExit as exit_:
         if command is not None and exit_.code:
             return RUN_OWN
+        if argv[:1] == ["set"] and exit_.code and "--stdin" not in argv and stdin.isatty():
+            terminal.nothing_more(TTY)      # something may have been typed ahead for the question that will not come
         raise
+    asks = args.verb == "set" and not args.stdin and not args.dry_run and stdin.isatty()
     try:
         if args.verb == "run":
             return do_run(args, stdin, command)
@@ -813,3 +762,6 @@ def main(argv=None, stdin=None):
         if args.verb == "run" and refusal.code not in (RUN_CANNOT, RUN_NOT_FOUND):
             return RUN_OWN
         return refusal.code
+    finally:
+        if asks:
+            terminal.nothing_more(TTY)      # last, after all that set prints
