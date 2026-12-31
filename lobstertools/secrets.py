@@ -175,6 +175,13 @@ class Masker:
     def flush(self):
         return self.take(self.held, len(self.held))
 
+    def cut(self):
+        """flush, for a stream left before its end: what may be the beginning of a value goes out as the mask."""
+        out = self.take(self.held, self.open_from(self.held))
+        if self.held:
+            out, self.held = out + MASK, b""
+        return out
+
 
 class Refusal(Exception):
     def __init__(self, code, message):
@@ -506,8 +513,14 @@ def pump(stream, fd, masker, ended=()):
         late = ended and time.monotonic() - ended[0] >= 10 * QUIET
         left = ended and (late or time.monotonic() - max(ended[0], quiet_since) >= QUIET) and not over
         out = masker.feed(data) if data else b""
-        if over or left:
+        if left and select.select([stream], [], [], 0)[0]:     # a slow reader makes it late with the end already there
+            more = os.read(stream.fileno(), 65536)
+            out += masker.feed(more) if more else b""
+            over, left = not more, bool(more)
+        if over:
             out += masker.flush()
+        elif left:
+            out += masker.cut()
         if out and not gone:
             try:
                 write_all(fd, out)

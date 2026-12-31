@@ -856,7 +856,7 @@ and no variable, `~/mnt/mail` is the root if that folder exists.
 ### For a Claude session
 
 In a body or a subject of `send`, `reply` and `handover`, write `{now}` or `{today}` for a time or the date: they are
-filled in from the clock as the letter goes (`09:43Z`, `2026-12-29`); `{{now}}` gives the word itself.
+filled in from the clock as the letter goes (`09:43Z`, `2026-12-29`); `{{now}}` gives the word itself. The command then says in how many places it filled in (with `--json`, `filled_in`).
 
 Every Claude session that works for a project does the same four things with its mail, by the
 session verbs:
@@ -3481,3 +3481,5 @@ It took this suite from 96 to 35 seconds.
 - 31 December 2026: `secrets set`'s prompt refuses a key that is not text (an arrow, Ctrl-Z, Tab, a paste's marks), where it wrote it into
   the value unseen; a value with a Tab goes in by `--stdin`. It throws away everything typed before the prompt, also in pieces, and a stop
   just after Enter no longer leaves the terminal without echo.
+- 31 December 2026: `send`, `reply` and `handover` say `filled in: the time or date, N places` when they filled in `{now}` or `{today}`.
+  `secrets run`, leaving a pipe still held open, masks what may be the beginning of a value, and no longer says so of a pipe at its end.

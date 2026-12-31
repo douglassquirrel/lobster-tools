@@ -373,6 +373,11 @@ def sent_path(box, id_):
 TIMES = re.compile(r"\{\{(now|today)\}\}|\{(now|today)\}")
 
 
+def count_times(text):
+    """In how many places filled_in will put a time or a date."""
+    return sum(1 for found in TIMES.finditer(text) if found.group(2))
+
+
 def filled_in(text, now):
     """TEXT with {now} and {today} as this moment's time and date in UTC, and {{now}}, {{today}} as the words
     themselves; nothing else is touched (gardener's Request 142)."""
@@ -404,9 +409,13 @@ def deliver(root, me, them, subject, body, in_reply_to, dry_run, as_json, verb_p
 def deliver_locked(me, them, subject, body, in_reply_to, dry_run, as_json, verb_past, verb,
                    extra=None, fill=False):
     now = clock()
+    places = 0
     if fill:
+        text = body.decode("utf-8", "surrogateescape")
+        places = count_times(text) + (0 if fill == "body" else count_times(subject))
         subject = subject if fill == "body" else filled_in(subject, now)
-        body = filled_in(body.decode("utf-8", "surrogateescape"), now).encode("utf-8", "surrogateescape")
+        body = filled_in(text, now).encode("utf-8", "surrogateescape")
+    filled = "  filled in: the time or date, %d place%s" % (places, "" if places == 1 else "s")
     taken = them.ids() | me.ids(["sent", "tmp"])
     id_ = message.unique_id(message.make_id(now, me.name, subject), taken)
     headers = {
@@ -427,6 +436,8 @@ def deliver_locked(me, them, subject, body, in_reply_to, dry_run, as_json, verb_
         print(data.partition(b"\n\n")[0].decode("utf-8"))
         print("  to:   " + dest)
         print("  copy: " + copy)
+        if places:
+            print(filled)
         return EXIT_OK
     theirs = them.file("tmp", id_)
     # A letter to one's own mailbox (a handover) has both copies in one tmp/, so ours takes another name there.
@@ -453,12 +464,16 @@ def deliver_locked(me, them, subject, body, in_reply_to, dry_run, as_json, verb_
                   "path": dest, "sent_copy": copy, "sha256": digest}
         if in_reply_to:
             result["in_reply_to"] = in_reply_to
+        if places:
+            result["filled_in"] = places
         print(json.dumps(result, indent=1))
     else:
         print("%s %s to %s" % (verb_past, id_, them.name))
         print("  " + dest)
         print("  " + copy)
         print("  SHA-256 of the file: " + digest)
+        if places:
+            print(filled)
     return EXIT_OK
 
 

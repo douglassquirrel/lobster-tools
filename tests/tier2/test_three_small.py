@@ -7,7 +7,6 @@ import pytest
 
 from lobstertools import secrets
 
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
 LEFT = "secrets: something the command left running still has the output open: what it writes from now on goes nowhere\n"
 
 
