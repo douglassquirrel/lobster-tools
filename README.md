@@ -2290,7 +2290,7 @@ secrets: demo is not safe to use: $T/demo/env.sh is mode 644; make it private wi
 |------|---------|
 | 0 | Done; for `check`, every needed name set and nothing unsafe |
 | 1 | `check`: a name empty, or a `--need` name in no set |
-| 2 | Bad arguments; no root anywhere; for `set`, no terminal and no `--stdin`, or an empty value, one holding a line break or a NUL, one not UTF-8, or one shorter than `--min-length` (nothing changed) |
+| 2 | Bad arguments; no root anywhere; for `set`, no terminal and no `--stdin`, or an empty value, one holding a line break or a NUL, one not UTF-8, one typed with a key that is not text (an arrow, Ctrl-Z, Tab, a paste's marks), or one shorter than `--min-length` (nothing changed) |
 | 3 | A set or the root is not there; `env.sh` cannot be read, is not UTF-8, or holds a line it cannot read (named by number); `set` could not write (`env.sh` is as it was) |
 | 4 | `init`: the set exists; `set`: the set has no such name and `--add` was not given |
 | 6 | `check`: every name set, but the folder or file is open to others, or inside git |
@@ -2309,7 +2309,7 @@ NAME ...` says whether a value is missing or empty, without showing it. Masking 
 
 **For the person who keeps the secrets.** Make a set once: `mkdir -m 700 ~/projects/secrets` (the
 first time only), then `secrets init example --names EXAMPLE_ID EXAMPLE_TOKEN`. Put a value in:
-`secrets set example EXAMPLE_TOKEN`, then paste it at the prompt; nothing is shown. When `set` has finished, or refused,
+`secrets set example EXAMPLE_TOKEN`, then wait for the prompt and paste it (what is typed before it stands on the screen); nothing typed at it is shown. When `set` has finished, or refused,
 it throws away what was typed ahead and its last line is "nothing more is asked: what you type now goes to the shell"
 (it cannot stop what you type after that). Renew a
 value: the same `set` with the new one; the old one is gone from the file. Revoke a value: revoke it
@@ -3477,3 +3477,7 @@ It took this suite from 96 to 35 seconds.
   `--requirements FILE --venv DIR`, the one line for a project's own `.venv`. Shortened flags are refused.
 - 29 December 2026: `prepare-venv` takes an exception from a wheel only, lets no `PIP_` variable through, and with
   `--requirements` installs only the exceptions that the files name.
+
+- 31 December 2026: `secrets set`'s prompt refuses a key that is not text (an arrow, Ctrl-Z, Tab, a paste's marks), where it wrote it into
+  the value unseen; a value with a Tab goes in by `--stdin`. It throws away everything typed before the prompt, also in pieces, and a stop
+  just after Enter no longer leaves the terminal without echo.

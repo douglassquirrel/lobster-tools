@@ -15,7 +15,6 @@ import pytest
 
 from lobstertools import secrets, terminal
 
-pytestmark = pytest.mark.xfail(strict=True, reason="waiting for the code")
 PROMPT = "Value (not shown): "
 NOT_TEXT = "a key that is not text was typed (an arrow, Ctrl-Z, a paste's marks)"
 
@@ -154,3 +153,17 @@ def test_the_error_for_bytes_that_are_not_utf_8_carries_none_of_them(window):
     with pytest.raises(secrets.Refusal) as refusal:
         secrets.read_value(types.SimpleNamespace(stdin=True), io.BytesIO(b"secret\xff\n"), "demo")
     assert refusal.value.__context__ is None
+
+
+def test_ctrl_c_typed_while_what_was_typed_ahead_is_thrown_away_still_stops(window, monkeypatch):
+    real = termios.tcsetattr
+    late = [b"\x03"]
+
+    def set_and_then_more_arrives(fd, when, new):
+        real(fd, when, new)
+        if late:
+            os.write(window.master, late.pop())
+
+    monkeypatch.setattr(termios, "tcsetattr", set_and_then_more_arrives)
+    with pytest.raises(terminal.Stopped):
+        read(window, b"the answer\n")

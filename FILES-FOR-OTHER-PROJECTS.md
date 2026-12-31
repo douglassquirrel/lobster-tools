@@ -60,8 +60,10 @@ done = running.run(["server-copy", "film", "server:jobs/17"], time=70, after=run
 
 **`terminal.py`** holds two things. **A question for something private** that ends safely, whatever is typed after it: `ask_private(prompt, tries=1, shown=False)` asks at the terminal (an empty answer asks again, up to
 `tries`, then `""`), throws away what was typed ahead, and leaves as the screen's last line "nothing more is asked: what you type now goes to the shell". A command that asks twice, or prints more afterwards, gives `last=False`
-and calls `nothing_more()` once, at its very end; a command that refuses before it asks calls `nothing_more()` too. It raises `NoTerminal`, `Stopped` (Ctrl-C, SIGTERM, a closed window) and `Refused` (several lines, not UTF-8).
-**The limit:** throwing away what was typed ahead does not stop what is typed afterwards, so print nothing after that line.
+and calls `nothing_more()` once, at its very end; a command that refuses before it asks calls `nothing_more()` too. It raises `NoTerminal`, `Stopped` (Ctrl-C, SIGTERM, a closed window) and `Refused` (several lines, not UTF-8, a key that is not text).
+**Not yet to be copied for a passphrase** (31 December 2026): a reading found three faults; their mends are made and have not been read yet.
+**For the person:** wait for the prompt, since what is typed before it stands readable on the screen. **For a copy:** with `last=False`, catch everything, also a stop, print it, and call `nothing_more()` last of all, also when `ask_private` raises.
+**The limit:** throwing away what was typed ahead does not stop what is typed afterwards, so print nothing after that line. "All has come" means 0.2 s of quiet: the rest of a paste that pauses longer goes to the shell.
 **And, for tests,** a command at a real terminal, stopped as a person stops it, so that the system decides who hears of it. `with Terminal(argv) as window:`, then `ctrl_c()` (the command and all in its
 group), `close()` (the window closed), `term()` (the command alone), `wait(seconds)` for the exit code (-N when signal N ended it), `text()` for what was shown. At the end of the `with`, also when the test has failed,
 the command and its group are killed if they still run; what it had started outside its group is named. A test that signals the command alone does not see what a Ctrl-C does to what it has started.

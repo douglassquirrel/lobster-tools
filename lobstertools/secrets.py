@@ -394,6 +394,8 @@ def read_value(args, stdin, label):
         try:
             value = data.decode("utf-8")
         except UnicodeDecodeError:
+            value = None        # raised below: an error raised here would carry the whole value
+        if value is None:
             raise Refusal(EXIT_USAGE, "the value is not UTF-8 text; nothing changed")
     elif stdin.isatty():
         value = ask("Value for %s in %s (not shown): " % (args.name, label))

@@ -1,5 +1,5 @@
 """terminal: a question for something private (ask_private, nothing_more), and, for tests, a command at a real terminal, stopped as a person stops it, so that the system decides which programs hear of it.
-From lobster-tools (github.com/douglassquirrel/lobster-tools), lobstertools/terminal.py, 25 December 2026; it needs nothing but
+From lobster-tools (github.com/douglassquirrel/lobster-tools), lobstertools/terminal.py, 31 December 2026; it needs nothing but
 Python 3.9 or newer on a Mac or Linux, so a project may take a copy along: keep these lines.
 
     with Terminal([sys.executable, "command.py"]) as window:
@@ -31,6 +31,7 @@ import time
 
 NOTHING_MORE = "nothing more is asked: what you type now goes to the shell"
 TTY = "/dev/tty"
+STOPS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
 GAP = 0.2       # seconds with nothing more from the terminal: what was pasted has all come
 
 
@@ -54,6 +55,18 @@ def _quiet(saved):
     quiet[6] = list(saved[6])
     quiet[6][termios.VMIN], quiet[6][termios.VTIME] = 1, 0
     return quiet
+
+
+@contextlib.contextmanager
+def _held():
+    """The four stops wait at the system's door until the end of this, so that none cuts a putting back short; one that came is
+    acted on then. It holds them back from this thread, which is enough in a program of one thread."""
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, [])
+    try:
+        signal.pthread_sigmask(signal.SIG_BLOCK, STOPS)
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
 def rest_of_paste(fd):
@@ -94,13 +107,16 @@ def _take(fd, byte, typed, shown):
 def read_answer(fd, prompt, shown=False):
     """Write PROMPT to the terminal FD and read one line from it, not echoed unless SHOWN, with the terminal out of its
     line mode, so the answer has no length limit (macOS takes 1,024 characters on a line). Return, newline or Ctrl-D
-    ends it; Backspace takes back one character, Ctrl-U clears, Ctrl-C raises Stopped. Several lines pasted, or bytes
-    that are not UTF-8, raise Refused. The terminal's settings are put back however it ends, and what is still unread
-    is thrown away."""
+    ends it; Backspace takes back one character, Ctrl-U clears, Ctrl-C raises Stopped. Several lines pasted, bytes
+    that are not UTF-8, or a key that is not text (an arrow, Ctrl-Z, Tab) raise Refused. What is typed before the prompt,
+    until the terminal has been quiet for GAP, is thrown away. The terminal's settings are put back however it ends, and
+    what is still unread is thrown away."""
     saved = termios.tcgetattr(fd)
     typed, after, ended = bytearray(), b"", None
     try:
         termios.tcsetattr(fd, termios.TCSAFLUSH, _quiet(saved))
+        if b"\x03" in rest_of_paste(fd):        # typed ahead in more than one piece
+            raise Stopped("stopped at the prompt")
         os.write(fd, prompt.encode("utf-8"))
         while ended is None:
             try:
@@ -117,18 +133,24 @@ def read_answer(fd, prompt, shown=False):
                     raise Stopped("stopped at the prompt")
                 _take(fd, byte, typed, shown)
     finally:
-        after += rest_of_paste(fd)
-        try:
-            termios.tcsetattr(fd, termios.TCSAFLUSH, saved)
-            os.write(fd, b"\n")
-        except (OSError, termios.error):    # the terminal has gone: nothing to put back
-            pass
+        with _held():
+            after += rest_of_paste(fd)
+            try:
+                termios.tcsetattr(fd, termios.TCSAFLUSH, saved)
+                os.write(fd, b"\n")
+            except (OSError, termios.error):    # the terminal has gone: nothing to put back
+                pass
     if after and not (ended == 0x0D and after == b"\n"):        # a return and a newline together end one line
         raise Refused("the value has more than one line")
     try:
-        return typed.decode("utf-8")
+        answer = typed.decode("utf-8")
     except UnicodeDecodeError:
+        answer = None       # raised below: an error raised here would carry every byte typed
+    if answer is None:
         raise Refused("the value is not UTF-8 text")
+    if any(ch < " " or "\x7f" <= ch <= "\x9f" for ch in answer):
+        raise Refused("a key that is not text was typed (an arrow, Ctrl-Z, a paste's marks)")
+    return answer
 
 
 def nothing_more(tty=TTY):
@@ -150,14 +172,15 @@ def nothing_more(tty=TTY):
                 return          # in the background the terminal is the shell's: touching it would stop the command
         except OSError:
             pass                # not this process's controlling terminal
-        saved = termios.tcgetattr(fd)
-        try:
-            termios.tcsetattr(fd, termios.TCSANOW, _quiet(saved))
-            rest_of_paste(fd)
-        finally:
-            termios.tcsetattr(fd, termios.TCSANOW, saved)      # no waiting for output to drain; tcflush below throws the input away
-        os.write(fd, (NOTHING_MORE + "\n").encode("utf-8"))
-        termios.tcflush(fd, termios.TCIFLUSH)
+        with _held():
+            saved = termios.tcgetattr(fd)
+            try:
+                termios.tcsetattr(fd, termios.TCSANOW, _quiet(saved))
+                rest_of_paste(fd)
+            finally:
+                termios.tcsetattr(fd, termios.TCSANOW, saved)      # no waiting for output to drain; tcflush below throws the input away
+            os.write(fd, (NOTHING_MORE + "\n").encode("utf-8"))
+            termios.tcflush(fd, termios.TCIFLUSH)
     except (OSError, termios.error):
         pass
     finally:
@@ -176,13 +199,14 @@ def _stops():
 
     try:
         if threading.current_thread() is threading.main_thread():
-            for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
+            for number in STOPS:
                 if signal.getsignal(number) != signal.SIG_IGN:
                     before[number] = signal.signal(number, stop)
         yield
     finally:
-        for number, old in before.items():
-            signal.signal(number, old)
+        with _held():
+            for number, old in before.items():
+                signal.signal(number, old)
 
 
 def ask_private(prompt, tries=1, shown=False, tty=TTY, last=True):
@@ -190,7 +214,12 @@ def ask_private(prompt, tries=1, shown=False, tty=TTY, last=True):
     empty. The answer is not shown unless SHOWN. What was typed ahead of the question, or after the answer, is thrown
     away. With LAST (the default) nothing_more() is called however this ends; a command that asks again, or prints more,
     gives last=False and calls it itself at its very end. Raises NoTerminal, Stopped (Ctrl-C, SIGTERM, a closed window)
-    and Refused (several lines, not UTF-8). The limit: what is typed after the end goes to the shell all the same."""
+    and Refused (several lines, not UTF-8, a key that is not text).
+
+    For the person: wait for the prompt, since what is typed before it stands readable on the screen. The limit: "all has
+    come" means GAP of quiet, so the rest of a paste that pauses longer (a slow line), and what is typed after the end,
+    go to the shell all the same. With last=False: catch everything, also a stop, print it, and call nothing_more() last
+    of all, also when this raises."""
     try:
         fd = os.open(tty, os.O_RDWR | os.O_NOCTTY)
     except OSError as why:
