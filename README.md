@@ -3485,3 +3485,4 @@ It took this suite from 96 to 35 seconds.
   `secrets run`, leaving a pipe still held open, masks what may be the beginning of a value, and no longer says so of a pipe at its end.
 - 31 December 2026: `request send` no longer takes a letter to somebody else that begins `Request N` (asking whether it may be sent) for the request
   itself; its number stays held.
+- 1 January 2027: **`terminal.py` may be copied for a passphrase too.** `FILES-FOR-OTHER-PROJECTS.md` says what to try on Linux first.
