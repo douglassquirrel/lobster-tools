@@ -2134,6 +2134,12 @@ be `restrict`ed. Everything there is under `~/factory-trees`.
 - **Exit codes:** the command's own; **121**, no answer from there (not reached, host not known, line cut, environment not
   made), so never taken for a green or a red suite. It says whether the command may have run.
 - **`--or-here`:** when the command did not start there, say so and run it here, in the turn of the queue `default`.
+- **What a suite passed there counts for** (gardener's reading of its first trials, 1 January 2027). The closing line's
+  Python is the one that was tried: a green there says nothing of a newer Python. A suite counts only for a claw whose trial
+  has been seen (the same commit here and there, the same number of tests, the same exit, and one known to be red): so far
+  `gardener-tools`. Until the later trials are seen: a pass is only the closing line with the commit and `exit 0` (a 121, or
+  no closing line, is "not known": run the suite here); no `--or-here`; no claw whose requirements file names another by
+  `-r`; and not for what goes to a server or to Miao.
 
 ### `wait-for-file`: wait until a file appears
 
