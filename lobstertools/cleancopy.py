@@ -25,6 +25,7 @@ EVERY, SLOW, READING, WRITING, ENDS_WITHIN = 0.5, 10, 60, 300, 10       # second
 #       call that reads and one that makes or removes a copy may take; until a git asked to end is killed
 PROJECT = "{project}"       # at the start of an argument: the project's own folder, for what is not in git (a .venv)
 ARCHIVE = ["archive", "--format=tar"]     # to a file of the temporary folder, for job turn --on
+LIST, BLOB = ["ls-tree", "-r", "-z"], ["cat-file", "blob"]      # what the commit holds, and one file of it, for --with
 ADD = ["worktree", "add", "--quiet", "--detach", "--lock", "--reason"]
 REMOVE = ["worktree", "remove", "--force", "--force"]       # twice, since the copy is locked
 RESOLVE = ["rev-parse", "--verify", "--quiet", "--end-of-options"]
@@ -49,6 +50,10 @@ def allowed(args):
         return len(args) == 3 and bool(COMMIT.match(args[2].partition(":")[0]))
     if args[:2] == ARCHIVE:
         return len(args) == 4 and args[2].startswith("--output=/") and bool(COMMIT.match(args[3]))
+    if args[:3] == LIST:
+        return len(args) == 4 and bool(COMMIT.match(args[3]))
+    if args[:2] == BLOB:
+        return len(args) == 3 and bool(COMMIT.match(args[2]))
     if args[:6] == ADD:
         return len(args) == 9 and bool(OURS.match(args[6]) and PATH.match(args[7]) and COMMIT.match(args[8]))
     return args[:4] == REMOVE and len(args) == 5 and bool(PATH.match(args[4]))
@@ -128,6 +133,26 @@ class CleanCopy:
         code, _, error = run_git(self.top, ARCHIVE + ["--output=" + path, self.commit])
         if code:
             raise CannotCopy(error or "git archive ended with %d" % code)
+
+    def files(self):
+        """{path: (mode, hash)} of every file and link of the commit."""
+        code, out, error = run_git(self.top, LIST + [self.commit])
+        if code:
+            raise CannotCopy(error or "git ls-tree ended with %d" % code)
+        found = {}
+        for entry in filter(None, out.split("\0")):
+            about, _, path = entry.partition("\t")
+            mode, kind, digest = about.split()
+            if kind == "blob":
+                found[path] = (mode, digest)
+        return found
+
+    def blob(self, digest):
+        """The bytes of the file of that hash."""
+        code, out, error = run_git(self.top, BLOB + [digest])
+        if code:
+            raise CannotCopy(error or "git cat-file ended with %d" % code)
+        return os.fsencode(out)
 
     def command(self, argv):
         """ARGV with the project's own folder put in for {project} at the start of an argument."""

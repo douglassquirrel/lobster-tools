@@ -367,8 +367,8 @@ def take_turn(args, command):
             asked = "--no-output:" if args.no_output else "this folder asks that nothing is kept (%s), but" % off
             raise job.Failure(job.EXIT_USAGE, "%s the job turn this one is inside keeps all that is printed; "
                               "give --no-output to that one" % asked)
-    if args.on is None and (args.needs is not None or args.or_here):
-        raise job.Failure(job.EXIT_USAGE, "--needs and --or-here go with --on NAME only")
+    if args.on is None and (args.needs is not None or args.or_here or args.named):
+        raise job.Failure(job.EXIT_USAGE, "--needs, --or-here and --with go with --on NAME only")
     if args.on is not None and args.clean is None:
         raise job.Failure(job.EXIT_USAGE, "--on sends one commit: name it with --clean COMMIT")
     clean, argv, remote = None, command, None
@@ -378,7 +378,8 @@ def take_turn(args, command):
             if args.on is None:
                 argv, left = clean.command(command), clean.left()
             else:
-                left, remote = [], onmac.Remote(args.on, settings.get, kind_of(folder), clean, command, args.needs)
+                left, remote = [], onmac.Remote(args.on, settings.get, kind_of(folder), clean, command, args.needs,
+                                                args.named)
         except CannotCopy as why:
             raise job.Failure(job.EXIT_USAGE, "--clean: %s" % why) from None
         except onmac.Refused as why:
@@ -430,6 +431,7 @@ def take_turn(args, command):
     if remote and args.or_here and code == onmac.NO_ANSWER and not remote.started and stop.signum is None:
         say("running it here instead, as --or-here asks")
         args.on = args.needs = args.queue = None
+        args.named = []                     # --clean here copies the whole tree
         args.clean = clean.commit           # the commit that was to be sent, whatever its name stands for by now
         args.or_here = False
         return take_turn(args, command)

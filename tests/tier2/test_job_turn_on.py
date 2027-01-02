@@ -437,7 +437,6 @@ def marked(there):
 LOOK = ("/bin/sh", "-c", "echo [; ls hidden 2>/dev/null; echo ][; ls; echo ]; hidden/tool 2>/dev/null; true")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_with_sends_a_marked_folder_and_says_what_stayed_out(there, capfd):
     marked(there)
     code, out, err = there.on(capfd, *LOOK, flags=["--with", "hidden/"])
@@ -448,7 +447,6 @@ def test_with_sends_a_marked_folder_and_says_what_stayed_out(there, capfd):
     assert there.records()[-1]["with"] == ["hidden"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_with_one_file_of_a_marked_folder_sends_nothing_beside_it(there, capfd):
     marked(there)
     code, out, err = there.on(capfd, *LOOK, flags=["--with", "hidden/one"])
@@ -456,7 +454,6 @@ def test_with_one_file_of_a_marked_folder_sends_nothing_beside_it(there, capfd):
     assert "left out by its claw's own marks: 3 files under hidden/, secret (--with PATH sends one)" in err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_without_with_the_marked_stay_out_and_it_is_said(there, capfd):
     marked(there)
     code, out, err = there.on(capfd, *LOOK)
@@ -465,7 +462,6 @@ def test_without_with_the_marked_stay_out_and_it_is_said(there, capfd):
     assert "with" not in there.records()[-1]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("flag, said", [
     ("--with=..", "--with takes a path in the commit"), ("--with=hidden/../text", "--with takes a path in the commit"),
     ("--with=/etc/hosts", "--with takes a path in the commit"), ("--with=-x", "--with takes a path in the commit"),
@@ -477,7 +473,6 @@ def test_a_wrong_with_is_refused_before_anything_is_sent(there, capfd, flag, sai
     assert code == 2 and said in err and there.calls() == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_with_goes_with_on_only(there):
     code, _, err = there.scene.run("turn", "--with", "x", "--", "true")
     assert code == 2 and "--with go with --on NAME only" in err
@@ -488,7 +483,6 @@ def test_a_tree_with_no_marks_says_nothing_of_them(there, capfd):
     assert code == 0 and "left out" not in err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_git_may_list_a_commit_and_read_one_file_of_it_by_its_hash():
     commit = "2" * 40
     good = [["ls-tree", "-r", "-z", commit], ["cat-file", "blob", commit]]

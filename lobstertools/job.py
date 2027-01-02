@@ -626,6 +626,9 @@ def parse(argv):
     sub.add_argument("--or-here", action="store_true",
                      help="with --on: when there is no answer from there before the command was to start (exit 121), "
                           "say so and run it here instead")
+    sub.add_argument("--with", dest="named", action="append", default=[], metavar="PATH",
+                     help="with --on: also send PATH, a file or folder of the commit that the claw's own marks "
+                          "(export-ignore) keep out; may be given again")
     sub.set_defaults(queue=None)
     sub.add_argument("--suite", action="store_true",
                      help="your word that COMMAND is the project's whole suite: when it ends with 0, say of which commit that "

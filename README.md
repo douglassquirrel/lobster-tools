@@ -2105,13 +2105,18 @@ $ tail -1 ~/.lobster-tools/turns/default/runs.jsonl
 #### On another Mac: `--on`
 
 ```
-job turn --on NAME --clean COMMIT [--needs FILE] [--or-here] -- COMMAND [ARG ...]
+job turn --on NAME --clean COMMIT [--needs FILE] [--or-here] [--with PATH]... -- COMMAND [ARG ...]
 job turn --on factory --clean HEAD -- '{project}/.venv/bin/pytest'
 ```
 
 The commit's tree (what `git archive` keeps: no `.git`, nothing git does not keep) goes to the Mac NAME over `ssh`, the
 command runs there, and its output comes back as it comes. Only a claw's commit is sent: the nearest `lobster.conf` says
 `KIND=code`. Nothing that comes back is run or unpacked, and nothing of this Mac's environment goes there.
+
+**What a claw marks `export-ignore`** in `.gitattributes` stays here (`--clean` copies it, `--on` does not send it), and a
+line says how many files under which folders. `--with PATH` also sends that file or folder of the commit, and nothing
+beside it; name it again for another. PATH is from the top of the tree; one that is not in the commit, or is sent anyway,
+is refused before anything goes. The closing line and `runs.jsonl` say what was named, so that a pass says which tree it was.
 
 **Settings**, all five in `~/.lobster-tools.conf`: `ON_factory_HOST`, `ON_factory_USER`, `ON_factory_KEY` (a key made for
 this alone), `ON_factory_KNOWN_HOSTS`, and `ON_factory_MACHINE`, what `scutil --get LocalHostName` prints there. The far
@@ -3498,3 +3503,4 @@ It took this suite from 96 to 35 seconds.
 - 1 January 2027: **`terminal.py` may be copied for a passphrase too.** `FILES-FOR-OTHER-PROJECTS.md` says what to try on Linux first.
 - 2 January 2027: **`job turn --on`** has had its trials on a real second Mac: `--or-here` and requirements behind `-r` may be used. See "What a suite passed there counts for".
 - 2 January 2027: **`prepare-venv`** refuses a `--hash` for a package that `ALLOW_YOUNGER` excepts (it was installed with the hash unread).
+- 2 January 2027: **`job turn --on`** says what a claw's `export-ignore` marks keep from the other Mac, and `--with PATH` sends it after all.

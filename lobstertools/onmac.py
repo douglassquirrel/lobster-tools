@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import posixpath
 import re
 import select
 import shlex
@@ -53,6 +54,48 @@ def tools_tar(folder):
     return held.getvalue()
 
 
+# What the claw's own marks (export-ignore) keep out of `git archive` stays here, but for what --with names.
+
+def asked(paths):
+    """--with's PATHS, each a plain path in the commit from the top of its tree; Refused for any other."""
+    for given in paths:
+        if not given or given.startswith(("-", "/")) or ".." in given.split("/") or posixpath.normpath(given) == ".":
+            raise Refused("--with takes a path in the commit, file or folder, from the top of its tree, not %r" % given)
+    return [posixpath.normpath(given) for given in paths]
+
+
+def below(path, name):
+    return path == name or path.startswith(name + "/")
+
+
+def left_out(clean, every, tar_path):
+    """Of EVERY file of the commit ({path: (mode, hash)}), those that the tar file made by git archive does not hold."""
+    with tarfile.open(tar_path) as tar:
+        sent = set(tar.getnames())
+    return {path: about for path, about in every.items() if path not in sent}
+
+
+def put_in(tar_path, clean, files):
+    """Add FILES of the commit ({path: (mode, hash)}) to the tar file, as the commit has them."""
+    with tarfile.open(tar_path, "a") as tar:
+        for path, (mode, digest) in sorted(files.items()):
+            member, data = tarfile.TarInfo(path), clean.blob(digest)
+            member.mtime = int(time.time())
+            if mode == "120000":
+                member.type, member.linkname = tarfile.SYMTYPE, data.decode("utf-8", "surrogateescape")
+                tar.addfile(member)
+            else:
+                member.size, member.mode = len(data), 0o755 if mode == "100755" else 0o644
+                tar.addfile(member, io.BytesIO(data))
+
+
+def stayed(left):
+    """The line that says what stayed out, so that a red there is not looked for in the code."""
+    places = sorted({path.partition("/")[0] + ("/" if "/" in path else "") for path in left})
+    return "left out by its claw's own marks: %d file%s under %s (--with PATH sends one)" % (
+        len(left), "" if len(left) == 1 else "s", ", ".join(places))
+
+
 def ssh_argv(user, host, key, known_hosts):
     options = ("BatchMode=yes", "IdentitiesOnly=yes", "IdentityAgent=none", "ForwardAgent=no", "ForwardX11=no",
                "ClearAllForwardings=yes", "StrictHostKeyChecking=yes", "UserKnownHostsFile=" + known_hosts,
@@ -72,7 +115,7 @@ def start_ssh(argv):
 class Remote:
     """One run to send to the Mac NAME; refused, before anything is sent, where it cannot or must not be."""
 
-    def __init__(self, name, setting, claw, clean, command, needs):
+    def __init__(self, name, setting, claw, clean, command, needs, named=()):
         if not NAME.match(name):
             raise Refused("--on takes a plain name of letters, figures, - and _, not %r" % name)
         found = {word: setting("ON_%s_%s" % (name, word)) for word in SETTINGS}
@@ -92,6 +135,31 @@ class Remote:
         self.user, self.host, self.machine = found["USER"], found["HOST"], found["MACHINE"]
         self.argv = ssh_argv(self.user, self.host, found["KEY"], found["KNOWN_HOSTS"])
         self.started, self.result = False, None
+        self.named = asked(named)
+        if self.named:
+            self.check_named()
+
+    def check_named(self):
+        """Refuse a name of --with that adds nothing: one the commit does not have, or one that is sent as it is."""
+        every = self.clean.files()
+        with tempfile.TemporaryDirectory(prefix="job-turn-on-") as folder:
+            tree = os.path.join(folder, "tree.tar")
+            self.clean.archive(tree)
+            left = left_out(self.clean, every, tree)
+        for name in self.named:
+            if not any(below(path, name) for path in left):
+                there = any(below(path, name) for path in every)
+                raise Refused("--with: %s is %s" % (name, "not left out: it is sent as it is" if there
+                                                    else "not in commit %s" % self.clean.commit))
+
+    def tree(self, path, say):
+        """The tar file PATH of what is sent: the commit as git archive keeps it, and what --with names of the rest."""
+        self.clean.archive(path)
+        left = left_out(self.clean, self.clean.files(), path)
+        added = {file: about for file, about in left.items() if any(below(file, name) for name in self.named)}
+        put_in(path, self.clean, added)
+        if len(left) > len(added):
+            say(stayed(set(left) - set(added)))
 
     def where(self):
         return "%s (%s@%s)" % (self.name, self.user, self.host)
@@ -99,7 +167,8 @@ class Remote:
     def extra(self):
         """What the record of the run says of the other Mac."""
         answer = self.result or {}
-        return {"on": self.name, **{word: answer[word] for word in ("machine", "macos", "python") if word in answer}}
+        return {"on": self.name, **({"with": self.named} if self.named else {}),
+                **{word: answer[word] for word in ("machine", "macos", "python") if word in answer}}
 
     def run(self, say, stop, kept=None):
         """Send the run and pass on what comes back; the command's exit code, NO_ANSWER, or 128+N after stop N."""
@@ -109,7 +178,7 @@ class Remote:
         with tempfile.TemporaryDirectory(prefix="job-turn-on-") as folder:
             try:
                 tree = os.path.join(folder, "tree.tar")
-                self.clean.archive(tree)
+                self.tree(tree, say)
                 with open(tree, "rb") as handle:
                     files = {"tools.tar": tools_tar(TOOLS), "tree.tar": handle.read()}
             except (CannotCopy, OSError) as why:
@@ -270,8 +339,9 @@ class Talk:
             return 128 + self.stop.signum
         if answer:
             sys.stdout.flush()
+            commit = "%s%s" % (answer.get("commit"), ", with %s" % ", ".join(remote.named) if remote.named else "")
             self.say("on %s (%s, macOS %s, Python %s): commit %s, exit %d; load %s, %s, %s GB free"
-                     % (remote.name, answer.get("machine"), answer.get("macos"), answer.get("python"), answer.get("commit"),
+                     % (remote.name, answer.get("machine"), answer.get("macos"), answer.get("python"), commit,
                         answer["exit"], answer.get("load"), answer.get("battery"), answer.get("free_gb")))
             return answer["exit"]
         if self.why:
