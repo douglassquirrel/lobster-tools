@@ -2,12 +2,14 @@
 only its output and one result come back. ssh is the stand-in tests/stubs/onmacstub, which runs the real program of the far side
 on this machine under another home folder and machine name; git is the stand-in worktreestub; prepare-venv there is a stand-in."""
 import fcntl
+import io
 import json
 import os
 import pathlib
 import signal
 import subprocess
 import sys
+import tarfile
 import time
 
 import pytest
@@ -306,8 +308,6 @@ def test_or_here_never_runs_it_twice(there, capfd):
 
 def test_the_tools_sent_are_the_named_step_and_run_from_where_they_are_unpacked(there, tmp_path):
     there.patch.undo()
-    import io
-    import tarfile
     with tarfile.open(fileobj=io.BytesIO(onmac.tools_tar(onmac.TOOLS))) as tar:
         names = tar.getnames()
         tar.extractall(str(tmp_path / "unpacked"))
@@ -488,3 +488,22 @@ def test_git_may_list_a_commit_and_read_one_file_of_it_by_its_hash():
     good = [["ls-tree", "-r", "-z", commit], ["cat-file", "blob", commit]]
     bad = [["ls-tree", "-r", "-z", "HEAD"], ["cat-file", "blob", "HEAD"], ["cat-file", "blob", commit + ":text"]]
     assert [cleancopy.allowed(args) for args in good + bad] == [True, True, False, False, False]
+
+
+def as_git_makes_it(path):
+    """A tar with what every git archive has: a global header holding the commit's id."""
+    with tarfile.open(path, "w", format=tarfile.PAX_FORMAT, pax_headers={"comment": "2" * 40}) as tar:
+        member = tarfile.TarInfo("text")
+        member.size = 4
+        tar.addfile(member, io.BytesIO(b"two\n"))
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_with_nothing_to_add_the_tar_is_left_as_git_made_it(tmp_path):
+    path = tmp_path / "tree.tar"
+    as_git_makes_it(path)
+    before = path.read_bytes()
+    onmac.put_in(str(path), None, {})
+    assert path.read_bytes() == before
+    with tarfile.open(path) as tar:
+        assert tar.getnames() == ["text"]
