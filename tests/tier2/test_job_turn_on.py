@@ -15,7 +15,7 @@ from job_helpers import COMMAND
 from test_job_turn import Pond
 from test_job_turn_clean import ONE, Project
 
-from lobstertools import onmac
+from lobstertools import cleancopy, onmac
 
 STUBS = pathlib.Path(__file__).resolve().parents[1] / "stubs"
 CONF = {"ON_factory_HOST": "factory-mac.local", "ON_factory_USER": "claude-test", "ON_factory_KEY": "/invented/key",
@@ -420,3 +420,77 @@ def test_or_here_help_says_when_it_runs_it_here(there):
 def test_a_program_missing_there_ends_127_and_is_not_run_here(there, capfd):
     code, _, err = there.on(capfd, "no-such-program-161", flags=["--or-here"])
     assert code == 127 and "running it here instead" not in err and not (there.pond.turns / "default").exists()
+
+
+# What a claw marks export-ignore stays here unless --with names it (cast-tools' report; gardener's answer "B").
+
+def marked(there):
+    folder = there.project.top / ".toygit" / "commits" / ("2" * 40)
+    (folder / ".gitattributes").write_text("hidden export-ignore\nsecret export-ignore\n")
+    (folder / "hidden").mkdir()
+    for name, text in (("one", "first\n"), ("two", "second\n"), ("tool", "#!/bin/sh\necho ran\n")):
+        (folder / "hidden" / name).write_text(text)
+    (folder / "hidden" / "tool").chmod(0o755)
+    (folder / "secret").write_text("never\n")
+
+
+LOOK = ("/bin/sh", "-c", "echo [; ls hidden 2>/dev/null; echo ][; ls; echo ]; hidden/tool 2>/dev/null; true")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_with_sends_a_marked_folder_and_says_what_stayed_out(there, capfd):
+    marked(there)
+    code, out, err = there.on(capfd, *LOOK, flags=["--with", "hidden/"])
+    assert code == 0, err
+    assert "[\none\ntool\ntwo\n]" in out and "ran\n" in out and "secret" not in out
+    assert "left out by its claw's own marks: 1 file under secret (--with PATH sends one)" in err
+    assert ", with hidden, exit 0" in err
+    assert there.records()[-1]["with"] == ["hidden"]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_with_one_file_of_a_marked_folder_sends_nothing_beside_it(there, capfd):
+    marked(there)
+    code, out, err = there.on(capfd, *LOOK, flags=["--with", "hidden/one"])
+    assert code == 0 and "[\none\n]" in out and "ran" not in out
+    assert "left out by its claw's own marks: 3 files under hidden/, secret (--with PATH sends one)" in err
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_without_with_the_marked_stay_out_and_it_is_said(there, capfd):
+    marked(there)
+    code, out, err = there.on(capfd, *LOOK)
+    assert code == 0 and "[\n]" in out and "never" not in out
+    assert "left out by its claw's own marks: 4 files under hidden/, secret (--with PATH sends one)" in err
+    assert "with" not in there.records()[-1]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("flag, said", [
+    ("--with=..", "--with takes a path in the commit"), ("--with=hidden/../text", "--with takes a path in the commit"),
+    ("--with=/etc/hosts", "--with takes a path in the commit"), ("--with=-x", "--with takes a path in the commit"),
+    ("--with=.", "--with takes a path in the commit"), ("--with=absent", "--with: absent is not in commit"),
+    ("--with=text", "--with: text is not left out: it is sent as it is")])
+def test_a_wrong_with_is_refused_before_anything_is_sent(there, capfd, flag, said):
+    marked(there)
+    code, _, err = there.on(capfd, "true", flags=[flag])
+    assert code == 2 and said in err and there.calls() == []
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_with_goes_with_on_only(there):
+    code, _, err = there.scene.run("turn", "--with", "x", "--", "true")
+    assert code == 2 and "--with go with --on NAME only" in err
+
+
+def test_a_tree_with_no_marks_says_nothing_of_them(there, capfd):
+    code, _, err = there.on(capfd, "true")
+    assert code == 0 and "left out" not in err
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_git_may_list_a_commit_and_read_one_file_of_it_by_its_hash():
+    commit = "2" * 40
+    good = [["ls-tree", "-r", "-z", commit], ["cat-file", "blob", commit]]
+    bad = [["ls-tree", "-r", "-z", "HEAD"], ["cat-file", "blob", "HEAD"], ["cat-file", "blob", commit + ":text"]]
+    assert [cleancopy.allowed(args) for args in good + bad] == [True, True, False, False, False]

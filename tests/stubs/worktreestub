@@ -5,6 +5,7 @@ files of a commit) and trees.json (its worktrees: path to [commit, reason]). Kno
 2.55 and Apple's 2.50 did when tried (25 December 2026); anything else ends with 99. Each call is a line of $TOYGIT_LOG.
 $TOYGIT_FAIL: what fails: add; list; remove, half-way, as real git does (the folder stays, its .git and git's own entry are gone);
 refuse, a removal that changes nothing. Most tests call `answer` in their own process, which is quicker."""
+import hashlib
 import json
 import os
 import pathlib
@@ -18,6 +19,20 @@ class Fatal(Exception):
 
     def __init__(self, text="", code=128, word="fatal"):
         super().__init__(code, "%s: %s\n" % (word, text) if text else "")
+
+
+def files(folder):
+    return sorted(path for path in folder.rglob("*") if path.is_file())
+
+
+def digest(path):
+    return hashlib.sha1(path.read_bytes()).hexdigest()
+
+
+def marks(commit):
+    """The lines of the commit's .gitattributes that say export-ignore of a name at its top."""
+    path = commit / ".gitattributes"
+    return [line for line in path.read_text("utf-8").splitlines() if line.endswith(" export-ignore")] if path.is_file() else []
 
 
 def answer(args, env):
@@ -53,10 +68,20 @@ def done(here, args, env):
             raise Fatal(code=1)
         return commit + "\n"
     if args[:2] == ["archive", "--format=tar"]:
+        marked = [line.split()[0] for line in marks(toy / "commits" / args[3])]
         with tarfile.open(args[2][len("--output="):], "w") as tar:
             for path in sorted((toy / "commits" / args[3]).iterdir()):
-                tar.add(str(path), arcname=path.name)
+                tar.add(str(path), arcname=path.name, filter=lambda member: None if member.name in marked else member)
         return ""
+    if args[:3] == ["ls-tree", "-r", "-z"]:
+        commit = toy / "commits" / args[3]
+        return "".join("%s blob %s\t%s\0" % ("100755" if os.access(str(path), os.X_OK) else "100644", digest(path),
+                                               path.relative_to(commit).as_posix()) for path in files(commit))
+    if args[:2] == ["cat-file", "blob"]:
+        for path in files(toy / "commits"):
+            if digest(path) == args[2]:
+                return path.read_text("utf-8")
+        raise Fatal("Not a valid object name")
     if args[:2] == ["cat-file", "-e"]:
         commit, path = args[2].split(":", 1)
         if not (toy / "commits" / commit / here.relative_to(top) / path).exists():
