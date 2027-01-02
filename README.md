@@ -2134,12 +2134,14 @@ be `restrict`ed. Everything there is under `~/factory-trees`.
 - **Exit codes:** the command's own; **121**, no answer from there (not reached, host not known, line cut, environment not
   made), so never taken for a green or a red suite. It says whether the command may have run.
 - **`--or-here`:** when the command did not start there, say so and run it here, in the turn of the queue `default`.
-- **What a suite passed there counts for** (gardener's reading of its first trials, 1 January 2027). The closing line's
+- **What a suite passed there counts for** (gardener's reading of the trials, 1 and 2 January 2027). The closing line's
   Python is the one that was tried: a green there says nothing of a newer Python. A suite counts only for a claw whose trial
   has been seen (the same commit here and there, the same number of tests, the same exit, and one known to be red): so far
-  `gardener-tools`. Until the later trials are seen: a pass is only the closing line with the commit and `exit 0` (a 121, or
-  no closing line, is "not known": run the suite here); no `--or-here`; no claw whose requirements file names another by
-  `-r`; and not for what goes to a server or to Miao.
+  `gardener-tools`. A pass is only the closing line with the commit and `exit 0` (a 121, or no closing line, is "not known":
+  run the suite here). Not for what goes to a server or to Miao.
+- **A Mac that sleeps.** A closed lid does not end a run: that Mac wakes for as long as the line is used, and the true result
+  comes back. A suite during which it slept counts only if it is green: a red may come from the time alone, so run it once
+  more before you look for a fault. That it ran on battery is no reason against a green.
 
 ### `wait-for-file`: wait until a file appears
 
@@ -3492,3 +3494,4 @@ It took this suite from 96 to 35 seconds.
 - 31 December 2026: `request send` no longer takes a letter to somebody else that begins `Request N` (asking whether it may be sent) for the request
   itself; its number stays held.
 - 1 January 2027: **`terminal.py` may be copied for a passphrase too.** `FILES-FOR-OTHER-PROJECTS.md` says what to try on Linux first.
+- 2 January 2027: **`job turn --on`** has had its trials on a real second Mac: `--or-here` and requirements behind `-r` may be used. See "What a suite passed there counts for".
