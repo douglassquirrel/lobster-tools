@@ -257,3 +257,73 @@ def test_the_hash_is_refused_for_a_venv_left_by_a_failed_install(scene):
 def test_a_hash_for_a_package_that_is_not_excepted_is_taken_as_before(scene):
     code, _, err = run(*packages_only(scene, "wheel --hash=sha256:0123abcd\nnumpy\n", extra="ALLOW_YOUNGER=numpy==2.9.1 a fix\n"))
     assert code == 0, err
+
+
+# gardener's Request 164: a private index is often written with its password or token in the address, and a refused
+# line was printed whole. Every address here is invented.
+NOT_SHOWN = ("prepare-venv: cannot tell the age of what line %d of %s installs (the line is not shown: it may hold a "
+             "password). prepare-venv takes only name[extras] versions ; markers lines, and -r and -c files of such "
+             "lines\n")
+WAITING = pytest.mark.xfail(strict=True, reason="waiting for the code")
+
+
+@WAITING
+@pytest.mark.parametrize("line", [
+    "--index-url https://ann:made-up-token@example.invalid/simple",
+    "name @ https://ann:made-up-token@example.invalid/x.whl",
+    "--extra-index-url ann:made-up-token@example.invalid/simple",          # no "://", still a password
+    "--find-links=/invented/made-up-token/$HOME",
+    "--index-url https://ann:made-up-\\\ntoken@example.invalid/simple",    # a line that goes on
+])
+@pytest.mark.parametrize("more", [[], ["--dry-run"]], ids=["run", "dry"])
+def test_a_refused_line_that_may_hold_a_password_is_named_by_its_number_alone(scene, line, more):
+    flags = packages_only(scene, "numpy\n%s\n" % line)
+    code, out, err = run(*flags, *more)
+    assert (code, out) == (2, "")
+    assert err == NOT_SHOWN % (2, scene.project / "requirements.txt")
+    assert "made-up" not in err and scene.calls() == [] and not scene.venv.exists()
+
+
+@WAITING
+@pytest.mark.parametrize("one_line_way", [False, True], ids=["project", "requirements"])
+def test_the_password_is_not_shown_from_a_file_named_by_r(scene, one_line_way):
+    (scene.project / "more.txt").write_text("--index-url https://ann:made-up-token@example.invalid/simple\n",
+                                            encoding="utf-8")
+    flags = packages_only(scene, "-r more.txt\n")
+    if one_line_way:
+        flags = ["--requirements", str(scene.project / "requirements.txt"), "--venv", str(scene.venv)]
+    code, out, err = run(*flags)
+    assert (code, out) == (2, "")
+    assert err == NOT_SHOWN % (1, scene.project / "more.txt")
+
+
+def test_a_refused_line_with_no_address_is_still_shown(scene):
+    code, _, err = run(*packages_only(scene, "numpy\n-e .\n"))
+    assert code == 2 and "line 2 of %s installs: '-e .'. prepare-venv takes only" % (
+        scene.project / "requirements.txt") in err
+
+
+YOUNGER_SHAPE = "ALLOW_YOUNGER must be name==version and then the reason, entries parted by ';': "
+
+
+@WAITING
+@pytest.mark.parametrize("value, number", [
+    ("numpy @ https://ann:made-up-token@example.invalid/x.whl", 1),
+    ("ruff==9.9 a fix; https://ann:made-up-token@example.invalid/simple a reason", 2),
+    ("ruff==9.9 from https://ann:made-up;token@example.invalid", 2),      # the ";" cuts the password in two
+])
+@pytest.mark.parametrize("one_line_way", [False, True], ids=["project", "requirements"])
+def test_a_refused_exception_that_may_hold_a_password_is_named_by_its_number_alone(scene, value, number, one_line_way):
+    flags = packages_only(scene, extra="ALLOW_YOUNGER=%s\n" % value)
+    if one_line_way:
+        flags = ["--requirements", str(scene.project / "requirements.txt"), "--venv", str(scene.venv)]
+    code, out, err = run(*flags)
+    assert (code, out) == (2, "")
+    assert err == "prepare-venv: %s cannot be used: %sentry %d is not that (not shown: it may hold a password)\n" % (
+        scene.project / "prepare-venv.conf", YOUNGER_SHAPE, number)
+    assert scene.calls() == []
+
+
+def test_a_refused_exception_with_no_address_is_still_shown(scene):
+    code, _, err = run(*packages_only(scene, extra="ALLOW_YOUNGER=ruff a fix\n"))
+    assert code == 2 and "%s'ruff a fix'" % YOUNGER_SHAPE in err
