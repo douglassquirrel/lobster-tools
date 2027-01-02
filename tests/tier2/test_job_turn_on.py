@@ -409,3 +409,15 @@ def test_the_key_of_an_environment_is_made_by_the_real_prepare_venvs_own_reader(
     (tmp_path / "prepare-venv.conf").write_text("ALLOW_YOUNGER=pytest==9.0.0 wanted\n")
     second = remote_agent.key_of(str(tmp_path / "needs.txt"), tools)
     assert len(first) == 16 and first != second
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_or_here_help_says_when_it_runs_it_here(there):
+    code, out, _ = there.scene.run("turn", "--help")
+    said = " ".join(out.split())
+    assert code == 0 and "when there is no answer from there before the command was to start (exit 121), say so and run it here instead" in said
+
+
+def test_a_program_missing_there_ends_127_and_is_not_run_here(there, capfd):
+    code, _, err = there.on(capfd, "no-such-program-161", flags=["--or-here"])
+    assert code == 127 and "running it here instead" not in err and not (there.pond.turns / "default").exists()
