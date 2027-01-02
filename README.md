@@ -1620,7 +1620,9 @@ rule, pip runs `--isolated`, with `https://pypi.org/simple` as the only index an
 (a mirror or a proxy set in `pip.conf` or a `PIP_…` variable is not used; `HTTPS_PROXY` still is), and the requirements
 file may hold only `name[extras] versions ; markers` lines (`--hash` allowed, but not for a package `ALLOW_YOUNGER`
 excepts, whose hash would not be looked at) and `-r`/`-c` files of such lines. A URL,
-a path, `-e`, another index, `--find-links` or a `$` is refused, exit 2, before anything is made. Packages already there,
+a path, `-e`, another index, `--find-links` or a `$` is refused, exit 2, before anything is made. A refused line is named
+by its file and number; one that holds `://`, `@` or `$` is not printed, as it may hold a password (nor is a wrong
+`ALLOW_YOUNGER` entry when the setting holds one of the three). Packages already there,
 the system's among them, are not looked at, and nothing is checked for a venv whose imports already work.
 
 An exception is named with its version and a reason in `prepare-venv.conf`, entries parted by `;`
@@ -3504,3 +3506,4 @@ It took this suite from 96 to 35 seconds.
 - 2 January 2027: **`job turn --on`** has had its trials on a real second Mac: `--or-here` and requirements behind `-r` may be used. See "What a suite passed there counts for".
 - 2 January 2027: **`prepare-venv`** refuses a `--hash` for a package that `ALLOW_YOUNGER` excepts (it was installed with the hash unread).
 - 2 January 2027: **`job turn --on`** says what a claw's `export-ignore` marks keep from the other Mac, and `--with PATH` sends it after all.
+- 2 January 2027: **`prepare-venv`** no longer prints a refused requirements line or `ALLOW_YOUNGER` entry that may hold a password.

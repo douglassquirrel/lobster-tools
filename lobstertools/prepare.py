@@ -115,16 +115,23 @@ def parse_project(text, home):
                    settings.get("MODEL_HELP") or DEFAULT_HELP, parse_younger(settings.get("ALLOW_YOUNGER") or ""))
 
 
+def may_hold_password(text):
+    """A private index is often written with its password or token in the address, and what prepare-venv prints is kept
+    in records of the run: such text is not printed."""
+    return "://" in text or "@" in text or "$" in text
+
+
 def parse_younger(text):
     """ALLOW_YOUNGER's entries, "name==version the reason" parted by ";", as (pin, reason) pairs."""
     found = []
-    for entry in (part.strip() for part in text.split(";")):
-        if not entry:
-            continue
+    entries = (part.strip() for part in text.split(";"))
+    for number, entry in enumerate(filter(None, entries), 1):
         match = YOUNGER.match(entry)
         if match is None:
-            raise ProjectError("ALLOW_YOUNGER must be name==version and then the reason, entries parted by ';': %r"
-                               % entry)
+            # the whole value is looked at: a ";" in a password cuts it into entries that show no sign of it
+            bad = ("entry %d is not that (not shown: it may hold a password)" % number
+                   if may_hold_password(text) else "%r" % entry)
+            raise ProjectError("ALLOW_YOUNGER must be name==version and then the reason, entries parted by ';': " + bad)
         found.append((match.group(1), match.group(2)))
     return tuple(found)
 
@@ -167,8 +174,9 @@ def files_named(path, number, line, names, excepted):
                               "exception" % (number, path, name), EXIT_USAGE)
             names.add(name)
             return []
-    raise Failure("cannot tell the age of what line %d of %s installs: %r. prepare-venv takes only name[extras] "
-                  "versions ; markers lines, and -r and -c files of such lines" % (number, path, line), EXIT_USAGE)
+    said = " (the line is not shown: it may hold a password)" if may_hold_password(line) else ": %r" % line
+    raise Failure("cannot tell the age of what line %d of %s installs%s. prepare-venv takes only name[extras] "
+                  "versions ; markers lines, and -r and -c files of such lines" % (number, path, said), EXIT_USAGE)
 
 
 def excepted_names(younger):

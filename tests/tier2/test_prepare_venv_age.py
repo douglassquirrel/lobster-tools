@@ -264,10 +264,8 @@ def test_a_hash_for_a_package_that_is_not_excepted_is_taken_as_before(scene):
 NOT_SHOWN = ("prepare-venv: cannot tell the age of what line %d of %s installs (the line is not shown: it may hold a "
              "password). prepare-venv takes only name[extras] versions ; markers lines, and -r and -c files of such "
              "lines\n")
-WAITING = pytest.mark.xfail(strict=True, reason="waiting for the code")
 
 
-@WAITING
 @pytest.mark.parametrize("line", [
     "--index-url https://ann:made-up-token@example.invalid/simple",
     "name @ https://ann:made-up-token@example.invalid/x.whl",
@@ -284,7 +282,6 @@ def test_a_refused_line_that_may_hold_a_password_is_named_by_its_number_alone(sc
     assert "made-up" not in err and scene.calls() == [] and not scene.venv.exists()
 
 
-@WAITING
 @pytest.mark.parametrize("one_line_way", [False, True], ids=["project", "requirements"])
 def test_the_password_is_not_shown_from_a_file_named_by_r(scene, one_line_way):
     (scene.project / "more.txt").write_text("--index-url https://ann:made-up-token@example.invalid/simple\n",
@@ -306,7 +303,6 @@ def test_a_refused_line_with_no_address_is_still_shown(scene):
 YOUNGER_SHAPE = "ALLOW_YOUNGER must be name==version and then the reason, entries parted by ';': "
 
 
-@WAITING
 @pytest.mark.parametrize("value, number", [
     ("numpy @ https://ann:made-up-token@example.invalid/x.whl", 1),
     ("ruff==9.9 a fix; https://ann:made-up-token@example.invalid/simple a reason", 2),
