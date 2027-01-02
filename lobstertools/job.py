@@ -624,7 +624,8 @@ def parse(argv):
                      help="with --on: the requirements file in the commit that the venv there is made from, linked as "
                           "{project}/.venv (default: requirements-dev.txt, when the commit has it)")
     sub.add_argument("--or-here", action="store_true",
-                     help="with --on: when the command cannot be started there, say so and run it here instead")
+                     help="with --on: when there is no answer from there before the command was to start (exit 121), "
+                          "say so and run it here instead")
     sub.set_defaults(queue=None)
     sub.add_argument("--suite", action="store_true",
                      help="your word that COMMAND is the project's whole suite: when it ends with 0, say of which commit that "

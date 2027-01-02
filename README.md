@@ -1618,7 +1618,8 @@ package included, must have been on the index for seven days: pip's own `--uploa
 a venv with an older one first gets exactly `pip==26.0.1` (the last for Python 3.9). So that nothing goes round the
 rule, pip runs `--isolated`, with `https://pypi.org/simple` as the only index and every pip config file switched off
 (a mirror or a proxy set in `pip.conf` or a `PIP_…` variable is not used; `HTTPS_PROXY` still is), and the requirements
-file may hold only `name[extras] versions ; markers` lines (`--hash` allowed) and `-r`/`-c` files of such lines. A URL,
+file may hold only `name[extras] versions ; markers` lines (`--hash` allowed, but not for a package `ALLOW_YOUNGER`
+excepts, whose hash would not be looked at) and `-r`/`-c` files of such lines. A URL,
 a path, `-e`, another index, `--find-links` or a `$` is refused, exit 2, before anything is made. Packages already there,
 the system's among them, are not looked at, and nothing is checked for a venv whose imports already work.
 
@@ -2133,7 +2134,8 @@ be `restrict`ed. Everything there is under `~/factory-trees`.
   record in `runs.jsonl` gets `on`, `machine`, `macos`, `python`.
 - **Exit codes:** the command's own; **121**, no answer from there (not reached, host not known, line cut, environment not
   made), so never taken for a green or a red suite. It says whether the command may have run.
-- **`--or-here`:** when the command did not start there, say so and run it here, in the turn of the queue `default`.
+- **`--or-here`:** when there is no answer from there before the command was to start (exit 121), say so and run it here,
+  in the turn of the queue `default`. A program that is missing there (127) is not run here.
 - **What a suite passed there counts for** (gardener's reading of the trials, 1 and 2 January 2027). The closing line's
   Python is the one that was tried: a green there says nothing of a newer Python. A suite counts only for a claw whose trial
   has been seen (the same commit here and there, the same number of tests, the same exit, and one known to be red): so far
@@ -3495,3 +3497,4 @@ It took this suite from 96 to 35 seconds.
   itself; its number stays held.
 - 1 January 2027: **`terminal.py` may be copied for a passphrase too.** `FILES-FOR-OTHER-PROJECTS.md` says what to try on Linux first.
 - 2 January 2027: **`job turn --on`** has had its trials on a real second Mac: `--or-here` and requirements behind `-r` may be used. See "What a suite passed there counts for".
+- 2 January 2027: **`prepare-venv`** refuses a `--hash` for a package that `ALLOW_YOUNGER` excepts (it was installed with the hash unread).

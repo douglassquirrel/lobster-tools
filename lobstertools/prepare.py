@@ -147,9 +147,10 @@ def package_key(name):
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def files_named(path, number, line, names):
+def files_named(path, number, line, names, excepted):
     """What one requirements line may be, for its age to be known: nothing, a file of further lines (returned), or a
-    name with versions and markers, whose name is added to names; anything else is refused."""
+    name with versions and markers, whose name is added to names; anything else is refused. So is a hash for a package
+    of excepted: that one is installed first, by name and version, and pip looks at no hash of what is already there."""
     line = COMMENT.sub("", line).strip()
     if not line:
         return []
@@ -159,15 +160,24 @@ def files_named(path, number, line, names):
             return [os.path.join(os.path.dirname(path), further.group(1))]
         named = NAME_LINE.match(line)
         if named and not named.group(1).lower().endswith(ARCHIVES):
-            names.add(package_key(named.group(1)))
+            name = package_key(named.group(1))
+            if name in excepted and "--hash" in line:
+                raise Failure("line %d of %s gives a hash for %s, which ALLOW_YOUNGER excepts: an exception is installed "
+                              "by name and version alone, so the hash would not be looked at. Take out the hash or the "
+                              "exception" % (number, path, name), EXIT_USAGE)
+            names.add(name)
             return []
     raise Failure("cannot tell the age of what line %d of %s installs: %r. prepare-venv takes only name[extras] "
                   "versions ; markers lines, and -r and -c files of such lines" % (number, path, line), EXIT_USAGE)
 
 
-def vet_requirements(path, seen=None, names=None):
-    """Refuse a requirements file that could install something pip's date filter does not look at. Returns the names of
-    the packages it and the files it names ask for."""
+def excepted_names(younger):
+    return {package_key(pin.partition("==")[0]) for pin, _ in younger}
+
+
+def vet_requirements(path, seen=None, names=None, excepted=frozenset()):
+    """Refuse a requirements file that could install something pip's date filter does not look at, or gives a hash that
+    pip would not look at. Returns the names of the packages it and the files it names ask for."""
     seen = set() if seen is None else seen
     names = set() if names is None else names
     if os.path.realpath(path) in seen:
@@ -179,8 +189,8 @@ def vet_requirements(path, seen=None, names=None):
     except (OSError, ValueError) as error:
         raise Failure("cannot read the requirements file %s: %s" % (path, error), EXIT_USAGE) from None
     for number, line in joined_lines(text):
-        for further in files_named(path, number, line, names):
-            vet_requirements(further, seen, names)
+        for further in files_named(path, number, line, names, excepted):
+            vet_requirements(further, seen, names, excepted)
     return names
 
 
@@ -448,7 +458,7 @@ def ensure_packages(python, venv, requirements, imports, younger, dry, fresh):
     if dry:
         would_install(venv, requirements, younger)
         return
-    vet_requirements(requirements)
+    vet_requirements(requirements, excepted=excepted_names(younger))
     install(python, venv, requirements, younger)
     code, output = run_program([python, "-c", line])
     if code != 0:
@@ -576,7 +586,7 @@ def prepare_requirements(args):
     if not os.path.isfile(requirements):
         raise Failure("the requirements file %s does not exist" % requirements, EXIT_USAGE)
     younger = read_younger(os.path.dirname(requirements))
-    names = vet_requirements(requirements)
+    names = vet_requirements(requirements, excepted=excepted_names(younger))
     allowed_here = [(pin, why) for pin, why in younger if package_key(pin.partition("==")[0]) in names]
     others = [pin for pin, why in younger if (pin, why) not in allowed_here]
     if others:
@@ -617,7 +627,7 @@ def prepare(args):
         raise Failure("the requirements file %s, named by REQUIREMENTS in %s, does not exist"
                       % (requirements, PROJECT_FILE), EXIT_USAGE)
     if not has_python(venv):
-        vet_requirements(requirements)      # refused before anything is made
+        vet_requirements(requirements, excepted=excepted_names(project.younger))    # refused before anything is made
     python, fresh = ensure_venv(venv, args.dry_run, shutil.which("python3"))
     ensure_packages(python, venv, requirements, project.imports, project.younger, args.dry_run, fresh)
     pairs = ([(project.model_setting, model)] if project.model_setting else []) + sets

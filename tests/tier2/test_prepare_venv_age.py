@@ -224,7 +224,6 @@ def test_an_exception_pip_refuses_is_told_that_it_must_have_a_wheel(scene):
 HASHED = "numpy==2.9.1 --hash=sha256:0123abcd\n"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_hash_for_an_excepted_package_is_refused_before_anything_is_made(scene):
     code, out, err = run(*packages_only(scene, HASHED, extra="ALLOW_YOUNGER=numpy==2.9.1 a fix\n"))
     assert (code, out) == (2, "") and "line 1 of %s" % (scene.project / "requirements.txt") in err
@@ -232,7 +231,6 @@ def test_a_hash_for_an_excepted_package_is_refused_before_anything_is_made(scene
     assert scene.calls() == [] and not scene.venv.exists()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_hash_is_seen_in_a_named_file_and_under_another_spelling(scene):
     (scene.project / "more.txt").write_text("My_Pkg==1.0 \\\n    --hash=sha256:0123abcd\n", encoding="utf-8")
     code, _, err = run(*packages_only(scene, "-r more.txt\n", extra="ALLOW_YOUNGER=my-pkg==1.0 a fix\n"))
@@ -240,14 +238,12 @@ def test_the_hash_is_seen_in_a_named_file_and_under_another_spelling(scene):
     assert scene.calls() == []
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_hash_is_refused_for_a_requirements_file_given_on_its_own(scene):
     packages_only(scene, HASHED, extra="ALLOW_YOUNGER=numpy==2.9.1 a fix\n")
     code, _, err = run("--requirements", str(scene.project / "requirements.txt"), "--venv", str(scene.venv))
     assert code == 2 and "gives a hash for numpy" in err and not scene.venv.exists()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_hash_is_refused_for_a_venv_left_by_a_failed_install(scene):
     flags = packages_only(scene, extra="ALLOW_YOUNGER=numpy==2.9.1 a fix\n")
     scene.mark("pip-fails", "ERROR: no network\n")

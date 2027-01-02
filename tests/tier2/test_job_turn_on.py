@@ -411,7 +411,6 @@ def test_the_key_of_an_environment_is_made_by_the_real_prepare_venvs_own_reader(
     assert len(first) == 16 and first != second
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_or_here_help_says_when_it_runs_it_here(there):
     code, out, _ = there.scene.run("turn", "--help")
     said = " ".join(out.split())
