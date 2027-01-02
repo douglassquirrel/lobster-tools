@@ -21,7 +21,7 @@ from lobstertools import cleancopy, onmac
 
 STUBS = pathlib.Path(__file__).resolve().parents[1] / "stubs"
 CONF = {"ON_factory_HOST": "factory-mac.local", "ON_factory_USER": "claude-test", "ON_factory_KEY": "/invented/key",
-        "ON_factory_KNOWN_HOSTS": "/invented/known_hosts", "ON_factory_MACHINE": "Factory-Mac"}
+        "ON_factory_KNOWN_HOSTS": "/invented/known_hosts", "ON_factory_MACHINE": "Invented-Mac"}
 
 
 class There:
@@ -42,7 +42,7 @@ class There:
             (there / name).symlink_to(STUBS / "onmactools")
         monkeypatch.setenv("SSHSTUB_DIR", str(scene.stub))
         monkeypatch.setenv("SSHSTUB_HOME", str(self.home))
-        monkeypatch.setenv("SSHSTUB_NAME", "Factory-Mac")
+        monkeypatch.setenv("SSHSTUB_NAME", "Invented-Mac")
         monkeypatch.setenv("SSHSTUB_PATH", "%s:/usr/bin:/bin:/usr/sbin:/sbin" % there)
         monkeypatch.delenv("SSHSTUB_MODE", raising=False)
         monkeypatch.setattr(onmac, "TOOLS", str(STUBS / "preparestub"))
@@ -102,11 +102,11 @@ def test_a_green_run_there_shows_its_output_names_the_place_and_is_recorded(ther
     code, out, err = there.on(capfd, "/bin/sh", "-c", "cat text; echo to-stderr >&2")
     assert (code, out) == (0, "two")
     assert "to-stderr" in err
-    assert "on factory (Factory-Mac, macOS 26.9, Python " in err and "commit %s" % ("2" * 40) in err
+    assert "on factory (Invented-Mac, macOS 26.9, Python " in err and "commit %s" % ("2" * 40) in err
     assert "80%" in err and "GB free" in err and "load " in err
     record = there.records()[-1]
     assert (record["on"], record["machine"], record["macos"], record["exit"], record["commit"]) == (
-        "factory", "Factory-Mac", "26.9", 0, "2" * 40)
+        "factory", "Invented-Mac", "26.9", 0, "2" * 40)
     assert there.runs() == []
 
 
@@ -162,12 +162,12 @@ def test_a_machine_that_is_not_the_one_named_is_left_alone(there, capfd):
     there.patch.setenv("SSHSTUB_NAME", "Some-Other-Mac")
     code, out, err = there.on(capfd, "/bin/sh", "-c", "echo ran")
     assert (code, out) == (121, "")
-    assert "Some-Other-Mac, not Factory-Mac" in err
+    assert "Some-Other-Mac, not Invented-Mac" in err
     assert not there.trees().exists()
 
 
 def test_this_macs_own_name_is_refused_before_anything_is_sent(there, capfd):
-    there.patch.setattr(onmac, "this_machine", lambda: "Factory-Mac")
+    there.patch.setattr(onmac, "this_machine", lambda: "Invented-Mac")
     code, _, err = there.on(capfd, "true")
     assert code == 2 and "is this Mac" in err and there.calls() == []
 
