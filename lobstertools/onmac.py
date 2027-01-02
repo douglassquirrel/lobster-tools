@@ -76,7 +76,10 @@ def left_out(clean, every, tar_path):
 
 
 def put_in(tar_path, clean, files):
-    """Add FILES of the commit ({path: (mode, hash)}) to the tar file, as the commit has them."""
+    """Add FILES of the commit ({path: (mode, hash)}) to the tar file, as the commit has them. With nothing to add the file
+    is left as git made it: appending writes git's global header a second time, and a tar that ends with one cannot be read."""
+    if not files:
+        return
     with tarfile.open(tar_path, "a") as tar:
         for path, (mode, digest) in sorted(files.items()):
             member, data = tarfile.TarInfo(path), clean.blob(digest)

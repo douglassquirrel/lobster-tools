@@ -498,7 +498,6 @@ def as_git_makes_it(path):
         tar.addfile(member, io.BytesIO(b"two\n"))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_with_nothing_to_add_the_tar_is_left_as_git_made_it(tmp_path):
     path = tmp_path / "tree.tar"
     as_git_makes_it(path)

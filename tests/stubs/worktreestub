@@ -69,7 +69,8 @@ def done(here, args, env):
         return commit + "\n"
     if args[:2] == ["archive", "--format=tar"]:
         marked = [line.split()[0] for line in marks(toy / "commits" / args[3])]
-        with tarfile.open(args[2][len("--output="):], "w") as tar:
+        header = {"comment": args[3]}           # as git writes it: a global header holding the commit's id
+        with tarfile.open(args[2][len("--output="):], "w", format=tarfile.PAX_FORMAT, pax_headers=header) as tar:
             for path in sorted((toy / "commits" / args[3]).iterdir()):
                 tar.add(str(path), arcname=path.name, filter=lambda member: None if member.name in marked else member)
         return ""
